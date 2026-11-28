@@ -944,7 +944,7 @@ methods::setValidity(
 
     # Ensure composition data sum to 1.0 per group if units are proportions
     comp_group_columns <- intersect(
-      c("fleet", "timing", "maturity"),
+      c("fleet", "timing", "sex", "maturity"),
       colnames(object@data)
     )
     # Retained and discarded length compositions of 1 fleet share the fleet
@@ -2005,6 +2005,25 @@ validate_length_biology_rows <- function(data) {
   invisible(TRUE)
 }
 
+# The model reads data by sex as "female" or "male", with NA for both
+# sexes together, so another value would match no sex.
+validate_sex_column <- function(data) {
+  if (!"sex" %in% colnames(data)) {
+    return(invisible(TRUE))
+  }
+  valid_sex <- c("female", "male")
+  invalid_sex <- setdiff(stats::na.omit(unique(data[["sex"]])), valid_sex)
+  if (length(invalid_sex) > 0) {
+    cli::cli_abort(c(
+      "x" = "The {.var sex} column has invalid values: {.val {invalid_sex}}.",
+      "i" = "Values in {.var sex} must be {.val female}, {.val male}, or
+      {.code NA} for both sexes together.",
+      "i" = "Count the values with {.code dplyr::count(data, type, sex)}."
+    ))
+  }
+  invisible(TRUE)
+}
+
 # Weight at length turns numbers into biomass for catch, the index and
 # spawning biomass, so every population length bin needs a weight above 0
 # for each maturity stage.
@@ -2026,26 +2045,23 @@ validate_weight_at_length <- function(data, lengths) {
       type == \"weight_at_length\", !is.finite(observed) | observed <= 0)}."
     ))
   }
-  maturity_stages <- if ("maturity" %in% colnames(weight_data)) {
-    unique(weight_data[["maturity"]])
+  # 1 set of rows per maturity stage, and per sex in a model with 2 sexes.
+  group_columns <- intersect(c("sex", "maturity"), colnames(weight_data))
+  weight_groups <- if (length(group_columns) == 0) {
+    list(weight_data)
   } else {
-    NA_character_
+    dplyr::group_split(weight_data, dplyr::across(dplyr::all_of(group_columns)))
   }
-  for (stage in maturity_stages) {
-    stage_rows <- if (is.na(stage)) {
-      weight_data
-    } else {
-      dplyr::filter(weight_data, .data[["maturity"]] == .env[["stage"]])
-    }
-    if (nrow(stage_rows) != length(lengths) ||
-      !setequal(stage_rows[["length"]], lengths)) {
+  for (group_rows in weight_groups) {
+    if (nrow(group_rows) != length(lengths) ||
+      !setequal(group_rows[["length"]], lengths)) {
       cli::cli_abort(c(
         "x" = "{.val weight_at_length} does not have 1 row for each model
         length bin ({.val {length(lengths)}} bins).",
         "i" = "Give 1 {.val weight_at_length} row per length bin for each
-        maturity stage.",
+        maturity stage, and for each sex in a model with 2 sexes.",
         "i" = "Count the rows with {.code dplyr::count(dplyr::filter(data,
-        type == \"weight_at_length\"), maturity)}."
+        type == \"weight_at_length\"), sex, maturity)}."
       ))
     }
   }
@@ -2091,20 +2107,28 @@ validate_terminal_molt_probability_at_length <- function(data, lengths, years) {
     ))
   }
   # The model takes 1 set of values for all years, or 1 per year from the
-  # first model year to the year after the last.
-  molt_years <- unique(molt_data[["timing"]])
-  rows_per_year <- dplyr::count(molt_data, .data[["timing"]])[["n"]]
-  if (!(all(is.na(molt_years)) || setequal(molt_years, years)) ||
-    any(rows_per_year != length(lengths))) {
-    cli::cli_abort(c(
-      "x" = "{.val terminal_molt_probability_at_length} has rows for years
-      {.val {molt_years}}.",
-      "i" = "Give 1 row per length bin, either with {.var timing} NA for all
-      years or for each year from {.val {min(years)}} to
-      {.val {max(years)}}.",
-      "i" = "Count the rows with {.code dplyr::count(dplyr::filter(data,
-      type == \"terminal_molt_probability_at_length\"), timing)}."
-    ))
+  # first model year to the year after the last, for each sex in a model
+  # with 2 sexes.
+  molt_groups <- if ("sex" %in% colnames(molt_data)) {
+    dplyr::group_split(molt_data, .data[["sex"]])
+  } else {
+    list(molt_data)
+  }
+  for (group_rows in molt_groups) {
+    molt_years <- unique(group_rows[["timing"]])
+    rows_per_year <- dplyr::count(group_rows, .data[["timing"]])[["n"]]
+    if (!(all(is.na(molt_years)) || setequal(molt_years, years)) ||
+      any(rows_per_year != length(lengths))) {
+      cli::cli_abort(c(
+        "x" = "{.val terminal_molt_probability_at_length} has rows for years
+        {.val {molt_years}}.",
+        "i" = "Give 1 row per length bin, either with {.var timing} NA for
+        all years or for each year from {.val {min(years)}} to
+        {.val {max(years)}}, for each sex in a model with 2 sexes.",
+        "i" = "Count the rows with {.code dplyr::count(dplyr::filter(data,
+        type == \"terminal_molt_probability_at_length\"), sex, timing)}."
+      ))
+    }
   }
   invisible(TRUE)
 }
@@ -2691,6 +2715,7 @@ FIMSFrame <- function(data) {
   validate_lognormal_observations(data)
   validate_maturity_column(data)
   validate_length_biology_rows(data)
+  validate_sex_column(data)
 
   # Get the fleets represented in the data
   fleets <- unique(na.omit(data[["fleet"]]))
@@ -2901,7 +2926,7 @@ FIMSFrame <- function(data) {
     )
 
     length_count_columns <- intersect(
-      c("fleet", "timing", "maturity"),
+      c("fleet", "timing", "sex", "maturity"),
       colnames(missing_lengths)
     )
     missing_lengths_for_count <- missing_lengths
@@ -2952,7 +2977,7 @@ FIMSFrame <- function(data) {
     missing_lengths
   )
   sort_order <- intersect(
-    c("fleet", "type", "maturity", "timing", "age", "length"),
+    c("fleet", "type", "sex", "maturity", "timing", "age", "length"),
     colnames(formatted_data)
   )
   complete_data <- dplyr::full_join(
@@ -3005,7 +3030,9 @@ create_missing_data <- function(
   if (NROW(filtered_data) == 0) {
     return(filtered_data[0, ])
   }
-  group_columns <- intersect(c("type", "fleet", "maturity"), colnames(data))
+  group_columns <- intersect(
+    c("type", "fleet", "sex", "maturity"), colnames(data)
+  )
   has_multiple_links <- FALSE
   if ("uncertainty" %in% colnames(filtered_data) &&
     identical(types, "length_comp")) {
