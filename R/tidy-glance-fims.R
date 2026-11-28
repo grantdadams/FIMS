@@ -62,6 +62,8 @@ generics::augment
 #'     `conf.int = TRUE`).}
 #'   \item{`module_name`}{Name of the FIMS module (e.g. `"Selectivity"`).}
 #'   \item{`module_id`}{Integer module identifier.}
+#'   \item{`sex`}{`"female"` or `"male"` for a parameter or prediction of 1
+#'     sex, otherwise `NA`.}
 #'   \item{`estimation_type`}{One of `"fixed_effects"`, `"random_effects"`,
 #'     or `"derived_quantity"`.}
 #'   \item{`gradient`}{Gradient of the log-likelihood at the MLE. Values
@@ -116,7 +118,7 @@ tidy.FIMSFit <- function(
   # that belong in augment(), not tidy())
   meta_cols <- intersect(
     c(
-      "module_name", "module_id", "module_type", "fleet",
+      "module_name", "module_id", "module_type", "fleet", "sex",
       "estimation_type", "gradient"
     ),
     names(estimates)

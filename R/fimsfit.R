@@ -318,8 +318,10 @@ methods::setMethod("get_convergence", "FIMSFit", function(x) {
 #' [get_estimates()] returns a tibble of parameter values and their
 #' uncertainties from a fitted model. The `year` column contains calendar
 #' years; the `age` and `length` columns are the ages and length bins
-#' from the data. `age` is `NA` if populations have different ages. `observed`
-#' is `NA` for missing observations. The multinomial and the robust normal
+#' from the data. `age` is `NA` if populations have different ages. `sex` is
+#' `"female"` or `"male"` for a parameter, prediction or data set of 1 sex,
+#' and `NA` for both sexes together, a parameter they share, or a model
+#' without sexes. `observed` is `NA` for missing observations. The multinomial and the robust normal
 #' skip a composition year with any missing bin, so `observed` and `estimated`
 #' are `NA` for every bin of that year, and for every year of a fleet without
 #' composition data. The

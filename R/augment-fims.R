@@ -15,6 +15,7 @@
 #' | `.weight`     | Inverse-variance weight from `uncertainty` (optional)     |
 #' | `label`       | Parameter / quantity label, e.g. `"catch_expected"`    |
 #' | `fleet`       | Fleet name for fleet rows, otherwise `NA`                 |
+#' | `sex`         | `"female"` or `"male"` for data of 1 sex, otherwise `NA`  |
 #' | `module_id`   | Unique module identifier                                  |
 #' | `distribution`| Likelihood distribution used for this data stream         |
 #' | `year`        | Calendar year                                             |
@@ -83,7 +84,7 @@ augment.FIMSFit <- function(x, include_weights = TRUE, ...) {
   # Core set of metadata columns to retain for grouping / filtering
   meta_cols <- intersect(
     c(
-      "label", "module_id", "module_type", "fleet", "distribution",
+      "label", "module_id", "module_type", "fleet", "sex", "distribution",
       "estimation_type", "year", "age", "length"
     ),
     names(fit_rows)

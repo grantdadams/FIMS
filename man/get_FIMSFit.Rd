@@ -118,8 +118,10 @@ and \code{message}. It has no rows when the model was not optimized.
 \code{\link[=get_estimates]{get_estimates()}} returns a tibble of parameter values and their
 uncertainties from a fitted model. The \code{year} column contains calendar
 years; the \code{age} and \code{length} columns are the ages and length bins
-from the data. \code{age} is \code{NA} if populations have different ages. \code{observed}
-is \code{NA} for missing observations. The multinomial and the robust normal
+from the data. \code{age} is \code{NA} if populations have different ages. \code{sex} is
+\code{"female"} or \code{"male"} for a parameter, prediction or data set of 1 sex,
+and \code{NA} for both sexes together, a parameter they share, or a model
+without sexes. \code{observed} is \code{NA} for missing observations. The multinomial and the robust normal
 skip a composition year with any missing bin, so \code{observed} and \code{estimated}
 are \code{NA} for every bin of that year, and for every year of a fleet without
 composition data. The

@@ -41,6 +41,8 @@ A \code{\link[tibble:tibble]{tibble::tibble()}} with columns:
 \code{conf.int = TRUE}).}
 \item{\code{module_name}}{Name of the FIMS module (e.g. \code{"Selectivity"}).}
 \item{\code{module_id}}{Integer module identifier.}
+\item{\code{sex}}{\code{"female"} or \code{"male"} for a parameter or prediction of 1
+sex, otherwise \code{NA}.}
 \item{\code{estimation_type}}{One of \code{"fixed_effects"}, \code{"random_effects"},
 or \code{"derived_quantity"}.}
 \item{\code{gradient}}{Gradient of the log-likelihood at the MLE. Values
