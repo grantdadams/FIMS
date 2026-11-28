@@ -100,6 +100,60 @@ test_that("two-sex catch-at-length model matches the R version of GMACS at the G
   }
 })
 
+test_that("get_estimates() of the two-sex catch-at-length model has rows by sex", {
+  fit <- fit_fims(two_sex_input, optimize = FALSE)
+  estimates <- get_estimates(fit)
+  spawning_biomass <- dplyr::filter(
+    estimates,
+    label == "spawning_biomass",
+    estimation_type == "derived_quantity"
+  )
+  spawning_biomass_of <- function(sex) {
+    spawning_biomass[["estimated"]][spawning_biomass[["sex"]] %in% sex]
+  }
+  for (sex_name in c("female", "male")) {
+    #' @description Test that get_estimates() gives each sex's spawning biomass, its mature biomass times its spawning_biomass_weight.
+    expect_equal(
+      object = spawning_biomass_of(sex_name),
+      expected = two_sex_by_sex[[sex_name]][["spawning_biomass"]],
+      tolerance = 1e-12,
+      label = sex_name
+    )
+  }
+  #' @description Test that female and male spawning biomass in get_estimates() add to the spawning biomass of both sexes (sex NA).
+  expect_equal(
+    object = spawning_biomass_of("female") + spawning_biomass_of("male"),
+    expected = spawning_biomass_of(NA),
+    tolerance = 1e-12
+  )
+  #' @description Test that get_estimates() keeps each sex's selectivity parameters apart.
+  expect_equal(
+    object = estimates |>
+      dplyr::filter(
+        module_name == "Selectivity",
+        fleet == "Pot_Fishery",
+        label == "inflection_point"
+      ) |>
+      dplyr::pull(sex) |>
+      sort(),
+    expected = c("female", "male")
+  )
+  data_rows <- dplyr::filter(estimates, !is.na(observed))
+  #' @description Test that the data log-likelihood in get_estimates(), with each observation on its sex's rows, sums to the model's.
+  expect_equal(
+    object = sum(data_rows[["likelihood"]], na.rm = TRUE),
+    expected = sum(get_report(fit)[["observation_lpdf"]], na.rm = TRUE),
+    tolerance = 1e-10
+  )
+  #' @description Test that the survey index of each sex is fit to that sex's predictions in get_estimates().
+  expect_setequal(
+    object = data_rows |>
+      dplyr::filter(fleet == "NMFS_Trawl_1989", label == "index_expected") |>
+      dplyr::pull(sex),
+    expected = c("female", "male")
+  )
+})
+
 test_that("two-sex catch-at-length model gives the same predictions with the proportion female as an input", {
   input <- initialize_fims(input_parameters, data = two_sex_data)
   predictions <- FIMS:::model_predictions(

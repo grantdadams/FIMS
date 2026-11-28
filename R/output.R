@@ -1,17 +1,21 @@
 # The get_estimates() table
 #
-# The 24-column table is built from the parameter tibble, obj$report() and
+# The 25-column table is built from the parameter tibble, obj$report() and
 # the sdreport. It has 1 row per parameter value (including constants) and 1
 # per derived quantity value. Each data set's observations, expected values
 # and likelihood values are added to the derived-quantity rows of its
 # expected values. parameter_id numbers the parameter values. Modules have no
-# object id of their own, so type_id is NA on every row.
+# object id of their own, so type_id is NA on every row. `sex` is "female" or
+# "male" for a parameter, prediction or data set of 1 sex, and NA for both
+# sexes together, a parameter they share, or a model without sexes, as in
+# the parameter tibble and data.
 
 estimate_columns <- c(
   "module_name", "module_id", "module_type", "label", "type", "type_id",
-  "parameter_id", "fleet", "year", "age", "length", "input", "estimated",
-  "expected", "observed", "estimation_type", "uncertainty", "distribution",
-  "input_type", "lpdf", "likelihood", "log_sd", "log_like_cv", "gradient"
+  "parameter_id", "fleet", "sex", "year", "age", "length", "input",
+  "estimated", "expected", "observed", "estimation_type", "uncertainty",
+  "distribution", "input_type", "lpdf", "likelihood", "log_sd", "log_like_cv",
+  "gradient"
 )
 
 #' Build the get_estimates() table
@@ -22,7 +26,7 @@ estimate_columns <- c(
 #' @param gradient The gradient of the fixed effects at the optimum, or NA
 #'   values if the model was not optimized.
 #' @param sdreport The sdreport, or an empty list.
-#' @return A tibble with the 24 columns of get_estimates().
+#' @return A tibble with the 25 columns of get_estimates().
 #' @noRd
 estimates_table <- function(input, obj, report, gradient, sdreport) {
   parameter_list <- obj[["env"]][["parList"]](
@@ -33,12 +37,13 @@ estimates_table <- function(input, obj, report, gradient, sdreport) {
   )
   model <- model_predictions(parameter_list, input[["model_data"]])
   fleets <- names(input[["model_data"]][["fleets"]])
+  population_names <- c(
+    names(population_quantities(model, input[["model_data"]][["model_type"]])),
+    names(sex_quantities(model)[["population"]])
+  )
   dplyr::bind_rows(
     parameter_rows(input, obj, gradient, sdreport, values),
-    derived_quantity_rows(
-      input, report, sdreport,
-      names(population_quantities(model, input[["model_data"]][["model_type"]]))
-    ),
+    derived_quantity_rows(input, report, sdreport, population_names),
     weight_at_age_rows(input)
   ) |>
     fill_data_columns(input, report, values) |>
@@ -259,10 +264,12 @@ fill_process_columns <- function(estimates, input, values, population) {
 #' 1 row per derived quantity value, with its standard error
 #'
 #' Each reported quantity is a list with 1 element per population or fleet
-#' (report_model()).
+#' (report_model()). A quantity of 1 sex is reported as "<quantity>@<sex>"
+#' (sex_quantities()), and its rows get that sex.
 #'
 #' @param population_names The names of the population quantities, from
-#'   population_quantities(). Every other reported quantity is by fleet.
+#'   population_quantities() and sex_quantities(). Every other reported
+#'   quantity is by fleet.
 #' @noRd
 derived_quantity_rows <- function(input, report, sdreport, population_names) {
   model_data <- input[["model_data"]]
@@ -279,7 +286,9 @@ derived_quantity_rows <- function(input, report, sdreport, population_names) {
   )
   rows <- list()
   for (name in setdiff(names(report), skip)) {
-    dimension <- quantity_dimensions[name]
+    quantity <- sub("@.*$", "", name)
+    sex <- if (quantity == name) NA_character_ else sub("^.*@", "", name)
+    dimension <- quantity_dimensions[quantity]
     if (is.na(dimension)) {
       cli::cli_abort(c(
         "x" = "The reported quantity {.val {name}} has no dimensions.",
@@ -303,13 +312,13 @@ derived_quantity_rows <- function(input, report, sdreport, population_names) {
         next
       }
       dimensions <- value_dimensions(
-        name, dimension, length(value), model_data, groups[i]
+        quantity, dimension, length(value), model_data, groups[i], sex
       )
       index <- n_earlier_values + seq_along(value)
       n_earlier_values <- n_earlier_values + length(value)
       rows[[length(rows) + 1]] <- tibble::tibble(
         module_name = if (is_fleet) "Fleet" else "Population",
-        label = name, fleet = groups[i],
+        label = quantity, fleet = groups[i], sex = sex,
         year = dimensions[["year"]], age = dimensions[["age"]],
         length = dimensions[["length"]],
         # A value that is not finite (for example the log of a catch of 0) is
@@ -364,12 +373,13 @@ weight_at_age_rows <- function(input) {
 #' @param model_data The `model_data` element of initialize_fims().
 #' @param fleet The fleet, for a quantity by length bin or conditional
 #'   age-at-length.
+#' @param sex The sex, for growth increments of 1 sex, or NA.
 #' @return A list with `year` (the calendar year), `age` and `length`, with 1
 #'   value per value of the quantity, or NA when it is not by age or by length
 #'   bin.
 #' @noRd
 value_dimensions <- function(name, dimension, n_values, model_data,
-                             fleet = NA) {
+                             fleet = NA, sex = NA) {
   # A surplus production model has no ages.
   ages <- if (utils::hasName(model_data, "ages")) model_data[["ages"]]
   # Rates by age in a catch-at-age model, such as mortality_F and
@@ -383,12 +393,12 @@ value_dimensions <- function(name, dimension, n_values, model_data,
     return(list(year = NA, age = NA, length = NA))
   }
   if (dimension == "growth_increment") {
-    growth_inputs <- model_data[["populations"]][[1]][["growth_inputs"]]
-    # A catch-at-length model has growth inputs by sex. Growth increments by
-    # sex are not yet in the output, so this reads those of a model with 1
-    # sex.
+    population <- model_data[["populations"]][[1]]
+    growth_inputs <- population[["growth_inputs"]]
+    # A catch-at-length model has growth inputs by sex, 1 element with 1 sex.
     if (identical(model_data[["model_type"]], "CatchAtLength")) {
-      growth_inputs <- growth_inputs[[1]]
+      sex_index <- if (is.na(sex)) 1 else match(sex, population[["sexes"]])
+      growth_inputs <- growth_inputs[[sex_index]]
     }
     premolt_lengths <- growth_inputs[["observed_premolt_lengths"]]
     return(list(
@@ -487,21 +497,23 @@ fill_data_columns <- function(estimates, input, report, values) {
       n_earlier_observations + seq_len(n_observations)
     ]
     n_earlier_observations <- n_earlier_observations + n_observations
-    # A data set of 1 sex (a catch-at-length model with 2 sexes) has no
-    # report rows yet, because the report holds both sexes together. Its
-    # observations are left out of the table for now.
-    if (utils::hasName(component, "sex") && !is.na(component[["sex"]])) {
-      next
-    }
     link <- component[["link"]]
     row_label <- if (link %in% names(estimate_row_for_link)) {
       estimate_row_for_link[[link]]
     } else {
       link
     }
-    is_fleet <- estimates[["fleet"]] %in% component[["fleet"]]
-    target <- which(estimates[["label"]] == row_label & is_fleet)
-    link_rows <- which(estimates[["label"]] == link & is_fleet)
+    # A data set of 1 sex (a catch-at-length model with 2 sexes) goes on that
+    # sex's rows, and any other on the rows of both sexes together (sex NA).
+    component_sex <- if (utils::hasName(component, "sex")) {
+      component[["sex"]]
+    } else {
+      NA_character_
+    }
+    is_series <- estimates[["fleet"]] %in% component[["fleet"]] &
+      estimates[["sex"]] %in% component_sex
+    target <- which(estimates[["label"]] == row_label & is_series)
+    link_rows <- which(estimates[["label"]] == link & is_series)
     if (length(target) != n_observations || length(link_rows) != n_observations) {
       cli::cli_abort(c(
         "x" = "There are {.val {length(target)}} {.val {row_label}} rows for
