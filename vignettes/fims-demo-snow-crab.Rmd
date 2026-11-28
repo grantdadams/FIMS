@@ -20,7 +20,7 @@ withr::local_options(list(
 
 The catch-at-length model (`model_type = "CatchAtLength"`) tracks numbers at length in 2 maturity stages (`"immature"` and `"mature"`) with no age dimension. It is meant for crab and other size-structured stocks that grow by molting and stop growing after a terminal molt to maturity. This vignette fits the male-only model of eastern Bering Sea (EBS) snow crab (*Chionoecetes opilio*) and compares it with the model it was converted from in GMACS, the size-structured assessment framework used for Alaska crab.
 
-An R version of that GMACS model, in `data-raw/snow_crab/gmacs_male_only.R`, gives the GMACS objective at the GMACS estimates. Its FIMS form makes the changes listed under Comparison with GMACS, so it can be compared with the FIMS fit.
+An R version of that GMACS model, in `data-raw/snow_crab/gmacs.R`, gives the GMACS objective at the GMACS estimates. Its FIMS form makes the changes listed under Comparison with GMACS, so it can be compared with the FIMS fit.
 
 Each model year $y$ has 3 seasons, with fractions $m_1 = 0.62$, $m_2 = 0.01$, and $m_3 = 0.37$ of natural mortality $M_{s,y}$ for stage $s$. These fractions are fixed in the model.
 

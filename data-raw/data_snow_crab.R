@@ -1,13 +1,14 @@
 # Male-only eastern Bering Sea snow crab data and parameters for the
 # catch-at-length model, based on the 2025 GMACS assessment model. The GMACS
-# .dat, .ctl and .par files are copied unchanged into data-raw/snow_crab from
-# Models/26_gmacs_male_only in https://github.com/szuwalski/snow_sept at
-# commit b49b3f1ea78fa100c47de223dd560a71ac1dbd1f.
+# .dat, .ctl and .par files are copied unchanged into
+# data-raw/snow_crab/26_gmacs_male_only from Models/26_gmacs_male_only in
+# https://github.com/szuwalski/snow_sept at commit
+# b49b3f1ea78fa100c47de223dd560a71ac1dbd1f.
 #
-# data-raw/snow_crab also has an R version of GMACS (gmacs_male_only.R). This
-# script uses it to read the GMACS model. data-raw/snow_crab/reference_values.R
-# uses it to check the GMACS objective at gmacs.par and to refit the model,
-# and writes the values in data_snow_crab_results.
+# data-raw/snow_crab also has an R version of GMACS (gmacs.R). This script
+# uses it to read the GMACS model. data-raw/snow_crab/reference_values.R uses
+# it to check the GMACS objective at gmacs.par and to refit the model, and
+# writes the values in data_snow_crab_results.
 #
 # Units: GMACS numbers are in thousands of crabs, weight at length in metric
 # tons per crab, and catch and biomass in thousands of metric tons. FIMS
@@ -35,15 +36,15 @@ saved_data_changed <- function(object, name,
 }
 
 source(file.path("data-raw", "snow_crab", "read_gmacs.R"))
-source(file.path("data-raw", "snow_crab", "gmacs_male_only.R"))
+source(file.path("data-raw", "snow_crab", "gmacs.R"))
 
-gmacs_dir <- file.path("data-raw", "snow_crab")
+gmacs_dir <- file.path("data-raw", "snow_crab", "26_gmacs_male_only")
 gmacs_data <- read_gmacs_dat(file.path(gmacs_dir, "26_snow_male_only.dat"))
 gmacs_control <- read_gmacs_ctl(file.path(gmacs_dir, "snow.ctl"), gmacs_data)
 gmacs_par <- read_gmacs_par(file.path(gmacs_dir, "gmacs.par"))
 model_data <- gmacs_model_data(gmacs_data, gmacs_control)
 gmacs_values <- gmacs_parameters(gmacs_par[["values"]], model_data)
-gmacs_fixed_values <- gmacs_constants(gmacs_par[["values"]])
+gmacs_fixed_values <- gmacs_constants(gmacs_par[["values"]], model_data)
 
 years <- model_data[["years"]]
 n_lengths <- model_data[["n_lengths"]]
@@ -95,7 +96,7 @@ terminal_molt_rows <- data_rows(
   "terminal_molt_probability_at_length", NA_character_,
   rep(molt_years, each = n_lengths),
   rep(lower_edges, length(molt_years)), "immature",
-  as.vector(t(model_data[["terminal_molt_probability"]])), "proportion",
+  as.vector(t(model_data[["terminal_molt_probability"]][[1]])), "proportion",
   NA_character_
 )
 
@@ -474,7 +475,7 @@ if (saved_data_changed(parameters_snow_crab, "parameters_snow_crab")) {
 # data-raw/snow_crab/reference_values.R. They are read from text, so they are
 # the same on every runner and need no check before saving.
 data_snow_crab_results <- utils::read.csv(
-  file.path(gmacs_dir, "reference_values.csv"),
+  file.path("data-raw", "snow_crab", "reference_values.csv"),
   colClasses = c(year = "numeric")
 ) |>
   tibble::as_tibble()

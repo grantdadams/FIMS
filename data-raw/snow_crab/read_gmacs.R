@@ -1,12 +1,14 @@
-# Readers for the male-only GMACS snow crab model (26_gmacs_male_only).
+# Readers for the GMACS snow crab models: male-only (26_gmacs_male_only) and
+# two-sex (26_gmacs_update_newmat_plus_group).
 #
 # GMACS (ADMB) reads its .dat and .ctl files as a stream of whitespace-
 # separated values with everything after "#" ignored. These readers do the
 # same: they take the values in order, following the read order in
 # gmacsbase.TPL (DATA_SECTION), and stop if the end-of-file marker 9999 is
-# not where it should be. They cover only the options this model uses
-# (old-format catch, index and size data, 1 sex, 1 shell condition and 2
-# maturity states) and stop on anything else.
+# not where it should be. They cover only the options these models use
+# (old-format catch, index and size data, 1 or 2 sexes, 1 shell condition
+# and 2 maturity states) and stop on anything else. Sex 1 is male and sex 2
+# is female.
 
 # A stream of values from a GMACS input file, with comments removed.
 gmacs_stream <- function(path) {
@@ -73,8 +75,8 @@ read_gmacs_dat <- function(path) {
   gmacs_data[["season_spawning_biomass"]] <- stream[["take"]]()
   gmacs_data[["season_numbers"]] <- stream[["take"]]()
   check_gmacs_input(c(
-    "1 sex, 1 shell condition and 2 maturity states" =
-      gmacs_data[["n_sexes"]] == 1 &&
+    "1 or 2 sexes, 1 shell condition and 2 maturity states" =
+      gmacs_data[["n_sexes"]] %in% 1:2 &&
         gmacs_data[["n_shell_conditions"]] == 1 &&
         gmacs_data[["n_maturity_states"]] == 2
   ))
@@ -184,6 +186,9 @@ read_gmacs_ctl <- function(path, gmacs_data) {
   stream <- gmacs_stream(path)
   n_lengths <- gmacs_data[["n_lengths"]]
   n_fleets <- gmacs_data[["n_fleets"]]
+  n_sexes <- gmacs_data[["n_sexes"]]
+  # Groups follow the GMACS order (pntr_hmo): sex, then maturity.
+  n_groups <- n_sexes * gmacs_data[["n_maturity_states"]]
   gmacs_control <- list()
 
   n_block_groups <- stream[["take"]]()
@@ -214,8 +219,11 @@ read_gmacs_ctl <- function(path, gmacs_data) {
     "No stock-recruit curve" = general[["stock_recruitment"]] == 0
   ))
 
-  # GMACS calls this table theta: recruitment and initial numbers.
-  n_theta <- 8 + gmacs_data[["n_maturity_states"]] * n_lengths
+  # GMACS calls this table theta: log R0, log initial R, log mean
+  # recruitment, the mean and scale of the recruit length distribution,
+  # with 2 sexes the log offsets of the female mean and scale, log sigma R,
+  # steepness and rho. The initial log numbers by group follow.
+  n_theta <- 8 + 2 * (n_sexes - 1) + n_groups * n_lengths
   gmacs_control[["theta"]] <- parameter_rows(
     stream[["take_matrix"]](n_theta, 14)
   )
@@ -223,76 +231,132 @@ read_gmacs_ctl <- function(path, gmacs_data) {
   check_gmacs_input(c(
     "Weight at length as vectors (type 2)" = stream[["take"]]() == 2
   ))
+  # 1 row per group.
   gmacs_control[["weight_at_length"]] <- stream[["take_matrix"]](
-    gmacs_data[["n_maturity_states"]], n_lengths
+    n_groups, n_lengths
   )
-  gmacs_control[["proportion_mature"]] <- stream[["take"]](n_lengths)
-  gmacs_control[["proportion_legal"]] <- stream[["take"]](n_lengths)
+  # 1 row per sex.
+  gmacs_control[["proportion_mature"]] <- stream[["take_matrix"]](
+    n_sexes, n_lengths
+  )
+  gmacs_control[["proportion_legal"]] <- stream[["take_matrix"]](
+    n_sexes, n_lengths
+  )
 
   gmacs_control[["recruitment_max_length_class"]] <- stream[["take"]](
-    gmacs_data[["n_sexes"]]
+    n_sexes
   )
   gmacs_control[["functional_maturity"]] <- stream[["take"]]()
-  gmacs_control[["growth_type"]] <- stream[["take"]](3)
-  gmacs_control[["molt_type"]] <- stream[["take"]](2)
-  gmacs_control[["maturity_type"]] <- stream[["take"]](2)
+  # 1 row per sex.
+  gmacs_control[["growth_type"]] <- stream[["take_matrix"]](n_sexes, 3)
+  gmacs_control[["molt_type"]] <- stream[["take_matrix"]](n_sexes, 2)
+  gmacs_control[["maturity_type"]] <- stream[["take_matrix"]](n_sexes, 2)
   check_gmacs_input(c(
     "A gamma post-molt size with a linear increment" =
-      gmacs_control[["growth_type"]][1] == 4 &&
-        gmacs_control[["growth_type"]][2] == 1,
-    "Molt probability 1" = gmacs_control[["molt_type"]][1] == 1,
+      all(gmacs_control[["growth_type"]][, 1] == 4) &&
+        all(gmacs_control[["growth_type"]][, 2] == 1),
+    "Molt probability 1" = all(gmacs_control[["molt_type"]][, 1] == 1),
     "A pre-specified terminal molt probability" =
-      gmacs_control[["maturity_type"]][1] == 0
+      all(gmacs_control[["maturity_type"]][, 1] == 0)
   ))
+  # Alpha, beta and scale for each sex.
   gmacs_control[["growth_parameters"]] <- parameter_rows(
-    stream[["take_matrix"]](3, 14)
+    stream[["take_matrix"]](3 * n_sexes, 14)
   )
-  # 1 row of terminal molt probability for the years outside every block,
-  # then 1 row per block.
-  maturity_block_group <- gmacs_control[["maturity_type"]][2]
-  n_maturity_rows <- blocks_per_group[maturity_block_group] + 1
-  gmacs_control[["terminal_molt_probability"]] <- stream[["take_matrix"]](
-    n_maturity_rows, n_lengths
-  )
-
-  gmacs_control[["m_time_variation"]] <- stream[["take_matrix"]](
-    gmacs_data[["n_maturity_states"]], 13
-  )
-  gmacs_control[["m_parameters"]] <- parameter_rows(
-    stream[["take_matrix"]](8, 7)
+  # For each sex, 1 row of terminal molt probability for the years outside
+  # every block, then 1 row per block.
+  gmacs_control[["terminal_molt_probability"]] <- purrr::map(
+    seq_len(n_sexes),
+    function(sex) {
+      maturity_block_group <- gmacs_control[["maturity_type"]][sex, 2]
+      n_maturity_rows <- blocks_per_group[maturity_block_group] + 1
+      stream[["take_matrix"]](n_maturity_rows, n_lengths)
+    }
   )
 
-  gmacs_control[["selectivity_sex_specific"]] <- stream[["take"]](n_fleets)
-  gmacs_control[["selectivity_type"]] <- stream[["take"]](n_fleets)
-  gmacs_control[["selectivity_within_another"]] <- stream[["take"]](n_fleets)
-  gmacs_control[["selectivity_extra"]] <- stream[["take"]](n_fleets)
-  gmacs_control[["selectivity_max_at_1"]] <- stream[["take"]](n_fleets)
-  gmacs_control[["selectivity_class_at_1"]] <- stream[["take"]](n_fleets)
-  gmacs_control[["retention_sex_specific"]] <- stream[["take"]](n_fleets)
-  gmacs_control[["retention_type"]] <- stream[["take"]](n_fleets)
-  gmacs_control[["retention_flag"]] <- stream[["take"]](n_fleets)
-  gmacs_control[["retention_extra"]] <- stream[["take"]](n_fleets)
-  gmacs_control[["retention_max"]] <- stream[["take"]](n_fleets)
-  # Logistic (type 2) has 2 parameters and per-class selectivity (type 0)
-  # has 1 per length class. Retention type 5 has none.
-  selectivity_type <- gmacs_control[["selectivity_type"]]
-  retention_type <- gmacs_control[["retention_type"]]
-  n_selectivity <- dplyr::case_when(
-    selectivity_type == 2 ~ 2,
-    selectivity_type == 0 ~ n_lengths
-  ) |>
-    sum()
-  n_retention <- dplyr::case_when(
-    retention_type == 2 ~ 2,
-    retention_type == 5 ~ 0
-  ) |>
-    sum()
+  # 1 row per group. Each group has a base value (or an offset for a group
+  # relative to another) and 1 value per block of its block group.
+  m_time_variation <- stream[["take_matrix"]](n_groups, 13)
+  gmacs_control[["m_time_variation"]] <- m_time_variation
+  m_block_group <- m_time_variation[, 6]
   check_gmacs_input(c(
-    "Logistic and per-class selectivity only" =
-      !is.na(n_selectivity) && !is.na(n_retention)
+    "M by blocks only (no size breakpoints, splines, mirrors, environmental
+      links or random walks)" =
+      all(m_time_variation[, c(2:5, 8, 10, 13)] == 0),
+    "M blocks are multiplicative (block function 1)" =
+      all(m_time_variation[m_block_group > 0, 7] == 1)
+  ))
+  n_blocks <- function(block_group) {
+    if (block_group == 0) 0 else blocks_per_group[block_group]
+  }
+  gmacs_control[["m_parameters_per_group"]] <- 1 +
+    purrr::map_dbl(m_block_group, n_blocks)
+  gmacs_control[["m_parameters"]] <- parameter_rows(
+    stream[["take_matrix"]](sum(gmacs_control[["m_parameters_per_group"]]), 7)
+  )
+
+  # Controls with 1 row per sex are matrices with 1 column per fleet.
+  gmacs_control[["selectivity_sex_specific"]] <- stream[["take"]](n_fleets)
+  gmacs_control[["selectivity_type"]] <- stream[["take_matrix"]](
+    n_sexes, n_fleets
+  )
+  gmacs_control[["selectivity_within_another"]] <- stream[["take"]](n_fleets)
+  gmacs_control[["selectivity_extra"]] <- stream[["take_matrix"]](
+    n_sexes, n_fleets
+  )
+  gmacs_control[["selectivity_max_at_1"]] <- stream[["take_matrix"]](
+    n_sexes, n_fleets
+  )
+  gmacs_control[["selectivity_class_at_1"]] <- stream[["take_matrix"]](
+    n_sexes, n_fleets
+  )
+  gmacs_control[["retention_sex_specific"]] <- stream[["take"]](n_fleets)
+  gmacs_control[["retention_type"]] <- stream[["take_matrix"]](
+    n_sexes, n_fleets
+  )
+  gmacs_control[["retention_flag"]] <- stream[["take_matrix"]](
+    n_sexes, n_fleets
+  )
+  gmacs_control[["retention_extra"]] <- stream[["take_matrix"]](
+    n_sexes, n_fleets
+  )
+  gmacs_control[["retention_max"]] <- stream[["take_matrix"]](
+    n_sexes, n_fleets
+  )
+  # GMACS orders the selectivity and retention parameters by kind, then
+  # sex, then fleet. A fleet that is not sex-specific has parameters for sex
+  # 1 only, which sex 2 shares. Logistic (type 2) has 2 parameters,
+  # per-class selectivity (type 0) has 1 per length class, and uniform 0
+  # (type 5) has none.
+  parameter_count <- function(type) {
+    dplyr::case_when(type == 2 ~ 2, type == 0 ~ n_lengths, type == 5 ~ 0)
+  }
+  layout <- list()
+  for (kind in c("selectivity", "retention")) {
+    sex_specific <- gmacs_control[[paste0(kind, "_sex_specific")]]
+    type <- gmacs_control[[paste0(kind, "_type")]]
+    for (sex in seq_len(n_sexes)) {
+      for (fleet in seq_len(n_fleets)) {
+        if (sex == 1 || sex_specific[fleet] == 1) {
+          layout[[length(layout) + 1]] <- data.frame(
+            kind = kind, sex = sex, fleet = fleet,
+            n = parameter_count(type[sex, fleet])
+          )
+        }
+      }
+    }
+  }
+  layout <- dplyr::bind_rows(layout)
+  layout[["first"]] <- cumsum(layout[["n"]]) - layout[["n"]] + 1
+  gmacs_control[["selectivity_layout"]] <- layout
+  check_gmacs_input(c(
+    "Logistic, per-class and uniform 0 selectivity only" =
+      !anyNA(layout[["n"]]),
+    "No maximum retention parameters" =
+      all(gmacs_control[["retention_max"]] == 0)
   ))
   gmacs_control[["selectivity_parameters"]] <- parameter_rows(
-    stream[["take_matrix"]](n_selectivity + n_retention, 14)
+    stream[["take_matrix"]](sum(layout[["n"]]), 14)
   )
 
   n_indices <- length(unique(gmacs_data[["index"]][["catchability_index"]]))

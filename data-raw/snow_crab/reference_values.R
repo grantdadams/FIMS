@@ -1,5 +1,5 @@
 # Reference values in data_snow_crab_results from the R version of GMACS
-# (gmacs_male_only.R), which reproduces the GMACS objective at gmacs.par:
+# (gmacs.R), which reproduces the GMACS objective at gmacs.par:
 # * "gmacs": the R version of GMACS in its GMACS form at gmacs.par.
 # * "gmacs_par": the FIMS form at gmacs.par.
 # * "fit": the FIMS form, fit with nlminb.
@@ -38,16 +38,16 @@
 # give the objective in gmacs.par, or if the refit does not converge.
 
 source(file.path("data-raw", "snow_crab", "read_gmacs.R"))
-source(file.path("data-raw", "snow_crab", "gmacs_male_only.R"))
+source(file.path("data-raw", "snow_crab", "gmacs.R"))
 source(file.path("data-raw", "snow_crab", "fit_gmacs.R"))
 
-gmacs_dir <- file.path("data-raw", "snow_crab")
+gmacs_dir <- file.path("data-raw", "snow_crab", "26_gmacs_male_only")
 gmacs_data <- read_gmacs_dat(file.path(gmacs_dir, "26_snow_male_only.dat"))
 gmacs_control <- read_gmacs_ctl(file.path(gmacs_dir, "snow.ctl"), gmacs_data)
 gmacs_par <- read_gmacs_par(file.path(gmacs_dir, "gmacs.par"))
 model_data <- gmacs_model_data(gmacs_data, gmacs_control)
 gmacs_values <- gmacs_parameters(gmacs_par[["values"]], model_data)
-gmacs_fixed_values <- gmacs_constants(gmacs_par[["values"]])
+gmacs_fixed_values <- gmacs_constants(gmacs_par[["values"]], model_data)
 gmacs_fit <- gmacs_objective(
   gmacs_values, model_data, gmacs_fixed_values, gmacs_options()
 )
@@ -153,6 +153,6 @@ snow_crab_results <- dplyr::bind_rows(
 snow_crab_results[["value"]] <- sprintf("%.17g", snow_crab_results[["value"]])
 utils::write.csv(
   snow_crab_results,
-  file.path(gmacs_dir, "reference_values.csv"),
+  file.path("data-raw", "snow_crab", "reference_values.csv"),
   row.names = FALSE
 )
