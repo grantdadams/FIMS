@@ -1540,6 +1540,30 @@ test_that("`initialize_fims()` errors when the parameters and the data are for d
   )
 })
 
+test_that("`initialize_fims()` errors for a Constant curve that is estimated or outside 0 to 1", {
+  with_constant <- function(value, estimation_type) {
+    default_parameters |>
+      dplyr::filter(!(module_name == "Selectivity" & fleet == "fleet1")) |>
+      dplyr::bind_rows(
+        setup_default_Selectivity(data, "fleet1", "Constant") |>
+          dplyr::mutate(
+            value = .env[["value"]],
+            estimation_type = .env[["estimation_type"]]
+          )
+      )
+  }
+  #' @description Test that `initialize_fims()` errors for an estimated Constant selectivity, which is a known input.
+  expect_error(
+    object = initialize_fims(with_constant(0.5, "fixed_effects"), data),
+    regexp = "constant values\\s+between 0 and 1"
+  )
+  #' @description Test that `initialize_fims()` errors for a Constant selectivity above 1.
+  expect_error(
+    object = initialize_fims(with_constant(1.5, "constant"), data),
+    regexp = "constant values\\s+between 0 and 1"
+  )
+})
+
 test_that("`initialize_fims()` returns correct error messages for the recruitment process", {
   missing_recruitment_distribution <- default_parameters |>
     dplyr::filter(module_name != "Recruitment") |>

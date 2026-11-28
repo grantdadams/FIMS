@@ -12,14 +12,40 @@
 
 #' Logistic selectivity
 #'
-#' S(a) = 1 / (1 + exp(-slope * (a - inflection_point)))
+#' S(a) = asymptote / (1 + exp(-slope * (a - inflection_point)))
+#'
+#' The asymptote, from the FIMS discards design, lets the largest
+#' individuals be less than fully selected or retained. It is estimated on
+#' the logit scale, so it stays between 0 and 1.
 #'
 #' @param age Ages in years.
-#' @param inflection_point Age at which selectivity is 0.5.
+#' @param inflection_point Age at which selectivity is half the asymptote.
 #' @param slope Steepness of the curve at the inflection point.
+#' @param logit_asymptote Optional asymptote on the logit scale. `NULL`, the
+#'   default, gives an asymptote of 1.
 #' @noRd
-logistic_selectivity <- function(age, inflection_point, slope) {
-  logistic(inflection_point, slope, age)
+logistic_selectivity <- function(age, inflection_point, slope,
+                                 logit_asymptote = NULL) {
+  selectivity <- logistic(inflection_point, slope, age)
+  if (is.null(logit_asymptote)) {
+    return(selectivity)
+  }
+  inv_logit(0, 1, logit_asymptote) * selectivity
+}
+
+#' Constant selectivity
+#'
+#' The same proportion at every age or length, given on the natural scale,
+#' such as a retention of 0 for a sex that is never kept. It is an input, not
+#' estimated (check_initialize_inputs()).
+#'
+#' @param age Ages in years, or length bin midpoints.
+#' @param proportion Proportion selected (or retained), between 0 and 1.
+#' @noRd
+constant_selectivity <- function(age, proportion) {
+  # Adding 0 * age gives 1 value per age and keeps the AD class of
+  # proportion.
+  proportion + 0 * age
 }
 
 #' Double logistic (dome-shaped) selectivity
@@ -97,7 +123,8 @@ selectivity_functions <- list(
   Logistic = logistic_selectivity,
   DoubleLogistic = double_logistic_selectivity,
   AgeSpecific = age_specific_selectivity,
-  LengthSpecific = length_specific_selectivity
+  LengthSpecific = length_specific_selectivity,
+  Constant = constant_selectivity
 )
 
 # Retention uses the same curve family as selectivity.

@@ -665,6 +665,26 @@ setup_default_Population <- function(
     )
 }
 
+#' Set up default constant parameters
+#'
+#' @description
+#' This function sets up the default parameter of a constant curve: a
+#' proportion of 1 at every age or length, on the natural scale, not
+#' estimated.
+#' @return
+#' A tibble with the default `proportion` (1) and its estimation type. See
+#' \code{\link{setup_default_parameters}} for full column descriptions.
+#' @noRd
+setup_default_Constant <- function() {
+  setup_default_parameters_template(n_parameters = 1) |>
+    dplyr::mutate(
+      module_type = "Constant",
+      label = "proportion",
+      value = 1,
+      estimation_type = "constant"
+    )
+}
+
 #' Set up default logistic parameters
 #'
 #' @description
@@ -823,7 +843,9 @@ setup_default_LengthSpecific <- function(data) {
 setup_default_Selectivity <- function(
   data,
   fleet,
-  module_type = c("Logistic", "DoubleLogistic", "AgeSpecific", "LengthSpecific")
+  module_type = c(
+    "Logistic", "DoubleLogistic", "AgeSpecific", "LengthSpecific", "Constant"
+  )
 ) {
   # Input checks
   is.FIMSFrame(data)
@@ -837,7 +859,8 @@ setup_default_Selectivity <- function(
     "Logistic" = setup_default_Logistic(),
     "DoubleLogistic" = setup_default_DoubleLogistic(),
     "AgeSpecific" = setup_default_AgeSpecific(data),
-    "LengthSpecific" = setup_default_LengthSpecific(data)
+    "LengthSpecific" = setup_default_LengthSpecific(data),
+    "Constant" = setup_default_Constant()
   ) |>
     dplyr::mutate(
       module_name = "Selectivity",
@@ -854,7 +877,9 @@ setup_default_Selectivity <- function(
 #' @param fleet A string specifying the name of the fleet for which retention
 #'   parameters are being created.
 #' @param module_type A string specifying the desired form of retention:
-#'   `"Logistic"` (the default), `"DoubleLogistic"`, or `"LengthSpecific"`.
+#'   `"Logistic"` (the default), `"DoubleLogistic"`, `"LengthSpecific"`, or
+#'   `"Constant"` (the same proportion retained at every length, such as 0
+#'   for a sex that is never kept).
 #' @return A tibble containing the default retention parameters.
 #' @seealso
 #' * [setup_default_parameters()]
@@ -868,7 +893,7 @@ setup_default_Selectivity <- function(
 setup_default_Retention <- function(
   data,
   fleet,
-  module_type = c("Logistic", "DoubleLogistic", "LengthSpecific")
+  module_type = c("Logistic", "DoubleLogistic", "LengthSpecific", "Constant")
 ) {
   is.FIMSFrame(data)
   assert_presence_of_fleet(data, fleet)
@@ -876,7 +901,8 @@ setup_default_Retention <- function(
   switch(module_type,
     "Logistic" = setup_default_Logistic(),
     "DoubleLogistic" = setup_default_DoubleLogistic(),
-    "LengthSpecific" = setup_default_LengthSpecific(data)
+    "LengthSpecific" = setup_default_LengthSpecific(data),
+    "Constant" = setup_default_Constant()
   ) |>
     dplyr::mutate(
       module_name = "Retention",

@@ -27,18 +27,34 @@ call_module <- function(functions, module_type, ..., parameters = list()) {
     ))
   }
   # List the expected and given labels, where R would say only "argument is
-  # missing" or "unused argument".
-  parameter_names <- setdiff(names(formals(module_function)), ...names())
-  if (!setequal(parameter_names, names(parameters))) {
+  # missing" or "unused argument". A parameter with a default, such as the
+  # logit_asymptote of Logistic, can be left out.
+  module_formals <- formals(module_function)
+  parameter_names <- setdiff(names(module_formals), ...names())
+  has_default <- vapply(
+    module_formals[parameter_names],
+    function(default) !identical(default, quote(expr = )),
+    logical(1)
+  )
+  required_names <- parameter_names[!has_default]
+  if (!all(required_names %in% names(parameters)) ||
+    !all(names(parameters) %in% parameter_names)) {
     given <- if (length(parameters) == 0) {
       "no labels"
     } else {
       cli::format_inline("{.val {names(parameters)}}")
     }
+    optional <- if (any(has_default)) {
+      cli::format_inline(", and can take {.val {parameter_names[has_default]}}")
+    } else {
+      ""
+    }
     cli::cli_abort(c(
       "x" = "Module type {.val {module_type}} has the parameters
-      {.val {parameter_names}}, but the parameter tibble gives {given}.",
-      "i" = "Give rows for each of these labels and no others.",
+      {.val {required_names}}{optional}, but the parameter tibble gives
+      {given}.",
+      "i" = "Give rows for each required label, and no labels outside this
+      list.",
       "i" = "Check the rows with {.code dplyr::filter(parameters,
       module_type == \"{module_type}\")}."
     ))

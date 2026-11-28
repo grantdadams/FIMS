@@ -169,6 +169,10 @@ test_that("each selectivity type's tape is valid away from the start", {
   # A catch-at-age model gives selectivity ages, so a type by length, which
   # has a `length` argument, is checked in the catch-at-length model.
   for (selectivity_type in names(FIMS:::selectivity_functions)) {
+    # A Constant curve has no estimated parameter, so it has no tape to check.
+    if (selectivity_type == "Constant") {
+      next
+    }
     is_by_length <- "length" %in%
       names(formals(FIMS:::selectivity_functions[[selectivity_type]]))
     fims_frame <- if (is_by_length) cal_frame else data_4_model

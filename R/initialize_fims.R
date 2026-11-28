@@ -559,6 +559,16 @@ check_initialize_inputs <- function(parameters, data) {
       label == \"discard_mortality\")}."
     ))
   }
+  # A Constant curve's proportion is on the natural scale with no bound, so
+  # it is an input, not estimated.
+  check_constant_proportions(
+    dplyr::filter(
+      parameters,
+      .data[["module_type"]] %in% "Constant", .data[["label"]] == "proportion"
+    ),
+    "A {.val Constant} curve is a known selectivity or retention, such as 0
+    for a sex that is never retained."
+  )
 
   # A catch of 0 is left out of the likelihood (initialize_catch()), so an
   # estimated F in that year has nothing in the data to inform it.
@@ -692,6 +702,30 @@ validate_linear_gamma_increment_growth_inputs <- function(growth, n_lengths) {
       population length bins ({.val {n_lengths}}). Recruits enter the
       smallest bins up to it.",
       "i" = check_growth_rows
+    ))
+  }
+  invisible(TRUE)
+}
+
+#' Stop when a proportion given as an input is estimated or outside 0 to 1
+#'
+#' @param rows The parameter rows of 1 label.
+#' @param reason Why the label is an input, for the error message.
+#' @noRd
+check_constant_proportions <- function(rows, reason) {
+  # An estimation_type of NA is constant (initialize_parameters()).
+  is_valid <- rows[["value"]] >= 0 & rows[["value"]] <= 1 &
+    dplyr::coalesce(rows[["estimation_type"]], "constant") == "constant"
+  if (!all(is_valid %in% TRUE)) {
+    label <- rows[["label"]][1]
+    values <- rows[["value"]][!is_valid %in% TRUE]
+    types <- unique(rows[["estimation_type"]][!is_valid %in% TRUE])
+    cli::cli_abort(c(
+      "x" = "{.val {label}} has values {.val {values}} with
+      {.var estimation_type} {.val {types}}.",
+      "i" = paste("It needs constant values between 0 and 1.", reason),
+      "i" = "Find the rows with {.code dplyr::filter(parameters,
+      label == \"{label}\")}."
     ))
   }
   invisible(TRUE)
