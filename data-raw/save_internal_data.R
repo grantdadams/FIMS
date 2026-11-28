@@ -27,8 +27,8 @@ on.exit(
 
 # The saved fit changes on every run because it stores the Rcpp model object,
 # but the unoptimized estimates can differ by floating-point noise. Saving
-# R/sysdata.rda only when the version, estimates or input types change keeps
-# pull requests from carrying an .rda file that is not their own.
+# R/sysdata.rda only when the version, slots, estimates or input types change
+# keeps pull requests from carrying an .rda file that is not their own.
 saved <- new.env(parent = emptyenv())
 if (file.exists(file.path("R", "sysdata.rda"))) {
   load(file.path("R", "sysdata.rda"), envir = saved)
@@ -39,6 +39,12 @@ internal_data_changed <- is.null(saved_fit) ||
   !identical(
     FIMS::get_version(fit_big_unoptimized),
     FIMS::get_version(saved_fit)
+  ) ||
+  # Compare attributes, not methods::slotNames(), which reads the current
+  # class. A loaded object keeps the slots it was saved with as attributes.
+  !setequal(
+    names(attributes(fit_big_unoptimized)),
+    names(attributes(saved_fit))
   ) ||
   !isTRUE(all.equal(
     estimates_big_unoptimized,
