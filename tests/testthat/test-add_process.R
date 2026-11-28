@@ -489,6 +489,17 @@ test_that("`add_process()` returns correct error messages when finding the targe
     ),
     regexp = "more than 1 fleet"
   )
+  #' @description Test that `add_process()` errors when the target has no rows of the given sex, and names the sex.
+  expect_error(
+    object = add_process(
+      two_fleets,
+      slope ~ cut(year, c(-Inf, 3, Inf)),
+      module_name = "Selectivity",
+      fleet = "fleet1",
+      sex = "female"
+    ),
+    regexp = "no \"slope\" rows for.*female"
+  )
   # Breaks outside the years give 1 group, such as breaks 10 and 20 with
   # calendar years.
   calendar_years <- small_parameters |>

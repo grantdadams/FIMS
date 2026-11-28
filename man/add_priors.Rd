@@ -9,6 +9,7 @@ add_priors(
   formula,
   module_name,
   fleet = NA_character_,
+  sex = NA_character_,
   transform = NULL
 )
 }
@@ -20,6 +21,10 @@ the scale of the target (or the transformed scale when \code{transform} is
 given).}
 
 \item{module_name, fleet}{Which module the target belongs to.}
+
+\item{sex}{The sex of the target's rows, such as \code{"female"}, in a model
+with 2 sexes. The default, \code{NA}, is the rows shared by both sexes, or the
+rows of a model with 1 sex.}
 
 \item{transform}{Optional character string (\code{"exp"} or \code{"inv_logit"}) to
 evaluate the normal prior on \code{exp(target)} or \code{inv_logit(0, 1, target)}

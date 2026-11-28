@@ -156,10 +156,16 @@ hold_unused_process_parameters <- function(map, parameter_table, used_names) {
 #' @param n_years Number of model years.
 #' @noRd
 check_fleet_parameter_sizes <- function(parameters, n_years) {
+  parameters <- add_process_columns(parameters)
   for (fleet in stats::na.omit(unique(parameters[["fleet"]]))) {
+    # A sex's own log_q is a parameter of its own (parameter_name()), so
+    # rows are counted for each sex, and for the rows shared by both.
     count <- function(label) {
-      sum(parameters[["fleet"]] %in% fleet & parameters[["label"]] == label &
-        parameters[["module_name"]] == "Fleet")
+      is_row <- parameters[["fleet"]] %in% fleet &
+        parameters[["label"]] == label &
+        parameters[["module_name"]] == "Fleet"
+      counts <- table(parameters[["sex"]][is_row], useNA = "ifany")
+      if (length(counts) == 0) 0 else max(counts)
     }
     n_log_q <- count("log_q")
     if (!n_log_q %in% c(1, n_years)) {
@@ -241,14 +247,8 @@ check_parameters_not_by_year <- function(parameters) {
 #' @noRd
 check_parameter_years <- function(parameters, years) {
   parameters <- add_process_columns(parameters)
-  parameters[["name"]] <- dplyr::if_else(
-    is.na(parameters[["fleet"]]),
-    paste(parameters[["module_name"]], flat_label(parameters), sep = "."),
-    paste(parameters[["module_name"]], parameters[["fleet"]],
-      flat_label(parameters),
-      sep = "."
-    )
-  )
+  parameters[["flat_label"]] <- flat_label(parameters)
+  parameters[["name"]] <- parameter_name(parameters)
   is_catch_at_length <- parameters_model_type(parameters) == "CatchAtLength"
   for (name in unique(parameters[["name"]])) {
     rows <- parameters[parameters[["name"]] == name, ]

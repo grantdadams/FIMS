@@ -31,17 +31,18 @@ prior_densities <- function(parameter_table) {
     !is.na(.data[["target_label"]])
   )
   groups <- dplyr::distinct(
-    prior_rows, .data[["module_name"]], .data[["fleet"]], .data[["target_label"]]
+    prior_rows, .data[["module_name"]], .data[["fleet"]],
+    .data[["target_label"]], .data[["sex"]]
   )
   lapply(seq_len(nrow(groups)), function(group) {
     module_name <- groups[["module_name"]][group]
     fleet <- groups[["fleet"]][group]
     target_label <- groups[["target_label"]][group]
-    target <- if (is.na(fleet)) {
-      paste(module_name, target_label, sep = ".")
-    } else {
-      paste(module_name, fleet, target_label, sep = ".")
-    }
+    sex <- groups[["sex"]][group]
+    target <- parameter_name(tibble::tibble(
+      module_name = module_name, fleet = fleet, flat_label = target_label,
+      sex = sex
+    ))
     target_rows <- dplyr::filter(parameter_table, .data[["name"]] == target)
     if (nrow(target_rows) == 0) {
       cli::cli_abort(c(
@@ -65,7 +66,8 @@ prior_densities <- function(parameter_table) {
       prior_rows,
       .data[["module_name"]] == .env[["module_name"]],
       .data[["fleet"]] %in% .env[["fleet"]],
-      .data[["target_label"]] == .env[["target_label"]]
+      .data[["target_label"]] == .env[["target_label"]],
+      .data[["sex"]] %in% .env[["sex"]]
     )
     name_of <- function(label) rows[["name"]][rows[["label"]] == label][1]
     check_density_parameter_rows(rows, target_rows, target)
@@ -157,6 +159,7 @@ process_densities <- function(parameter_table) {
       parameter_table[["label"]] %in% hyperparameter_labels &
       parameter_table[["module_name"]] == rows[["module_name"]][1] &
       parameter_table[["fleet"]] %in% rows[["fleet"]][1] &
+      parameter_table[["sex"]] %in% rows[["sex"]][1] &
       (parameter_table[["target_label"]] %in% label |
         (is.na(parameter_table[["target_label"]]) &
           parameter_table[["module_name"]] == "Recruitment" &
