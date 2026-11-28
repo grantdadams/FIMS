@@ -18,7 +18,7 @@ withr::local_options(list(
 
 ## Overview
 
-The catch-at-length model (`model_type = "CatchAtLength"`) tracks numbers at length in 2 maturity stages (`"immature"` and `"mature"`) with no age dimension. It is meant for crab and other size-structured stocks that grow by molting and stop growing after a terminal molt to maturity. This vignette fits the male-only model of eastern Bering Sea (EBS) snow crab (*Chionoecetes opilio*) and compares it with the GMACS assessment model it was converted from.
+The catch-at-length model (`model_type = "CatchAtLength"`) tracks numbers at length in 2 maturity stages (`"immature"` and `"mature"`) with no age dimension. It is meant for crab and other size-structured stocks that grow by molting and stop growing after a terminal molt to maturity. This vignette fits the male-only model of eastern Bering Sea (EBS) snow crab (*Chionoecetes opilio*), then the two-sex model, and compares each with the GMACS assessment model it was converted from.
 
 Each model year $y$ has 3 seasons, with fractions $m_1 = 0.62$, $m_2 = 0.01$, and $m_3 = 0.37$ of natural mortality $M_{s,y}$ for stage $s$. These fractions are fixed in the model.
 
@@ -65,7 +65,7 @@ data_snow_crab |>
 - `Population`: `log_M` (1 value by default), `log_M_immature_offset` (log of immature M over mature M in the first model year, constant at -1 by default), and `log_init_nal_immature` and `log_init_nal_mature` (1 per length bin).
 - `Growth`: `LinearGammaIncrement` with `growth_intercept`, `growth_slope`, and `growth_scale`.
 - `Recruitment`: `GammaLength` with `log_recruit_alpha` (log mean length of recruits, mm), `log_recruit_beta` (log gamma scale, mm), and `log_r` by year.
-- `Selectivity` and `Retention`: `Logistic`, `DoubleLogistic`, or `LengthSpecific` (`logit_sel_at_length`, 1 per length bin).
+- `Selectivity` and `Retention`: `Logistic` (with an optional `logit_asymptote`, which can vary by year), `DoubleLogistic`, `LengthSpecific` (`logit_sel_at_length`, 1 per length bin), or `Constant` (`proportion`, 1 value on the natural scale, not estimated).
 - `Fleet`: `log_Fmort`, `log_q`, and `discard_mortality`, which is not estimated.
 
 `parameters_snow_crab` is that tibble with each value set to its GMACS estimate and the GMACS settings carried over. Processes and priors are added with `add_process()` and `add_priors()`. In `data-raw/data_snow_crab.R`, for example, the GMACS smoothness penalty on survey selectivity becomes a random walk by length, and the GMACS normal prior on natural mortality becomes a prior on `exp(log_M)`:
@@ -156,6 +156,107 @@ mmb |>
 ```
 
 The FIMS fit matches the R version of GMACS in the same form. Its mature male biomass differs from the GMACS estimates by `r round(min(100 * (mmb[["FIMS"]] / mmb[["GMACS"]] - 1)), 2)`% to `r round(max(100 * (mmb[["FIMS"]] / mmb[["GMACS"]] - 1)), 2)`%, because of the changes listed above.
+
+## Two sexes
+
+With a `sex` column in the data (`"female"`, `"male"`, or `NA` for both sexes together), the model follows each sex separately, with numbers by sex and maturity stage. `data_snow_crab_two_sex` holds the data of the accepted two-sex GMACS model. Each sex has its own length compositions, survey index of mature biomass, molt increments, weight at length, and terminal molt probability. Trawl bycatch is of both sexes together, so it is fit to the sum of the 2 sexes.
+
+```{r two-sex-data}
+two_sex_frame <- FIMSFrame(data_snow_crab_two_sex)
+data_snow_crab_two_sex |>
+  dplyr::filter(type %in% c("catch_retained", "catch_discarded", "index")) |>
+  dplyr::count(type, fleet, sex)
+```
+
+The parameter tibble has a `sex` column too. A row with `sex = NA` is shared by both sexes, and a row with a sex is used for that sex only. A fleet has 1 F for both sexes. In `parameters_snow_crab_two_sex`:
+
+- each sex has its own growth, M, initial numbers at length, and pot fishery and survey selectivity, and trawl bycatch selectivity is shared;
+- female selectivity in the pot fishery has a logistic asymptote by year (`logit_asymptote`), which scales female F as in GMACS;
+- female retention in the pot fishery is the `Constant` module with a value of 0, because females are not retained;
+- `spawning_biomass_weight`, a constant Population parameter by sex, is 1 for males and 0 for females, so spawning biomass is mature male biomass;
+- the proportion of each year's recruits that are female is the Population parameter `logit_proportion_female`, estimated with an iid process that is the GMACS normal penalty (mean 0, sd 2).
+
+`add_process()` and `add_priors()` take a `sex` argument for a parameter of 1 sex:
+
+```{r two-sex-process, eval=FALSE}
+parameters |>
+  add_process(
+    logit_sel_at_length ~ rw(1 | length),
+    module_name = "Selectivity",
+    fleet = "NMFS_Trawl_1989",
+    sex = "female",
+    estimation_type = "fixed_effects",
+    sd = list(value = selectivity_sd, estimation_type = "constant")
+  )
+```
+
+```{r two-sex-parameters}
+parameters_snow_crab_two_sex |>
+  dplyr::filter(estimation_type != "constant", is.na(target_label)) |>
+  dplyr::count(module_name, sex)
+```
+
+```{r two-sex-fit}
+fit_two_sex <- parameters_snow_crab_two_sex |>
+  initialize_fims(data = two_sex_frame) |>
+  fit_fims(get_sd = FALSE)
+get_max_gradient(fit_two_sex)
+```
+
+As for the male-only model, `nlminb` stops with false convergence, here at a maximum gradient of `r signif(get_max_gradient(fit_two_sex), 1)`.
+
+`get_estimates()` has a `sex` column with each sex's parameters and predictions, and `NA` for both sexes together. `get_report()` adds each sex's values as `"<quantity>@<sex>"`, such as `"biomass@female"`. Numbers, biomass, recruitment, catch, index and compositions of both sexes together keep their own names. Mortality, selectivity and growth increments are reported by sex only.
+
+```{r two-sex-estimates}
+get_estimates(fit_two_sex) |>
+  dplyr::filter(
+    label %in% c("biomass", "spawning_biomass"),
+    year == 2025
+  ) |>
+  dplyr::select(label, sex, year, estimated)
+```
+
+`data_snow_crab_two_sex_results` holds the same comparisons as `data_snow_crab_results`. Besides the changes listed for the male-only model, the FIMS form has no sum-to-0 constraint on the yearly logits of the proportion of recruits that are female, which GMACS has.
+
+```{r two-sex-comparison}
+reference_two_sex <- function(model, label) {
+  data_snow_crab_two_sex_results |>
+    dplyr::filter(
+      .data[["model"]] == !!model,
+      .data[["label"]] == !!label
+    ) |>
+    dplyr::pull(value)
+}
+mmb_two_sex <- tibble::tibble(
+  year = years,
+  GMACS = reference_two_sex("gmacs", "spawning_biomass"),
+  `R version of GMACS, FIMS form` = reference_two_sex("fit", "spawning_biomass"),
+  FIMS = get_report(fit_two_sex)[["spawning_biomass"]][[1]]
+)
+mmb_two_sex |>
+  dplyr::filter(year %in% c(1982, 2000, 2025)) |>
+  dplyr::mutate(`FIMS vs GMACS (%)` = 100 * (FIMS / GMACS - 1))
+
+# Largest relative difference between FIMS and the R version of GMACS
+max(abs(mmb_two_sex[["FIMS"]] / mmb_two_sex[["R version of GMACS, FIMS form"]] - 1))
+```
+
+The FIMS fit again matches the R version of GMACS in the same form. Without the sum-to-0 constraint, more of the recruits are estimated to be female, and mature male biomass in 2025 is `r round(100 * (1 - mmb_two_sex[["FIMS"]][years == 2025] / mmb_two_sex[["GMACS"]][years == 2025]), 1)`% below GMACS. The proportion female can instead be an input: drop the `logit_proportion_female` rows and their process, and add constant Population rows of `proportion_female` (natural scale, 1 value or 1 per year). With the GMACS proportion female as the input, mature male biomass in 2025 is within about 2% of GMACS. `vignettes/r_example/snow_crab_two_sex_input_proportion_female.R` in the FIMS repository runs both fits.
+
+```{r two-sex-input, eval=FALSE}
+parameters_snow_crab_two_sex |>
+  dplyr::filter(
+    label != "logit_proportion_female",
+    !target_label %in% "logit_proportion_female"
+  ) |>
+  dplyr::bind_rows(tibble::tibble(
+    module_name = "Population",
+    label = "proportion_female",
+    timing = years,
+    value = proportion_female,
+    estimation_type = "constant"
+  ))
+```
 
 ## References
 
