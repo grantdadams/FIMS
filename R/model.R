@@ -147,11 +147,17 @@ model_likelihood <- function(parameters, model_data, model) {
   for (component in model_data[["likelihoods"]]) {
     # Log scale for dlnorm, proportions for dmultinom. Population-level data
     # sets (fleet = NA, such as growth_increment) link to model$population.
-    predicted <- if (is.na(component[["fleet"]])) {
-      model[["population"]][[component[["link"]]]]
+    # A data set of 1 sex, in a catch-at-length model with 2 sexes, links to
+    # that sex's predictions.
+    predictions <- if (is.na(component[["fleet"]])) {
+      model[["population"]]
     } else {
-      model[["fleets"]][[component[["fleet"]]]][[component[["link"]]]]
+      model[["fleets"]][[component[["fleet"]]]]
     }
+    if (utils::hasName(component, "sex") && !is.na(component[["sex"]])) {
+      predictions <- predictions[["by_sex"]][[component[["sex"]]]]
+    }
+    predicted <- predictions[[component[["link"]]]]
     log_density <- do.call(
       likelihood_families[[component[["family"]]]][["lpdf"]],
       c(

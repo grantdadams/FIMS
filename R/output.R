@@ -365,7 +365,14 @@ value_dimensions <- function(name, dimension, n_values, model_data,
     return(list(year = NA, age = NA, length = NA))
   }
   if (dimension == "growth_increment") {
-    premolt_lengths <- model_data[["populations"]][[1]][["growth_inputs"]][["observed_premolt_lengths"]]
+    growth_inputs <- model_data[["populations"]][[1]][["growth_inputs"]]
+    # A catch-at-length model has growth inputs by sex. Growth increments by
+    # sex are not yet in the output, so this reads those of a model with 1
+    # sex.
+    if (identical(model_data[["model_type"]], "CatchAtLength")) {
+      growth_inputs <- growth_inputs[[1]]
+    }
+    premolt_lengths <- growth_inputs[["observed_premolt_lengths"]]
     return(list(
       year = rep(NA_real_, n_values),
       age = rep(NA_real_, n_values),
@@ -462,6 +469,12 @@ fill_data_columns <- function(estimates, input, report, values) {
       n_earlier_observations + seq_len(n_observations)
     ]
     n_earlier_observations <- n_earlier_observations + n_observations
+    # A data set of 1 sex (a catch-at-length model with 2 sexes) has no
+    # report rows yet, because the report holds both sexes together. Its
+    # observations are left out of the table for now.
+    if (utils::hasName(component, "sex") && !is.na(component[["sex"]])) {
+      next
+    }
     link <- component[["link"]]
     row_label <- if (link %in% names(estimate_row_for_link)) {
       estimate_row_for_link[[link]]

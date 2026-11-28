@@ -1619,6 +1619,27 @@ test_that("`initialize_fims()` errors for a catch unit it cannot map", {
   )
 })
 
+test_that("`initialize_fims()` errors for rows of 1 sex in a catch-at-age model", {
+  female_log_m <- dplyr::bind_rows(
+    default_parameters,
+    dplyr::filter(default_parameters, label == "log_M")[1, ] |>
+      dplyr::mutate(sex = "female")
+  )
+  #' @description Test that `initialize_fims()` errors for a parameter row of 1 sex in a catch-at-age model, which does not read sex.
+  expect_error(
+    object = initialize_fims(female_log_m, data),
+    regexp = "does not read sex"
+  )
+  #' @description Test that `initialize_fims()` errors for data of 1 sex in a catch-at-age model, which does not read sex.
+  expect_error(
+    object = initialize_fims(
+      default_parameters,
+      FIMSFrame(dplyr::mutate(data_big, sex = "female"))
+    ),
+    regexp = "does not read sex"
+  )
+})
+
 test_that("`initialize_fims()` returns correct errors and warnings for population length bins", {
   bins_frame <- FIMSFrame(dplyr::bind_rows(
     data_big,
