@@ -254,6 +254,23 @@ gmacs_model_data <- function(gmacs_data, gmacs_control) {
     theta = theta,
     n_theta_leading = n_theta_leading,
     theta_rows = theta_rows,
+    # Which values GMACS estimates (positive phase): initial numbers by
+    # group, and survey selectivity by sex, then survey.
+    initial_numbers_estimated = purrr::map(
+      seq_len(2 * n_sexes),
+      function(group) {
+        rows <- n_theta_leading + (group - 1) * n_lengths + seq_len(n_lengths)
+        theta[rows, "phase"] > 0
+      }
+    ),
+    survey_selectivity_estimated = purrr::map(seq_len(n_sexes), function(sex) {
+      purrr::map(3:4, function(fleet) {
+        rows <- gmacs_selectivity_rows(
+          gmacs_control[["selectivity_layout"]], "selectivity", sex, fleet
+        )
+        gmacs_control[["selectivity_parameters"]][rows, "phase"] > 0
+      })
+    }),
     growth_parameters = gmacs_control[["growth_parameters"]],
     m_parameters = gmacs_control[["m_parameters"]],
     selectivity_parameters = gmacs_control[["selectivity_parameters"]],
@@ -397,7 +414,10 @@ gmacs_options <- function(...) {
     sex_ratio_penalty = TRUE,
     # FALSE drops the ADMB dev vector constraint (sum 0) on the sex-ratio
     # logits (2 sexes only)
-    sex_ratio_sum_to_zero = TRUE
+    sex_ratio_sum_to_zero = TRUE,
+    # FALSE leaves values that are not estimated out of the smoothness
+    # penalties on survey selectivity and initial numbers
+    smooth_fixed_values = TRUE
   )
   changes <- list(...)
   unknown <- setdiff(names(changes), names(defaults))
@@ -495,11 +515,21 @@ gmacs_objective <- function(parameters, model_data, constants,
       log_selectivity_at_length
     }
   }
+  # GMACS smooths every value. A FIMS process leaves out values that are not
+  # estimated, which here are only at the end of a curve, so the steps
+  # between the estimated values stay 1.
+  smoothed_estimates <- function(values, estimated) {
+    if (options[["smooth_fixed_values"]]) values else values[estimated]
+  }
   selectivity_smoothness <- 0
   for (sex in sexes) {
     for (survey in 1:2) {
       selectivity_smoothness <- selectivity_smoothness + negative_log_dnorm(
-        diff(smoothed_value(log_selectivity_survey[[sex]][[survey]])), 1
+        diff(smoothed_estimates(
+          smoothed_value(log_selectivity_survey[[sex]][[survey]]),
+          model_data[["survey_selectivity_estimated"]][[sex]][[survey]]
+        )),
+        1
       )
     }
   }
@@ -920,8 +950,13 @@ gmacs_objective <- function(parameters, model_data, constants,
   penalty[6] <- negative_log_dnorm(diff(recruitment_deviations), 1)
   penalty[9] <- selectivity_smoothness
   for (group in seq_len(n_groups)) {
-    penalty[10] <- penalty[10] +
-      negative_log_dnorm(diff(initial_log_numbers[[group]]), 1)
+    penalty[10] <- penalty[10] + negative_log_dnorm(
+      diff(smoothed_estimates(
+        initial_log_numbers[[group]],
+        model_data[["initial_numbers_estimated"]][[group]]
+      )),
+      1
+    )
   }
   if (!options[["mean_f_deviation_penalty"]]) {
     penalty[1] <- 0

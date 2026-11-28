@@ -27,6 +27,8 @@ reference:
   - starts_with("data_limited_tuna")
   - ends_with("_snow_crab")
   - data_snow_crab_results
+  - ends_with("_snow_crab_two_sex")
+  - data_snow_crab_two_sex_results
   - fims_input_types
   - fims_distributions
 
