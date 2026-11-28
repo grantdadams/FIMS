@@ -16,7 +16,7 @@
 #'
 #' Rules:
 #' 1. The left side of the formula is the target `label`, keyed by
-#'    `module_name` and `fleet`.
+#'    `module_name`, `fleet` and `sex`.
 #' 2. 1 call per target. A second call is an error.
 #' 3. Formula variables are the target's index columns: `year` (from
 #'    `timing`), `age`, and `length`. A random term groups by `year`, `age`,
@@ -103,6 +103,9 @@
 #' @param formula `target ~ fixed term + random term`. See Details for the
 #'   forms.
 #' @param module_name,fleet Which module the target belongs to.
+#' @param sex The sex of the target's rows, such as `"female"`, in a model
+#'   with 2 sexes. The default, `NA`, is the rows shared by both sexes, or the
+#'   rows of a model with 1 sex.
 #' @param estimation_type,estimation_status Estimation type of the target's
 #'   rows when there is a random term, or of its estimated rows when some are
 #'   constant.
@@ -146,6 +149,7 @@ add_process <- function(parameters,
                         formula,
                         module_name,
                         fleet = NA_character_,
+                        sex = NA_character_,
                         estimation_type = "random_effects",
                         estimation_status = NULL,
                         sd = list(value = 1, estimation_type = "fixed_effects"),
@@ -158,7 +162,7 @@ add_process <- function(parameters,
   rho[["estimation_type"]] <- hyperparameter_estimation_type(rho)
   parameters <- add_process_columns(parameters)
   process <- check_process(
-    parameters, formula, module_name, fleet, estimation_type, sd, rho
+    parameters, formula, module_name, fleet, sex, estimation_type, sd, rho
   )
   write_process(parameters, process, estimation_type, sd, rho)
 }
@@ -175,7 +179,7 @@ add_process <- function(parameters,
 #'   year when the formula uses year) and the `group` (time block) of each
 #'   row.
 #' @noRd
-check_process <- function(parameters, formula, module_name, fleet,
+check_process <- function(parameters, formula, module_name, fleet, sex,
                           estimation_type, sd, rho) {
   formula_terms <- parse_process_formula(formula)
   # The sd is written as log(sd) and rho as logit_rho, which are finite only
@@ -200,7 +204,7 @@ check_process <- function(parameters, formula, module_name, fleet,
     ))
   }
   target <- formula_terms[["target"]]
-  is_target <- target_rows(parameters, target, module_name, fleet)
+  is_target <- target_rows(parameters, target, module_name, fleet, sex)
   old_rows <- dplyr::filter(parameters, is_target)
   check_new_target(old_rows, target)
 
@@ -220,7 +224,9 @@ check_process <- function(parameters, formula, module_name, fleet,
       dplyr::count(fleet, estimation_type)}."
     ))
   }
-  if (has_prior(parameters, target, module_name, unique(old_rows[["fleet"]]))) {
+  if (has_prior(
+    parameters, target, module_name, unique(old_rows[["fleet"]]), sex
+  )) {
     cli::cli_abort(c(
       "x" = "{.val {target}} has a prior, so it cannot also take a process.",
       "i" = "Add the process first, then put priors on its parameters, e.g.,
@@ -529,7 +535,8 @@ write_process <- function(parameters, process, estimation_type, sd, rho) {
 add_priors <- function(parameters,
                        formula,
                        module_name,
-                       fleet = NA_character_) {
+                       fleet = NA_character_,
+                       sex = NA_character_) {
   parameters <- add_process_columns(parameters)
   left_side <- formula[[2]]
   prior_transformation <- NA_character_
@@ -557,7 +564,9 @@ add_priors <- function(parameters,
   }
   # Match the arguments as R would, so normal(log(0.5), 0.2) works too.
   prior_arguments <- as.list(match.call(function(mean, sd) NULL, prior))[-1]
-  is_target_row <- prior_target_rows(parameters, target, module_name, fleet)
+  is_target_row <- prior_target_rows(
+    parameters, target, module_name, fleet, sex
+  )
   target_rows <- dplyr::slice(parameters, which(is_target_row))
   # The mean and sd may name variables from where the formula was written, or
   # the target's year, age, or length columns.
@@ -616,7 +625,7 @@ add_priors <- function(parameters,
     ))
   }
   target_fleets <- unique(parameters[["fleet"]][is_target_row])
-  if (has_prior(parameters, target, module_name, target_fleets)) {
+  if (has_prior(parameters, target, module_name, target_fleets, sex)) {
     cli::cli_abort(c(
       "x" = "{.val {target}} already has a prior.",
       "i" = "Use 1 call per target."
@@ -659,16 +668,17 @@ add_priors <- function(parameters,
 #' iid or AR1 process (e.g., log_devs) cannot also take a prior. A random
 #' walk has no mean of its own, so its values can still take a prior.
 #' @noRd
-prior_target_rows <- function(parameters, target, module_name, fleet) {
+prior_target_rows <- function(parameters, target, module_name, fleet, sex) {
   in_module <- parameters[["module_name"]] == module_name &
-    (is.na(fleet) | parameters[["fleet"]] %in% fleet)
+    (is.na(fleet) | parameters[["fleet"]] %in% fleet) &
+    parameters[["sex"]] %in% sex
   is_prior_row <- parameters[["distribution_type"]] %in% "prior" &
     !is.na(parameters[["target_label"]])
   is_target <- in_module & flat_label(parameters) == target & !is_prior_row
   if (module_name == "Growth") {
     is_target <- growth_prior_target(parameters, target, in_module)
   }
-  check_target_rows(parameters, is_target, target, module_name, fleet)
+  check_target_rows(parameters, is_target, target, module_name, fleet, sex)
   hyperparameter_labels <- c("expected_mean", "log_sd", "logit_rho")
   if (any(parameters[["distribution_type"]][is_target] %in% "process") &&
     !all(parameters[["re_structure"]][is_target] %in% "rw") &&
@@ -836,14 +846,18 @@ parse_random_term <- function(formula_term) {
   list(structure = process_structure, grouping = random_grouping)
 }
 
-#' The tibble rows of a process's target, by label, module and fleet
+#' The tibble rows of a process's target, by label, module, fleet and sex
+#'
+#' `sex` is `NA` for the rows shared by both sexes, or a sex for that sex's
+#' own rows.
 #' @noRd
-target_rows <- function(parameters, target, module_name, fleet) {
+target_rows <- function(parameters, target, module_name, fleet, sex) {
   is_target <- parameters[["label"]] == target &
     parameters[["module_name"]] == module_name &
     (is.na(fleet) | parameters[["fleet"]] %in% fleet) &
+    parameters[["sex"]] %in% sex &
     is.na(parameters[["target_label"]])
-  check_target_rows(parameters, is_target, target, module_name, fleet)
+  check_target_rows(parameters, is_target, target, module_name, fleet, sex)
   is_target
 }
 
@@ -851,13 +865,15 @@ target_rows <- function(parameters, target, module_name, fleet) {
 #' fleet is given
 #' @noRd
 check_target_rows <- function(parameters, is_target, target, module_name,
-                              fleet) {
+                              fleet, sex) {
   if (!any(is_target)) {
-    where <- if (is.na(fleet)) module_name else c(module_name, fleet)
+    where <- stats::na.omit(c(module_name, fleet, sex))
     cli::cli_abort(c(
       "x" = "There are no {.val {target}} rows for {.val {where}}.",
-      "i" = "Check the label, {.arg module_name} and {.arg fleet}, e.g., with
-      {.code dplyr::distinct(parameters, module_name, fleet, label)}."
+      "i" = "Check the label, {.arg module_name}, {.arg fleet} and
+      {.arg sex} with {.code dplyr::distinct(parameters, module_name, fleet,
+      sex, label)}. Rows shared by both sexes have a {.var sex} of
+      {.code NA}."
     ))
   }
   target_fleets <- unique(stats::na.omit(parameters[["fleet"]][is_target]))
@@ -874,13 +890,16 @@ check_target_rows <- function(parameters, is_target, target, module_name,
 #'
 #' @param fleets The fleets of the target's rows (NA for a population
 #'   module).
+#' @param sex The sex of the target's rows (NA for rows shared by both
+#'   sexes).
 #' @noRd
-has_prior <- function(parameters, target, module_name, fleets) {
+has_prior <- function(parameters, target, module_name, fleets, sex) {
   any(
     parameters[["distribution_type"]] %in% "prior" &
       parameters[["target_label"]] %in% target &
       parameters[["module_name"]] == module_name &
-      parameters[["fleet"]] %in% fleets
+      parameters[["fleet"]] %in% fleets &
+      parameters[["sex"]] %in% sex
   )
 }
 

@@ -9,6 +9,7 @@ add_process(
   formula,
   module_name,
   fleet = NA_character_,
+  sex = NA_character_,
   estimation_type = "random_effects",
   estimation_status = NULL,
   sd = list(value = 1, estimation_type = "fixed_effects"),
@@ -22,6 +23,10 @@ add_process(
 forms.}
 
 \item{module_name, fleet}{Which module the target belongs to.}
+
+\item{sex}{The sex of the target's rows, such as \code{"female"}, in a model
+with 2 sexes. The default, \code{NA}, is the rows shared by both sexes, or the
+rows of a model with 1 sex.}
 
 \item{estimation_type, estimation_status}{Estimation type of the target's
 rows when there is a random term, or of its estimated rows when some are
@@ -38,7 +43,7 @@ process's hyperparameter rows added.
 Rules:
 \enumerate{
 \item The left side of the formula is the target \code{label}, keyed by
-\code{module_name} and \code{fleet}.
+\code{module_name}, \code{fleet} and \code{sex}.
 \item 1 call per target. A second call is an error.
 \item Formula variables are the target's index columns: \code{year} (from
 \code{timing}), \code{age}, and \code{length}. A random term groups by \code{year}, \code{age},

@@ -61,16 +61,7 @@ initialize_parameters <- function(parameters) {
     growth_to_working_scale() |>
     add_process_columns()
   parameter_table[["flat_label"]] <- flat_label(parameter_table)
-  parameter_table <- parameter_table |>
-    dplyr::mutate(
-      name = dplyr::if_else(
-        is.na(.data[["fleet"]]),
-        paste(.data[["module_name"]], .data[["flat_label"]], sep = "."),
-        paste(.data[["module_name"]], .data[["fleet"]], .data[["flat_label"]],
-          sep = "."
-        )
-      )
-    )
+  parameter_table[["name"]] <- parameter_name(parameter_table)
   check_unique_rows(parameter_table)
   # Each value goes with its own year, age and length, whatever the row order
   # of the tibble.
@@ -182,17 +173,45 @@ flat_label <- function(parameters) {
   )
 }
 
-#' Add the columns processes and priors use, when the tibble does not have
-#' them
+#' Each row's flat parameter name in the model
 #'
-#' setup_default_parameters() does not write these columns.
+#' "module.fleet.label", or "module.label" when there is no fleet. A row for
+#' 1 sex adds "@" and the sex, such as
+#' "Selectivity.Pot_Fishery.inflection_point@female", so each sex's values
+#' are a parameter of their own. parameters_for_sex() reads them back.
+#'
+#' @param parameters The parameter tibble, with `flat_label` and `sex`
+#'   columns.
+#' @return A character vector with 1 name per row.
+#' @noRd
+parameter_name <- function(parameters) {
+  name <- dplyr::if_else(
+    is.na(parameters[["fleet"]]),
+    paste(parameters[["module_name"]], parameters[["flat_label"]], sep = "."),
+    paste(parameters[["module_name"]], parameters[["fleet"]],
+      parameters[["flat_label"]],
+      sep = "."
+    )
+  )
+  dplyr::if_else(
+    is.na(parameters[["sex"]]), name, paste0(name, "@", parameters[["sex"]])
+  )
+}
+
+#' Add the columns processes, priors and sexes use, when the tibble does not
+#' have them
+#'
+#' setup_default_parameters() does not write these columns. `sex` is `NA`
+#' for a parameter shared by both sexes, or for every parameter of a model
+#' with 1 sex.
 #' @noRd
 add_process_columns <- function(parameters) {
   defaults <- list(
     length = NA_real_,
     map_group = NA_integer_, target_label = NA_character_,
     re_structure = NA_character_,
-    prior_transformation = NA_character_
+    prior_transformation = NA_character_,
+    sex = NA_character_
   )
   for (column in names(defaults)) {
     if (!column %in% names(parameters)) {
@@ -515,6 +534,31 @@ group_parameters <- function(parameters, skip = character(0)) {
     }
   }
   strict_list(grouped)
+}
+
+#' The parameters of 1 module for 1 sex
+#'
+#' A module's grouped parameters hold shared values by label and each sex's
+#' own values as "label@sex" (parameter_name()). This returns the module's
+#' parameters by plain label, with a sex's own value in place of the shared
+#' one.
+#'
+#' @param parameters Named list of 1 module's parameters (and 1 fleet's, for
+#'   a fleet module), as group_parameters() returns them.
+#' @param sex The sex, such as "female", or `NA` for a model with 1 sex.
+#' @return A named list of parameters by plain label.
+#' @noRd
+parameters_for_sex <- function(parameters, sex) {
+  labels <- names(parameters)
+  is_by_sex <- grepl("@", labels, fixed = TRUE)
+  out <- unclass(parameters)[!is_by_sex]
+  if (!is.na(sex)) {
+    suffix <- paste0("@", sex)
+    for (label in labels[endsWith(labels, suffix)]) {
+      out[[sub(suffix, "", label, fixed = TRUE)]] <- parameters[[label]]
+    }
+  }
+  strict_list(out)
 }
 
 #' Put back together parameters that mix random and fixed effects

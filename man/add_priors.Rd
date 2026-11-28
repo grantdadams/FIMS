@@ -4,7 +4,13 @@
 \alias{add_priors}
 \title{Add a normal prior on 1 parameter}
 \usage{
-add_priors(parameters, formula, module_name, fleet = NA_character_)
+add_priors(
+  parameters,
+  formula,
+  module_name,
+  fleet = NA_character_,
+  sex = NA_character_
+)
 }
 \arguments{
 \item{parameters}{The parameter tibble.}
@@ -18,6 +24,10 @@ it is a penalty on the transformed value, not a prior density on the
 target.}
 
 \item{module_name, fleet}{Which module the target belongs to.}
+
+\item{sex}{The sex of the target's rows, such as \code{"female"}, in a model
+with 2 sexes. The default, \code{NA}, is the rows shared by both sexes, or the
+rows of a model with 1 sex.}
 }
 \value{
 The parameter tibble with the prior's rows added.
