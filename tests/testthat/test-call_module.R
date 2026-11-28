@@ -78,6 +78,14 @@ test_that("`call_module()` returns correct error messages", {
     ),
     regexp = "inflection_point_asc"
   )
+  #' @description Test that `call_module()` lists the labels a module type can take, such as the logit_asymptote of Logistic, when a label is not one of them.
+  expect_error(
+    object = FIMS:::call_module(
+      FIMS:::selectivity_functions, "Logistic",
+      age = 1:12, parameters = c(logistic_parameters, list(asymptote = 0))
+    ),
+    regexp = "can take.*logit_asymptote"
+  )
   # A logistic curve evaluated at the oldest age only, so it returns 1 value
   # for 12 ages, which R would recycle across the ages.
   wrong_length <- list(
@@ -247,9 +255,14 @@ test_that("every module type in the `call_module()` tables runs, and its tape ma
       module_function <- module_table[["functions"]][[module_type]]
       parameters <- module_table[["default_rows"]](module_type) |>
         parameters_by_label()
-      #' @description Test that the arguments of each module function, other than its inputs, are the labels setup_default_*() writes for its module type.
+      module_formals <- formals(module_function)
+      required_arguments <- names(module_formals)[vapply(
+        module_formals, function(default) identical(default, quote(expr = )),
+        logical(1)
+      )]
+      #' @description Test that the required arguments of each module function, other than its inputs, are the labels setup_default_*() writes for its module type.
       expect_equal(
-        object = sort(setdiff(names(formals(module_function)), names(inputs))),
+        object = sort(setdiff(required_arguments, names(inputs))),
         expected = sort(names(parameters)),
         label = paste(module, "arguments"),
         expected.label = "its default labels"
