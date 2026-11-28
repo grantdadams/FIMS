@@ -27,8 +27,8 @@ two_sex_predictions <- FIMS:::model_predictions(
   two_sex_input[["parameters"]], two_sex_input[["model_data"]]
 )
 first_year <- two_sex_input[["model_data"]][["start_year"]]
-# A predicted value for each reference row: the fleet's value of both sexes
-# together when sex is NA, otherwise that sex's.
+# A predicted value for each reference row: the value of both sexes together
+# when sex is NA, otherwise that sex's.
 predicted_by_row <- function(reference, source = "fleets") {
   purrr::pmap_dbl(
     reference[c("fleet", "sex", "year", "label")],
@@ -45,6 +45,25 @@ predicted_by_row <- function(reference, source = "fleets") {
     }
   )
 }
+# The proportion of each year's recruits that are female, at the GMACS
+# estimates, given as constant proportion_female rows on the natural scale
+# in place of the estimated logit_proportion_female rows.
+two_sex_by_sex <- two_sex_predictions[["population"]][["by_sex"]]
+proportion_female_rows <- tibble::tibble(
+  module_name = "Population",
+  label = "proportion_female",
+  timing = first_year + seq_len(two_sex_input[["model_data"]][["n_years"]]) - 1,
+  value = two_sex_by_sex[["female"]][["expected_recruitment"]] /
+    two_sex_predictions[["population"]][["expected_recruitment"]],
+  estimation_type = "constant"
+)
+input_parameters <- parameters_snow_crab_two_sex |>
+  dplyr::filter(
+    label != "logit_proportion_female",
+    !target_label %in% "logit_proportion_female"
+  ) |>
+  dplyr::bind_rows(proportion_female_rows)
+two_sex_data <- FIMSFrame(data_snow_crab_two_sex)
 
 ## IO correctness ----
 test_that("two-sex catch-at-length model matches the R version of GMACS at the GMACS estimates", {
@@ -81,8 +100,31 @@ test_that("two-sex catch-at-length model matches the R version of GMACS at the G
   }
 })
 
+test_that("two-sex catch-at-length model gives the same predictions with the proportion female as an input", {
+  input <- initialize_fims(input_parameters, data = two_sex_data)
+  predictions <- FIMS:::model_predictions(
+    input[["parameters"]], input[["model_data"]]
+  )
+  female <- predictions[["population"]][["by_sex"]][["female"]]
+  #' @description Test that recruitment by sex with the proportion female as an input equals recruitment with it estimated, at the same values.
+  expect_equal(
+    object = female[["expected_recruitment"]],
+    expected = two_sex_by_sex[["female"]][["expected_recruitment"]],
+    tolerance = 1e-12
+  )
+  #' @description Test that spawning biomass with the proportion female as an input equals spawning biomass with it estimated, at the same values.
+  expect_equal(
+    object = predictions[["population"]][["spawning_biomass"]],
+    expected = two_sex_predictions[["population"]][["spawning_biomass"]],
+    tolerance = 1e-12
+  )
+})
+
 test_that("two-sex catch-at-length fit matches the fit of the R version of GMACS", {
   at_gmacs_par <- fit_fims(two_sex_input, optimize = FALSE)
+  # nlminb stops with false convergence at a maximum gradient of about 0.003,
+  # as for the male-only model (test-integration-snow-crab.R), so fit_fims()
+  # warns.
   fit <- suppressWarnings(fit_fims(two_sex_input, get_sd = FALSE))
   # The 2 objectives differ by a constant (units, normalizing constants and
   # priors on constant values, as in test-integration-snow-crab.R), so
@@ -101,5 +143,41 @@ test_that("two-sex catch-at-length fit matches the fit of the R version of GMACS
     object = get_report(fit)[["spawning_biomass"]][[1]],
     expected = two_sex_reference("fit", "spawning_biomass")[["value"]],
     tolerance = 1e-4
+  )
+})
+
+## Edge handling ----
+# No edge cases to test.
+
+## Error handling ----
+test_that("two-sex catch-at-length model errors for a proportion female that is missing, given twice or estimated", {
+  #' @description Test that initialize_fims() errors when a model with 2 sexes has both proportion_female and logit_proportion_female.
+  expect_error(
+    object = initialize_fims(
+      dplyr::bind_rows(parameters_snow_crab_two_sex, proportion_female_rows),
+      data = two_sex_data
+    ),
+    regexp = "has\\s+both"
+  )
+  #' @description Test that initialize_fims() errors when a model with 2 sexes has no proportion female.
+  expect_error(
+    object = initialize_fims(
+      dplyr::filter(input_parameters, label != "proportion_female"),
+      data = two_sex_data
+    ),
+    regexp = "has\\s+neither"
+  )
+  #' @description Test that initialize_fims() errors when proportion_female, an input on the natural scale, is estimated.
+  expect_error(
+    object = initialize_fims(
+      dplyr::mutate(
+        input_parameters,
+        estimation_type = dplyr::if_else(
+          label == "proportion_female", "fixed_effects", estimation_type
+        )
+      ),
+      data = two_sex_data
+    ),
+    regexp = "constant values\\s+between 0 and 1"
   )
 })
