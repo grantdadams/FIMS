@@ -19,22 +19,7 @@
 # Run from the package root with FIMS installed or loaded with
 # devtools::load_all().
 
-# The data workflow runs this script after every push. Saving only when the
-# values change keeps it from committing .rda files that differ only by
-# floating-point noise between runners, as in data_big.R. all.equal()
-# compares the mean relative difference, so a small real change can stay
-# under the tolerance. Delete the .rda file to force a save.
-saved_data_changed <- function(object, name,
-                               tolerance = sqrt(.Machine[["double.eps"]])) {
-  file <- file.path("data", paste0(name, ".rda"))
-  if (!file.exists(file)) {
-    return(TRUE)
-  }
-  saved <- new.env(parent = emptyenv())
-  load(file, envir = saved)
-  !isTRUE(all.equal(object, saved[[name]], tolerance = tolerance))
-}
-
+source(file.path("data-raw", "snow_crab", "fims_rows.R"))
 source(file.path("data-raw", "snow_crab", "read_gmacs.R"))
 source(file.path("data-raw", "snow_crab", "gmacs.R"))
 
@@ -50,22 +35,6 @@ years <- model_data[["years"]]
 n_lengths <- model_data[["n_lengths"]]
 lower_edges <- model_data[["length_edges"]][seq_len(n_lengths)]
 log_number_scale <- log(1000)
-
-# 1 data row per value, with the columns FIMSFrame() needs plus `maturity`.
-data_rows <- function(type, fleet, timing, length, maturity, observed, unit,
-                      uncertainty) {
-  tibble::tibble(
-    type = type,
-    fleet = fleet,
-    timing = timing,
-    age = NA_real_,
-    length = length,
-    maturity = maturity,
-    observed = observed,
-    unit = unit,
-    uncertainty = uncertainty
-  )
-}
 
 # Data ---------------------------------------------------------------------
 
@@ -213,16 +182,6 @@ if (saved_data_changed(data_snow_crab, "data_snow_crab")) {
 # Parameters at gmacs.par --------------------------------------------------
 
 frame <- FIMS::FIMSFrame(data_snow_crab)
-
-# GMACS logistic selectivity is (log inflection point, log scale), where the
-# scale is 1 / slope.
-logistic_values <- function(gmacs_pair) {
-  c(exp(gmacs_pair[1]), 1 / exp(gmacs_pair[2]))
-}
-# GMACS survey selectivity is log selectivity, and FIMS uses its logit.
-logit_from_log <- function(log_selectivity) {
-  log_selectivity - log(1 - exp(log_selectivity))
-}
 
 selectivity_rows <- dplyr::bind_rows(
   FIMS::setup_default_Selectivity(frame, "Pot_Fishery", "Logistic") |>
