@@ -5,17 +5,20 @@
 # sits on a bound. Parameters GMACS does not estimate (negative phase) are
 # fixed with the RTMB map.
 #
-# Needs read_gmacs.R and gmacs_male_only.R.
+# Needs read_gmacs.R and gmacs.R.
 
 # Lower and upper bounds of each parameter in gmacs_parameters(), on the
 # scale the parameter is estimated on.
 gmacs_bounds <- function(parameters, model_data) {
-  n_lengths <- model_data[["n_lengths"]]
   theta <- model_data[["theta"]]
   growth <- model_data[["growth_parameters"]]
   m_parameters <- model_data[["m_parameters"]]
   selectivity <- model_data[["selectivity_parameters"]]
+  layout <- model_data[["selectivity_layout"]]
   f_controls <- model_data[["f_controls"]]
+  m_rows <- function(sex, maturity) {
+    model_data[["m_parameter_rows"]][[gmacs_group_index(sex, maturity)]]
+  }
   bound_rows <- function(controls, rows) {
     list(
       lower = controls[["lower"]][rows],
@@ -33,28 +36,29 @@ gmacs_bounds <- function(parameters, model_data) {
   repeated_bounds <- function(lower, upper, n) {
     list(lower = rep(lower, n), upper = rep(upper, n))
   }
+  initial_numbers_bounds <- function(sex, maturity) {
+    bound_rows(theta, gmacs_initial_numbers_rows(model_data, sex, maturity))
+  }
+  selectivity_bounds <- function(kind, sex, fleet) {
+    rows <- gmacs_selectivity_rows(layout, kind, sex, fleet)
+    log_bound_rows(selectivity, rows)
+  }
   fishing_fleets <- seq_along(model_data[["fishing_fleets"]])
   bounds <- list(
     log_mean_recruitment = bound_rows(theta, 3),
-    log_initial_numbers_mature = bound_rows(theta, 8 + seq_len(n_lengths)),
-    log_initial_numbers_immature = bound_rows(
-      theta, 8 + n_lengths + seq_len(n_lengths)
-    ),
+    log_initial_numbers_mature = initial_numbers_bounds(1, 1),
+    log_initial_numbers_immature = initial_numbers_bounds(1, 2),
     growth_alpha = bound_rows(growth, 1),
     growth_beta = bound_rows(growth, 2),
-    m_mature = bound_rows(m_parameters, 1),
-    m_mature_block = bound_rows(m_parameters, 2:4),
-    m_immature_offset = bound_rows(m_parameters, 5),
-    m_immature_block = bound_rows(m_parameters, 6:8),
-    selectivity_pot = log_bound_rows(selectivity, 1:2),
-    selectivity_trawl = log_bound_rows(selectivity, 3:4),
-    log_selectivity_nmfs_1982 = log_bound_rows(
-      selectivity, 4 + seq_len(n_lengths)
-    ),
-    log_selectivity_nmfs_1989 = log_bound_rows(
-      selectivity, 4 + n_lengths + seq_len(n_lengths)
-    ),
-    retention_pot = log_bound_rows(selectivity, 4 + 2 * n_lengths + 1:2),
+    m_mature = bound_rows(m_parameters, m_rows(1, 1)[1]),
+    m_mature_block = bound_rows(m_parameters, m_rows(1, 1)[-1]),
+    m_immature_offset = bound_rows(m_parameters, m_rows(1, 2)[1]),
+    m_immature_block = bound_rows(m_parameters, m_rows(1, 2)[-1]),
+    selectivity_pot = selectivity_bounds("selectivity", 1, 1),
+    selectivity_trawl = selectivity_bounds("selectivity", 1, 2),
+    log_selectivity_nmfs_1982 = selectivity_bounds("selectivity", 1, 3),
+    log_selectivity_nmfs_1989 = selectivity_bounds("selectivity", 1, 4),
+    retention_pot = selectivity_bounds("retention", 1, 1),
     # Columns 7 to 10 of the F controls are the bounds of log mean F and of
     # the log F deviations.
     log_mean_f = list(
@@ -74,24 +78,91 @@ gmacs_bounds <- function(parameters, model_data) {
       -12, 12, length(parameters[["recruitment_deviations"]])
     )
   )
+  if (model_data[["n_sexes"]] == 2) {
+    bounds <- c(bounds, list(
+      log_initial_numbers_mature_female = initial_numbers_bounds(2, 1),
+      log_initial_numbers_immature_female = initial_numbers_bounds(2, 2),
+      growth_alpha_female = bound_rows(growth, 4),
+      growth_beta_female = bound_rows(growth, 5),
+      m_mature_female = bound_rows(m_parameters, m_rows(2, 1)[1]),
+      m_mature_block_female = bound_rows(m_parameters, m_rows(2, 1)[-1]),
+      m_immature_offset_female = bound_rows(m_parameters, m_rows(2, 2)[1]),
+      m_immature_block_female = bound_rows(m_parameters, m_rows(2, 2)[-1]),
+      selectivity_pot_female = selectivity_bounds("selectivity", 2, 1),
+      log_selectivity_nmfs_1982_female = selectivity_bounds(
+        "selectivity", 2, 3
+      ),
+      log_selectivity_nmfs_1989_female = selectivity_bounds(
+        "selectivity", 2, 4
+      ),
+      # Columns 11 and 12 of the F controls are the bounds of the female F
+      # offset.
+      log_f_offset_female = list(
+        lower = f_controls[fishing_fleets, 11],
+        upper = f_controls[fishing_fleets, 12]
+      ),
+      # GMACS bounds the female F deviations at -10 and 10 (log_fdov) and the
+      # sex-ratio logits at -100 and 100 (logit_rec_prop_est).
+      log_f_deviations_female_pot = repeated_bounds(
+        -10, 10, length(parameters[["log_f_deviations_female_pot"]])
+      ),
+      logit_recruitment_proportion = repeated_bounds(
+        -100, 100, length(parameters[["logit_recruitment_proportion"]])
+      )
+    ))
+  }
   if (!identical(names(bounds), names(parameters))) {
     cli::cli_abort("Every parameter needs bounds, in the same order.")
   }
   bounds
 }
 
-# Map that fixes the M block values GMACS does not estimate.
+# Map that fixes the values GMACS does not estimate (negative phase). A
+# parameter with every value estimated has no map entry.
 gmacs_map <- function(model_data) {
   m_phase <- model_data[["m_parameters"]][["phase"]]
-  fixed_factor <- function(estimated) {
-    out <- seq_along(estimated)
-    out[!estimated] <- NA
+  theta_phase <- model_data[["theta"]][["phase"]]
+  selectivity_phase <- model_data[["selectivity_parameters"]][["phase"]]
+  layout <- model_data[["selectivity_layout"]]
+  m_rows <- function(sex, maturity) {
+    model_data[["m_parameter_rows"]][[gmacs_group_index(sex, maturity)]]
+  }
+  phase_map <- function(phase) {
+    if (all(phase > 0)) {
+      return(NULL)
+    }
+    out <- seq_along(phase)
+    out[phase <= 0] <- NA
     factor(out)
   }
-  list(
-    m_mature_block = fixed_factor(m_phase[2:4] > 0),
-    m_immature_block = fixed_factor(m_phase[6:8] > 0)
+  map <- list(
+    m_mature_block = phase_map(m_phase[m_rows(1, 1)[-1]]),
+    m_immature_block = phase_map(m_phase[m_rows(1, 2)[-1]])
   )
+  if (model_data[["n_sexes"]] == 2) {
+    fishing_fleets <- seq_along(model_data[["fishing_fleets"]])
+    map <- c(map, list(
+      log_initial_numbers_mature_female = phase_map(
+        theta_phase[gmacs_initial_numbers_rows(model_data, 2, 1)]
+      ),
+      log_initial_numbers_immature_female = phase_map(
+        theta_phase[gmacs_initial_numbers_rows(model_data, 2, 2)]
+      ),
+      m_mature_block_female = phase_map(m_phase[m_rows(2, 1)[-1]]),
+      m_immature_block_female = phase_map(m_phase[m_rows(2, 2)[-1]]),
+      log_selectivity_nmfs_1982_female = phase_map(
+        selectivity_phase[gmacs_selectivity_rows(layout, "selectivity", 2, 3)]
+      ),
+      log_selectivity_nmfs_1989_female = phase_map(
+        selectivity_phase[gmacs_selectivity_rows(layout, "selectivity", 2, 4)]
+      ),
+      # Column 6 of the F controls is the phase of the female F offset.
+      log_f_offset_female = phase_map(
+        model_data[["f_controls"]][fishing_fleets, 6]
+      )
+    ))
+  }
+  purrr::compact(map)
 }
 
 # Returns the objective, the report of gmacs_objective() at the estimates,

@@ -1,10 +1,11 @@
 # Male-only eastern Bering Sea snow crab data and parameters for the
 # catch-at-length model, based on the 2025 GMACS assessment model. The GMACS
-# .dat, .ctl and .par files are copied unchanged into data-raw/snow_crab from
-# Models/26_gmacs_male_only in https://github.com/szuwalski/snow_sept at
-# commit b49b3f1ea78fa100c47de223dd560a71ac1dbd1f.
+# .dat, .ctl and .par files are copied unchanged into
+# data-raw/snow_crab/26_gmacs_male_only from Models/26_gmacs_male_only in
+# https://github.com/szuwalski/snow_sept at commit
+# b49b3f1ea78fa100c47de223dd560a71ac1dbd1f.
 #
-# data-raw/snow_crab also has an R version of GMACS (gmacs_male_only.R),
+# data-raw/snow_crab also has an R version of GMACS (gmacs.R),
 # which reproduces the GMACS objective at gmacs.par. It gives the reference
 # values in data_snow_crab_results:
 # * "gmacs": the R version of GMACS in its GMACS form at gmacs.par.
@@ -58,16 +59,16 @@ saved_data_changed <- function(object, name,
 }
 
 source(file.path("data-raw", "snow_crab", "read_gmacs.R"))
-source(file.path("data-raw", "snow_crab", "gmacs_male_only.R"))
+source(file.path("data-raw", "snow_crab", "gmacs.R"))
 source(file.path("data-raw", "snow_crab", "fit_gmacs.R"))
 
-gmacs_dir <- file.path("data-raw", "snow_crab")
+gmacs_dir <- file.path("data-raw", "snow_crab", "26_gmacs_male_only")
 gmacs_data <- read_gmacs_dat(file.path(gmacs_dir, "26_snow_male_only.dat"))
 gmacs_control <- read_gmacs_ctl(file.path(gmacs_dir, "snow.ctl"), gmacs_data)
 gmacs_par <- read_gmacs_par(file.path(gmacs_dir, "gmacs.par"))
 model_data <- gmacs_model_data(gmacs_data, gmacs_control)
 gmacs_values <- gmacs_parameters(gmacs_par[["values"]], model_data)
-gmacs_fixed_values <- gmacs_constants(gmacs_par[["values"]])
+gmacs_fixed_values <- gmacs_constants(gmacs_par[["values"]], model_data)
 gmacs_fit <- gmacs_objective(
   gmacs_values, model_data, gmacs_fixed_values, gmacs_options()
 )
@@ -129,7 +130,7 @@ terminal_molt_rows <- data_rows(
   "terminal_molt_probability_at_length", NA_character_,
   rep(molt_years, each = n_lengths),
   rep(lower_edges, length(molt_years)), "immature",
-  as.vector(t(model_data[["terminal_molt_probability"]])), "proportion",
+  as.vector(t(model_data[["terminal_molt_probability"]][[1]])), "proportion",
   NA_character_
 )
 
