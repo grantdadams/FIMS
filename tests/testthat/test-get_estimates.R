@@ -18,7 +18,7 @@ fit_big_unoptimized <- FIMS:::fit_big_unoptimized
 # Define the expected column names for the estimates tibble
 expected_colnames <- c(
   "module_name", "module_id", "module_type", "label", "type", "type_id",
-  "parameter_id", "fleet", "year", "age", "length",
+  "parameter_id", "fleet", "sex", "year", "age", "length",
   "input", "estimated", "expected", "observed",
   "estimation_type", "uncertainty",
   "distribution", "input_type",
@@ -69,6 +69,8 @@ test_that("`get_estimates()` works with estimation run", {
   estimates_colnames <- colnames(estimates_big_optimized)
   #' @description Test that `get_estimates()` returns current estimate columns after optimization.
   expect_equal(estimates_colnames, expected_colnames)
+  #' @description Test that every row of a model without sexes has `sex` NA.
+  expect_true(all(is.na(estimates_big_optimized[["sex"]])))
   expect_snapshot({
     estimates_snapshot <- estimates_big_optimized |>
       dplyr::select(
