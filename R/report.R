@@ -252,7 +252,7 @@ population_quantities <- function(model, model_type) {
       total_catch_numbers = Reduce(`+`, lapply(fleets, `[[`, "catch_numbers")),
       total_catch_weight = Reduce(`+`, lapply(fleets, `[[`, "catch_weight"))
     )
-    if (!is.null(population[["growth_increment_expected"]])) {
+    if (utils::hasName(population, "growth_increment_expected")) {
       quantities[["growth_increment_expected"]] <-
         population[["growth_increment_expected"]]
       quantities[["log_growth_increment_expected"]] <-
