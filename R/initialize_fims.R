@@ -356,6 +356,16 @@ check_initialize_inputs <- function(parameters, data) {
     ))
   }
 
+  if (!is.numeric(parameters[["value"]])) {
+    cli::cli_abort(c(
+      "x" = "The {.var value} column of {.var parameters} is
+      {.cls {class(parameters[['value']])}}.",
+      "i" = "Parameter values must be numbers.",
+      "i" = "Convert it with {.code dplyr::mutate(parameters, value =
+      as.numeric(value))} and check the rows that become {.code NA}."
+    ))
+  }
+
   # Discard mortality is a known proportion on the natural scale with no
   # bound, so it cannot be estimated.
   discard_mortality <- dplyr::filter(
@@ -409,15 +419,6 @@ check_initialize_inputs <- function(parameters, data) {
     ))
   }
 
-  if (!is.numeric(parameters[["value"]])) {
-    cli::cli_abort(c(
-      "x" = "The {.var value} column of {.var parameters} is
-      {.cls {class(parameters[['value']])}}.",
-      "i" = "Parameter values must be numbers.",
-      "i" = "Convert it with {.code dplyr::mutate(parameters, value =
-      as.numeric(value))} and check the rows that become {.code NA}."
-    ))
-  }
   # The surplus production model has no fleet parameters. Its fleets come
   # from the data.
   is_fleet_model <- parameters_model_type(parameters) %in%
