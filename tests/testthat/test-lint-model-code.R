@@ -22,7 +22,8 @@ model_files <- c(
   "model.R", "catch_at_age.R", "compositions.R", "selectivity.R",
   "maturity.R", "recruitment.R", "growth.R", "distributions.R",
   "age_to_length_conversion.R", "fims_math.R", "modules.R", "parameters.R",
-  "report.R", "utils.R", "surplus_production.R", "depletion.R"
+  "report.R", "utils.R", "surplus_production.R", "depletion.R",
+  "catch_at_length.R"
 )
 watched_calls <- c(
   "approx", "var", "as.integer", "which.max", "which.min", "ifelse"
@@ -89,13 +90,15 @@ test_that("each use of a watched function in the model code is known", {
   ) |>
     dplyr::bind_rows()
   # Uses known to be on data only, by file, function and call. Lines are left
-  # out, so an edit above a use does not change the list. All 5 are in code
-  # that RTMB does not record: map levels and the bullets of an input message.
+  # out, so an edit above a use does not change the list. 5 are in code that
+  # RTMB does not record: map levels and the bullets of an input message. The
+  # recruitment one rounds max_recruit_length_bin, which is model data.
   known_calls <- tibble::tribble(
     ~file, ~function_name, ~call,
     "parameters.R", "map_levels", "as.integer",
     "parameters.R", "check_shared_values", "as.integer",
     "parameters.R", "levels_from_map", "as.integer",
+    "recruitment.R", "gamma_length_recruitment_distribution", "as.integer",
     "utils.R", "assert_numeric_length", "ifelse",
     "utils.R", "assert_numeric_length", "ifelse"
   )
