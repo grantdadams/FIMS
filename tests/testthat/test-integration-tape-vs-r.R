@@ -25,6 +25,14 @@ data_von_bertalanffy <- data_big |>
   dplyr::filter(type != "weight_at_age") |>
   FIMSFrame()
 default_parameters <- setup_default_parameters(data = data_4_model)
+# The catch-at-length model of cal_data (helper-catch-at-length.R), with the
+# logistic slopes at 0.5, as in test-integration-retape.R.
+cal_frame <- FIMSFrame(cal_data)
+cal_parameters <- setup_default_parameters(
+  cal_frame,
+  model_type = "CatchAtLength"
+) |>
+  dplyr::mutate(value = dplyr::if_else(label == "slope", 0.5, value))
 # Reference ages are data, because length at age switches form at the young
 # reference age. Every other growth parameter is estimated.
 von_bertalanffy_parameters <- setup_default_parameters(
@@ -84,17 +92,23 @@ test_that("the default model's tape matches plain R", {
 })
 
 test_that("each selectivity type's tape matches plain R", {
+  # A type by length, which has a `length` argument, is checked in the
+  # catch-at-length model.
   for (selectivity_type in names(FIMS:::selectivity_functions)) {
+    is_by_length <- "length" %in%
+      names(formals(FIMS:::selectivity_functions[[selectivity_type]]))
+    fims_frame <- if (is_by_length) cal_frame else data_4_model
+    model_parameters <- if (is_by_length) cal_parameters else default_parameters
     selectivity <- purrr::map(
-      get_fleets(data_4_model),
-      \(fleet) setup_default_Selectivity(data_4_model, fleet, selectivity_type)
+      get_fleets(fims_frame),
+      \(fleet) setup_default_Selectivity(fims_frame, fleet, selectivity_type)
     ) |>
       dplyr::bind_rows()
     #' @description Test that the tape with each selectivity type matches plain R near its starting values.
-    default_parameters |>
+    model_parameters |>
       dplyr::filter(module_name != "Selectivity") |>
       dplyr::bind_rows(selectivity) |>
-      expect_tape_matches_plain_r(data_4_model, selectivity_type)
+      expect_tape_matches_plain_r(fims_frame, selectivity_type)
   }
 })
 
@@ -208,6 +222,17 @@ test_that("each growth option's tape matches plain R", {
     ),
     no_length_bins = list(
       parameters = von_bertalanffy_parameters, data = data_no_length
+    ),
+    # Growth by molting in the catch-at-length model, with its gamma scale
+    # estimated.
+    linear_gamma_increment = list(
+      parameters = cal_parameters |>
+        dplyr::mutate(
+          estimation_type = dplyr::if_else(
+            label == "growth_scale", "fixed_effects", estimation_type
+          )
+        ),
+      data = cal_frame
     )
   )
   for (case in names(growth_cases)) {
@@ -374,7 +399,13 @@ test_that("each likelihood family's tape matches plain R", {
     estimated_sd("survey1", "age_comp_log_sd")
   ) |>
     expect_tape_matches_plain_r(data_normal, "normal")
-  families <- list(data_4_model, data_normal) |>
+  # The length compositions of cal_data have the robust normal approximation
+  # to the multinomial.
+  #' @description Test that the catch-at-length tape, with robust normal length compositions, matches plain R near its starting values.
+  expect_tape_matches_plain_r(
+    cal_parameters, cal_frame, "robust normal multinomial"
+  )
+  families <- list(data_4_model, data_normal, cal_frame) |>
     purrr::map(\(data) get_data(data)[["uncertainty"]]) |>
     unlist() |>
     FIMS:::parse_data_distribution() |>
