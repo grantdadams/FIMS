@@ -235,15 +235,14 @@ test_that("a misspelled name in the model data stops the model", {
 })
 
 test_that("a misspelled name in a list passed between model steps stops the model", {
-  # "proportion_femal" is misspelled on purpose: it is the seeded error.
-  # cspell:ignore femal
+  # "proportion_females" is the seeded misspelling of "proportion_female".
   # population_biology() returns a plain list, so population_dynamics() gets
   # NULL for "proportion_female". RTMB stops on the NULL, with a message that
   # does not name it.
   local_mocked_bindings(
     population_biology = with_biology_change(function(biology, model_data) {
       names(biology)[names(biology) == "proportion_female"] <-
-        "proportion_femal"
+        "proportion_females"
       biology
     })
   )
@@ -290,11 +289,12 @@ test_that("if() on an estimated value stops the model", {
 })
 
 test_that("as.integer() and which.max() on an estimated value stop the model", {
-  # R only warns that it discarded imaginary parts, and fit_fims() stops on
-  # that warning while RTMB records the model. as.integer() in a selectivity
-  # module is tested in test-fimsfit.R.
-  # A dome rescaled to peak at 1. which.max() on AD values gives the last
-  # age, not the peak, which is at age 3 with the default values.
+  # R warns that it discarded imaginary parts (RTMB stores AD values as
+  # complex numbers), and fit_fims() stops on that warning while RTMB records
+  # the model. as.integer() in a selectivity module is tested in
+  # test-fimsfit.R.
+  # The module rescales a dome to peak at 1. On AD values, which.max() gives
+  # the last age rather than the peak at age 3.
   local({
     local_mocked_bindings(
       selectivity_functions = with_selectivity_function(
@@ -340,10 +340,10 @@ test_that("as.integer() and which.max() on an estimated value stop the model", {
 
 test_that("a value fixed on the tape with no warning fails the tape check", {
   # RTMB:::getValues() turns an AD value into an ordinary number with no
-  # warning, as any function that keeps only the value does. The tape keeps
-  # the slope from where the model was recorded. There the tape and the
-  # report agree, so fit_fims() records the model with no error. The report
-  # runs the model with ordinary numbers, which getValues() does not take.
+  # warning. The tape keeps the slope from where the model was recorded. At
+  # that point the tape and the report agree, so fit_fims() records the model
+  # with no error. The inherits() check is needed because the report runs the
+  # model with ordinary numbers, and getValues() takes only AD values.
   local_mocked_bindings(
     selectivity_functions = with_selectivity_function(
       "Logistic",
@@ -365,10 +365,10 @@ test_that("a value fixed on the tape with no warning fails the tape check", {
 })
 
 test_that("a value recorded without its derivative fails the tape check", {
-  # RTMB::DataEval() runs a function on the values each time the tape runs.
-  # So the value is right at every point, and fit_fims()'s comparison of the
-  # tape with the report passes, but the value has no derivative on the tape.
-  # Here the slope of logistic selectivity loses its derivative.
+  # RTMB::DataEval() runs a function on the values each time the tape runs,
+  # so the value is right at every point but has no derivative. fit_fims()
+  # compares the tape with the report and finds no difference. Here the slope
+  # of logistic selectivity loses its derivative.
   local_mocked_bindings(
     selectivity_functions = with_selectivity_function(
       "Logistic",
@@ -385,7 +385,7 @@ test_that("a value recorded without its derivative fails the tape check", {
     object = comparison[["value_failures"]],
     expected = character(0)
   )
-  # Each failure line names the value after the point, e.g.,
+  # Each failure line names the value after the point, for example
   # "point 1 of 3 (seed 1): Selectivity.fleet1.slope[1] = 1, ...".
   failing_values <- sub(
     "^[^:]*: (\\S+) = .*$", "\\1", comparison[["gradient_failures"]]
@@ -398,19 +398,18 @@ test_that("a value recorded without its derivative fails the tape check", {
 })
 
 test_that("a misspelled name in the report code stops the model", {
-  # "spawing_biomass" is misspelled on purpose: it is the seeded error.
-  # cspell:ignore spawing
+  # "spawn_biomass" is the seeded misspelling of "spawning_biomass".
   local_mocked_bindings(
     population_quantities = function(model) {
       quantities <- original_population_quantities(model)
       quantities[["spawning_biomass"]] <-
-        model[["population"]][["spawing_biomass"]]
+        model[["population"]][["spawn_biomass"]]
       quantities
     }
   )
   #' @description Test that report_model() stops when the report code misspells a name, because its inputs are strict lists.
   expect_error(
     object = record_model(default_input),
-    regexp = "named .spawing_biomass."
+    regexp = "named .spawn_biomass."
   )
 })

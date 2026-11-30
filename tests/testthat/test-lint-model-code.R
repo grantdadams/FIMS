@@ -9,14 +9,15 @@
 
 # lint_model_code ----
 ## Setup ----
-# On AD values, approx() and ifelse() stop, and var(), as.integer(),
-# which.max() and which.min() give a wrong value with a warning. fit_fims()
-# stops on that warning only when a fit runs the call and the warning is not
-# hidden. In model code they are safe on data only. This test lists each use
-# of them in the model files and the files with functions the model calls
-# while RTMB records it, so a new one is looked at before it is kept. The
-# files are read with R's parser, so comments and text in strings do not
-# count, and a function passed by name, as in apply(x, 1, which.max), does.
+# On AD values, ifelse() stops, approx() stops or warns, and var(),
+# as.integer(), which.max() and which.min() give a wrong value with a
+# warning. fit_fims() stops on that warning only when a fit runs the call and
+# the warning is not suppressed. In model code they are safe on data only.
+# This test lists each use of them in the model files and the files with
+# functions the model calls while RTMB records it, so each new use is checked
+# before it is added. The files are read with R's parser. Comments and
+# strings do not count. A function passed by name, as in
+# apply(x, 1, which.max), does.
 model_files <- c(
   "model.R", "catch_at_age.R", "compositions.R", "selectivity.R",
   "maturity.R", "recruitment.R", "growth.R", "distributions.R",
@@ -40,7 +41,7 @@ calls_in_file <- function(path) {
   parse_data <- utils::getParseData(parse(path, keep.source = TRUE))
   is_call <- parse_data[["token"]] %in% c("SYMBOL_FUNCTION_CALL", "SYMBOL") &
     parse_data[["text"]] %in% watched_calls
-  # The top-level expression a call is in, e.g., `f <- function(x) {...}`,
+  # The top-level expression a call is in, such as `f <- function(x) {...}`,
   # is the one whose parent is 0. Its first symbol is the function's name.
   function_name <- vapply(parse_data[["id"]][is_call], function(id) {
     while (parse_data[["parent"]][parse_data[["id"]] == id] != 0) {
@@ -89,7 +90,7 @@ test_that("each use of a watched function in the model code is known", {
     dplyr::bind_rows()
   # Uses known to be on data only, by file, function and call. Lines are left
   # out, so an edit above a use does not change the list. All 5 are in code
-  # that runs before RTMB records the model: map levels and input messages.
+  # that RTMB does not record: map levels and the bullets of an input message.
   known_calls <- tibble::tribble(
     ~file, ~function_name, ~call,
     "parameters.R", "map_levels", "as.integer",
@@ -102,8 +103,8 @@ test_that("each use of a watched function in the model code is known", {
   expect_equal(
     object = calls |>
       dplyr::select("file", "function_name", "call") |>
-      dplyr::arrange(file, function_name),
-    expected = dplyr::arrange(known_calls, file, function_name),
+      dplyr::arrange(file, function_name, call),
+    expected = dplyr::arrange(known_calls, file, function_name, call),
     label = paste(
       "uses in the model code:",
       paste0(calls[["file"]], ":", calls[["line"]], " ", calls[["call"]],
