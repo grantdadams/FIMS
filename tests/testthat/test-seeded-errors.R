@@ -400,8 +400,8 @@ test_that("a value recorded without its derivative fails the tape check", {
 test_that("a misspelled name in the report code stops the model", {
   # "spawn_biomass" is the seeded misspelling of "spawning_biomass".
   local_mocked_bindings(
-    population_quantities = function(model) {
-      quantities <- original_population_quantities(model)
+    population_quantities = function(model, ...) {
+      quantities <- original_population_quantities(model, ...)
       quantities[["spawning_biomass"]] <-
         model[["population"]][["spawn_biomass"]]
       quantities
