@@ -169,6 +169,7 @@ multinomial_lpmf <- function(observed, prob) {
 robust_normal_multinomial_lpdf <- function(observed, prob) {
   # RTMB: lets `x[i, ] <- value` store AD values in a plain matrix.
   "[<-" <- RTMB::ADoverload("[<-")
+  check_density_lengths(length(observed), prob = prob)
   n_bins <- ncol(observed)
   offset <- 1e-8
   log_density <- matrix(0, nrow(observed), n_bins)
