@@ -542,3 +542,14 @@ test_that("the catch-at-length model stops when growth returns 1 expected increm
     regexp = "expected.*has length.*1.*for.*2.*observations"
   )
 })
+
+test_that("`robust_normal_multinomial_lpdf()` stops when the expected composition has the wrong number of bins", {
+  #' @description Test that `robust_normal_multinomial_lpdf()` errors when the expected proportions have 2 bins for 4 observed bins, rather than recycling them.
+  expect_error(
+    object = FIMS:::robust_normal_multinomial_lpdf(
+      matrix(c(10, 20, 30, 40), nrow = 1),
+      matrix(c(0.5, 0.5), nrow = 1)
+    ),
+    regexp = "prob.*has length.*2.*for.*4.*observations"
+  )
+})
