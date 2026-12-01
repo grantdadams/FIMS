@@ -328,7 +328,7 @@ test_that("every likelihood family and process structure has a tape that matches
     lpdf <- FIMS:::likelihood_families[[likelihood_family]][["lpdf"]]
     # model_likelihood() passes the observations and predictions by
     # position, then the family's own parameters by name. `osa_observed` is
-    # not a family parameter: it defaults to the observations, and
+    # not a family parameter: it defaults to the non-missing observations, and
     # model_likelihood() passes them marked for OSA residuals.
     parameter_names <- setdiff(names(formals(lpdf))[-(1:2)], "osa_observed")
     #' @description Test that every parameter of each likelihood family has a test value here.
