@@ -56,8 +56,8 @@ test_that("surplus production model matches StateSpaceSIR with no process error"
     initialize_fims(data = tuna_frame) |>
     fit_fims(optimize = FALSE) |>
     get_report()
-  # The smooth floor on expected depletion adds about 2.5e-6 / P, a relative
-  # difference of 2.5e-6 / P^2, which is under 1e-4 for P above 0.16.
+  # The smooth floor on expected depletion adds about 2.5e-9 / P, a relative
+  # difference of 2.5e-9 / P^2, which is under 1e-4 for P above 0.005.
   #' @description Test that the expected depletion in 1968 to 1989 equals the StateSpaceSIR depletion.
   expect_equal(
     object = exp(report[["log_expected_depletion"]]),

@@ -83,7 +83,8 @@ depletion_dynamics <- function(depletion_parameters, model_data) {
     # 0, which has no log. The smooth floor at 0.001 keeps the log and its
     # derivatives defined. C = 1e-8 smooths it over about 1e-4, so it adds
     # about 2.5e-9 / P to an expected depletion P well above the floor. The
-    # default C = 1e-5 would bias a collapsed stock low, by 2.7% at P = 0.01.
+    # default C = 1e-5 would raise the depletion of a collapsed stock by 2.7%
+    # at P = 0.01.
     expected_depletion <- ad_max(expected_depletion, 0.001, C = 1e-8)
     if (year < n_years) {
       log_expected_depletion[year] <- log(expected_depletion)
