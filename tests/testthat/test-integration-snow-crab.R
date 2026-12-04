@@ -11,7 +11,7 @@
 ## Setup ----
 # The catch-at-length model of the male-only snow crab data.
 # data_snow_crab_results holds values from an R version of the GMACS model,
-# made by data-raw/data_snow_crab.R.
+# made by data-raw/snow_crab/reference_values.R.
 snow_crab_reference <- function(model, label) {
   dplyr::filter(
     data_snow_crab_results,
