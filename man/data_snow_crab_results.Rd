@@ -6,8 +6,8 @@
 \title{Reference values for the male-only snow crab model}
 \format{
 A tibble with columns \code{model}, \code{label}, \code{year}, \code{value}, and
-\code{fleet}. \code{fleet} is \code{NA} for the objective, spawning biomass and
-recruitment.
+\code{fleet}. \code{fleet} is \code{NA} for the objective, the length composition
+likelihood, spawning biomass and recruitment.
 }
 \usage{
 data_snow_crab_results
@@ -21,7 +21,8 @@ reproduces the GMACS objective at the GMACS estimates. \code{model} is
 the same data as \link{data_snow_crab}. The FIMS form differs from GMACS in the
 ways listed in \code{data-raw/data_snow_crab.R}. \code{label} is \code{objective} (the
 negative log likelihood plus penalties and priors, as the R version of
-GMACS computes it, not the FIMS objective), \code{spawning_biomass} (mature
+GMACS computes it, not the FIMS objective), \code{lengthcomp_nll} (the negative
+log likelihood of all length compositions), \code{spawning_biomass} (mature
 male biomass in metric tons at the start of the third season),
 \code{expected_recruitment} (crabs), \code{catch_retained_expected} and
 \code{catch_discarded_expected} (metric tons), or \code{index_expected} (survey
