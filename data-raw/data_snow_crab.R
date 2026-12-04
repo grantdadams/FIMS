@@ -541,10 +541,12 @@ if (fims_form_fit[["max_gradient"]] > 1e-5) {
   ))
 }
 
-# Objective, spawning biomass (mature male biomass, metric tons),
-# recruitment (crabs), and expected catch and survey biomass (metric tons)
-# for 1 model case.
-reference_values <- function(model, objective, quantities) {
+# Objective, negative log likelihood of all length compositions, spawning
+# biomass (mature male biomass, metric tons), recruitment (crabs), and
+# expected catch and survey biomass (metric tons) for 1 model case.
+reference_values <- function(model, fit) {
+  objective <- fit[["total"]]
+  quantities <- fit[["quantities"]]
   catch_values <- purrr::map2(
     model_data[["catch"]], quantities[["catch_expected"]],
     function(rows, predicted) {
@@ -564,12 +566,13 @@ reference_values <- function(model, objective, quantities) {
   dplyr::bind_rows(
     tibble::tibble(
       label = c(
-        "objective", rep("spawning_biomass", length(years)),
+        "objective", "lengthcomp_nll", rep("spawning_biomass", length(years)),
         rep("expected_recruitment", length(years))
       ),
-      year = c(NA_real_, years, years),
+      year = c(NA_real_, NA_real_, years, years),
       value = c(
-        objective, quantities[["mature_male_biomass"]] * 1000,
+        objective, sum(fit[["components"]][["compositions"]]),
+        quantities[["mature_male_biomass"]] * 1000,
         quantities[["recruits"]] * 1000
       )
     ),
@@ -584,15 +587,9 @@ reference_values <- function(model, objective, quantities) {
     dplyr::mutate(model = model, .before = 1)
 }
 data_snow_crab_results <- dplyr::bind_rows(
-  reference_values("gmacs", gmacs_fit[["total"]], gmacs_fit[["quantities"]]),
-  reference_values(
-    "gmacs_par", fims_form_at_gmacs_par[["total"]],
-    fims_form_at_gmacs_par[["quantities"]]
-  ),
-  reference_values(
-    "fit", fims_form_fit[["objective"]],
-    fims_form_fit[["report"]][["quantities"]]
-  )
+  reference_values("gmacs", gmacs_fit),
+  reference_values("gmacs_par", fims_form_at_gmacs_par),
+  reference_values("fit", fims_form_fit[["report"]])
 )
 
 if (saved_data_changed(data_snow_crab_results, "data_snow_crab_results")) {

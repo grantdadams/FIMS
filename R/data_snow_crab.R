@@ -57,15 +57,16 @@
 #' the same data as [data_snow_crab]. The FIMS form differs from GMACS in the
 #' ways listed in `data-raw/data_snow_crab.R`. `label` is `objective` (the
 #' negative log likelihood plus penalties and priors, as the R version of
-#' GMACS computes it, not the FIMS objective), `spawning_biomass` (mature
+#' GMACS computes it, not the FIMS objective), `lengthcomp_nll` (the negative
+#' log likelihood of all length compositions), `spawning_biomass` (mature
 #' male biomass in metric tons at the start of the third season),
 #' `expected_recruitment` (crabs), `catch_retained_expected` and
 #' `catch_discarded_expected` (metric tons), or `index_expected` (survey
 #' biomass of mature males in metric tons).
 #'
 #' @format A tibble with columns `model`, `label`, `year`, `value`, and
-#'   `fleet`. `fleet` is `NA` for the objective, spawning biomass and
-#'   recruitment.
+#'   `fleet`. `fleet` is `NA` for the objective, the length composition
+#'   likelihood, spawning biomass and recruitment.
 #' @seealso
 #' * [data_snow_crab]
 #' * [parameters_snow_crab]

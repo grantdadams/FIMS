@@ -68,6 +68,19 @@ test_that("catch-at-length model matches the R version of GMACS at the GMACS est
     expected = snow_crab_reference("gmacs_par", "catch_discarded_expected"),
     tolerance = 1e-8
   )
+  # Both use the GMACS robust normal approximation to the multinomial, so
+  # the length compositions have the same likelihood, constants included.
+  component_labels <- FIMS:::label_nll_components(
+    snow_crab_input[["model_data"]]
+  )
+  #' @description Test that the negative log likelihood of all length compositions at the GMACS estimates matches the R version of GMACS.
+  expect_equal(
+    object = sum(
+      report[["nll_components"]][grepl("_lengthcomp$", component_labels)]
+    ),
+    expected = snow_crab_reference("gmacs_par", "lengthcomp_nll"),
+    tolerance = 1e-8
+  )
 })
 
 test_that("catch-at-length fit matches the fit of the R version of GMACS", {
