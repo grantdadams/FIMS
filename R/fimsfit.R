@@ -88,7 +88,7 @@ methods::setMethod(
     # A surplus production model has biomass, not spawning biomass.
     terminal_label <- "Terminal SB"
     terminal_quantity <- x@report[["spawning_biomass"]]
-    if (is.null(terminal_quantity)) {
+    if (x@input[["model_data"]][["model_type"]] == "SurplusProduction") {
       terminal_label <- "Terminal biomass"
       terminal_quantity <- x@report[["biomass"]]
     }
