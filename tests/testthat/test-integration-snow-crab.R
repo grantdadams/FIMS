@@ -7,21 +7,23 @@
 #' one lines, that will be used in the bookdown report of the results from
 #' {testthat}. This line can be more than 80 characters.
 
-# Catch-at-length model of the male-only snow crab data ----
+# integration_snow_crab ----
 ## Setup ----
+# The catch-at-length model of the male-only snow crab data.
 # data_snow_crab_results holds values from an R version of the GMACS model,
 # made by data-raw/data_snow_crab.R.
 snow_crab_reference <- function(model, label) {
   dplyr::filter(
     data_snow_crab_results,
-    .data[["model"]] == !!model,
-    .data[["label"]] == !!label
+    .data[["model"]] == .env[["model"]],
+    .data[["label"]] == .env[["label"]]
   ) |>
     dplyr::pull(.data[["value"]])
 }
+snow_crab_frame <- FIMSFrame(data_snow_crab)
 snow_crab_input <- initialize_fims(
   parameters_snow_crab,
-  data = FIMSFrame(data_snow_crab)
+  data = snow_crab_frame
 )
 snow_crab_at_gmacs_par <- fit_fims(snow_crab_input, optimize = FALSE)
 
@@ -41,12 +43,13 @@ test_that("catch-at-length model matches the R version of GMACS at the GMACS est
     reference <- dplyr::filter(
       data_snow_crab_results,
       .data[["model"]] == "gmacs_par",
-      .data[["label"]] == !!label
+      .data[["label"]] == .env[["label"]]
     )
     purrr::map2_dbl(
       reference[["fleet"]], reference[["year"]],
       function(fleet, year) {
-        report[[label]][[match(fleet, fleet_names)]][year - 1981]
+        year_index <- year - get_start_year(snow_crab_frame) + 1
+        report[[label]][[match(fleet, fleet_names)]][year_index]
       }
     )
   }
@@ -114,3 +117,9 @@ test_that("catch-at-length fit matches the fit of the R version of GMACS", {
     tolerance = 1e-4
   )
 })
+
+## Edge handling ----
+# No edge cases to test.
+
+## Error handling ----
+# No built-in errors to test.

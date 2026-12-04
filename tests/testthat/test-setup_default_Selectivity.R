@@ -29,6 +29,22 @@ test_that("`setup_default_Selectivity()` works with correct inputs", {
   clear()
 })
 
+test_that("`setup_default_Selectivity()` writes LengthSpecific rows by length bin", {
+  # cal_data is in helper-catch-at-length.R.
+  result <- setup_default_Selectivity(
+    data = FIMSFrame(cal_data),
+    fleet = "pot_fleet",
+    module_type = "LengthSpecific"
+  )
+  #' @description Test that LengthSpecific selectivity has 1 logit_sel_at_length row for each population length bin.
+  expect_equal(
+    object = result[["length"]],
+    expected = cal_lengths
+  )
+
+  clear()
+})
+
 ## Edge handling ----
 test_that("`setup_default_Selectivity()` works with edge cases", {
   result <- setup_default_Selectivity(
