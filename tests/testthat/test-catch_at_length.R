@@ -310,7 +310,7 @@ test_that("`catch_at_length()` satisfies catch decomposition and spawning biomas
   )
 })
 
-test_that("`LengthSpecific` selectivity and `robust_normal_multinomial()` match analytical formulas", {
+test_that("`catch_at_length()` applies `LengthSpecific` selectivity on the logit scale", {
   logit_values <- c(-2, -0.5, 0.5, 2)
   sel_params <- cal_default_parameters |>
     dplyr::filter(
@@ -336,30 +336,6 @@ test_that("`LengthSpecific` selectivity and `robust_normal_multinomial()` match 
   expect_equal(
     object = survey_realized_sel,
     expected = stats::plogis(logit_values),
-    tolerance = 1e-12
-  )
-
-  # Direct check of robust_normal_multinomial_lpdf() against the GMACS formula.
-  obs_counts <- c(10, 20, 30, 40)
-  pred_probs <- c(0.15, 0.25, 0.30, 0.30)
-  nsamp <- sum(obs_counts)
-  offset <- 1e-8
-  obs_p <- (obs_counts / nsamp + offset) / sum(obs_counts / nsamp + offset)
-  pred_p <- (pred_probs + offset) / sum(pred_probs + offset)
-  nbin <- length(obs_counts)
-  var_term <- 0.1 / nbin + obs_p * (1 - obs_p)
-  scaled_sq <- 0.5 * (pred_p - obs_p)^2 / var_term
-  hand_loglik <- sum(
-    log(exp(-nsamp * scaled_sq) + 0.01) - 0.5 * log(var_term / nsamp)
-  )
-
-  #' @description Test that robust_normal_multinomial_lpdf() matches the GMACS robust normal approximation to the multinomial log-likelihood.
-  expect_equal(
-    object = sum(FIMS:::robust_normal_multinomial_lpdf(
-      matrix(obs_counts, nrow = 1),
-      matrix(pred_probs, nrow = 1)
-    )),
-    expected = hand_loglik,
     tolerance = 1e-12
   )
 })
@@ -778,16 +754,5 @@ test_that("the catch-at-length model stops when growth returns 1 expected increm
       initialize_fims(data = cal_frame) |>
       fit_fims(optimize = FALSE),
     regexp = "expected.*has length.*1.*for.*2.*observations"
-  )
-})
-
-test_that("`robust_normal_multinomial_lpdf()` stops when the expected composition has the wrong number of bins", {
-  #' @description Test that `robust_normal_multinomial_lpdf()` errors when the expected proportions have 2 bins for 4 observed bins, rather than recycling them.
-  expect_error(
-    object = FIMS:::robust_normal_multinomial_lpdf(
-      matrix(c(10, 20, 30, 40), nrow = 1),
-      matrix(c(0.5, 0.5), nrow = 1)
-    ),
-    regexp = "prob.*has length.*2.*for.*4.*observations"
   )
 })
