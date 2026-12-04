@@ -228,6 +228,31 @@ check_process <- function(parameters, formula, module_name, fleet,
   }
   variables <- c(formula_terms[["fixed_variables"]], formula_terms[["random_variables"]])
   uses_age <- "age" %in% variables
+  # Check a process by age before the rows are expanded by year and grouped,
+  # so the message names the first problem to fix.
+  random_grouping <- random_term[["grouping"]]
+  if (isTRUE(random_grouping %in% c("age", "age:year")) &&
+    any(is.na(old_rows[["age"]]))) {
+    year_term <- if (random_term[["structure"]] == "iid") {
+      "(1 | year)"
+    } else {
+      paste0(random_term[["structure"]], "(1 | year)")
+    }
+    cli::cli_abort(c(
+      "x" = "{.val {target}} does not vary by age.",
+      "i" = "Use {.code {year_term}}."
+    ))
+  }
+  if (identical(random_grouping, "age") &&
+    "year" %in% formula_terms[["fixed_variables"]]) {
+    cli::cli_abort(c(
+      "x" = "{.val {target}} has a process by age, so it cannot have a fixed
+      term in year.",
+      "i" = "A process by age is for a target with 1 row per age and no
+      years.",
+      "i" = "Use a fixed term in age, e.g., {.code cut(age, c(-Inf, 5, Inf))}."
+    ))
+  }
   # A formula in age only (e.g., age blocks on log_init_naa) keeps the rows
   # as they are. A formula in year needs 1 row per year.
   rows <- old_rows
@@ -258,18 +283,7 @@ check_process <- function(parameters, formula, module_name, fleet,
   if (is.null(formula_terms[["random"]])) {
     return(process)
   }
-  process_structure <- formula_terms[["random"]][["structure"]]
-  random_grouping <- formula_terms[["random"]][["grouping"]]
-  if (random_grouping == "age" &&
-    "year" %in% formula_terms[["fixed_variables"]]) {
-    cli::cli_abort(c(
-      "x" = "{.val {target}} has a process by age, so it cannot have a fixed
-      term in year.",
-      "i" = "A process by age is for a target with 1 row per age and no
-      years.",
-      "i" = "Use a fixed term in age, e.g., {.code cut(age, c(-Inf, 5, Inf))}."
-    ))
-  }
+  process_structure <- random_term[["structure"]]
   has_age <- all(!is.na(rows[["age"]]))
   if (random_grouping == "year" && has_age) {
     cli::cli_abort(c(
@@ -278,27 +292,20 @@ check_process <- function(parameters, formula, module_name, fleet,
       "i" = "Use {.code (1 | age:year)}."
     ))
   }
-  if (random_grouping %in% c("age", "age:year") && !has_age) {
-    year_term <- if (process_structure == "iid") {
-      "(1 | year)"
-    } else {
-      paste0(process_structure, "(1 | year)")
-    }
-    cli::cli_abort(c(
-      "x" = "{.val {target}} does not vary by age.",
-      "i" = "Use {.code {year_term}}."
-    ))
-  }
   if (random_grouping == "age" &&
     (any(!is.na(rows[["timing"]])) || anyDuplicated(rows[["age"]]) > 0)) {
-    has_one_row_per_age <- anyDuplicated(rows[["age"]]) == 0
+    # The model reads log_M as a years-by-ages matrix, so it always needs a
+    # timing.
+    can_drop_timing <- anyDuplicated(rows[["age"]]) == 0 && target != "log_M"
     cli::cli_abort(c(
-      "x" = "{.val {target}} has a {.var timing} or more than 1 row per age,
-      so it cannot take a process by age.",
+      "x" = "{.val {target}} has a year in {.var timing} or more than 1 row
+      per age, so it cannot take a process by age.",
       "i" = "A process by age needs 1 row per age and no years
-      ({.var timing} of {.code NA}). Use {.code (1 | age:year)} for an iid
-      process by age and year.",
-      "i" = if (has_one_row_per_age) {
+      ({.var timing} of {.code NA}).",
+      "i" = if (can_vary_by_year(target, module_name)) {
+        "Use {.code (1 | age:year)} for an iid process by age and year."
+      },
+      "i" = if (can_drop_timing) {
         "It has 1 row per age. If it does not vary by year, set its
         {.var timing} to {.code NA}."
       },
@@ -684,7 +691,8 @@ parse_random_term <- function(formula_term) {
     cli::cli_abort(c(
       "x" = "The random term {.code {deparse(formula_term)}} is not understood.",
       "i" = "Write random terms as {.code (1 | year)}, {.code ar1(1 | year)} or
-      {.code rw(1 | year)}."
+      {.code rw(1 | year)}, or the same by age, such as
+      {.code rw(1 | age)}."
     ))
   }
   random_grouping <- paste(deparse(bar[[3]]), collapse = "")
@@ -698,7 +706,7 @@ parse_random_term <- function(formula_term) {
   if (process_structure != "iid" &&
     !random_grouping %in% names(process_index_columns)) {
     cli::cli_abort(c(
-      "x" = "{.code {process_structure}()} groups by
+      "x" = "{.code {process_structure}()} cannot group by
       {.val {random_grouping}}.",
       "i" = "An AR1 process or random walk varies by year or by age, not
       both.",
