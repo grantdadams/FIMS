@@ -307,13 +307,16 @@ test_that("every growth type in `growth_modules` runs, and its tape matches plai
 
   # LinearGammaIncrement is growth by molting in a catch-at-length model. It
   # gives the growth transition between length bins, not weight at age. The
-  # case named LinearGammaIncrement gets the length bins and growth
-  # increments of cal_data, which is in helper-catch-at-length.R. The other
-  # case gets the length bins of data_big, which start at 0, where the gamma
-  # CDF is 0.
+  # case named LinearGammaIncrement gets the length bins, growth increments
+  # and default Growth rows of cal_data, which is in helper-catch-at-length.R,
+  # so recruits have a mean length (32.5) inside its bins. The other case
+  # gets the length bins and default rows of data_big, whose bins start at 0,
+  # where the gamma CDF is 0.
   growth_cases[["LinearGammaIncrement with length bins from 0"]] <-
     growth_cases[["LinearGammaIncrement"]]
   cal_frame <- FIMSFrame(cal_data)
+  growth_cases[["LinearGammaIncrement"]] <-
+    setup_default_Growth(cal_frame, "LinearGammaIncrement")
   population_edges <- FIMS:::length_bin_edges(get_lengths(data_4_model))
   for (growth_case in names(growth_cases)) {
     rows <- growth_cases[[growth_case]]

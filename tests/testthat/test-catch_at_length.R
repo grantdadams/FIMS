@@ -314,7 +314,10 @@ test_that("`catch_at_length()` satisfies catch decomposition and spawning biomas
     ncol = length(cal_lengths),
     byrow = TRUE
   )
-  mature_after_season2 <- n_mature * exp(-(0.62 + 0.01) * m_mature - f_total)
+  # The fractions of M in seasons 1 and 2 are set in the model data.
+  m_fractions <- get_input(fit)[["model_data"]][["populations"]][[1]][["m_fractions"]]
+  mature_after_season2 <- n_mature *
+    exp(-sum(m_fractions[1:2]) * m_mature - f_total)
   expected_ssb <- as.vector(mature_after_season2 %*% cal_weights)
 
   #' @description Test that spawning_biomass equals mature numbers after season 2 times weight at length.

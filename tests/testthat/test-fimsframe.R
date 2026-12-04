@@ -522,7 +522,7 @@ test_that("`FIMSFrame()` returns correct error messages", {
       data_big,
       observed = dplyr::if_else(type == "index" & timing == 3, 0, observed)
     )),
-    regexp = "growth increment of 0 or less:\\s+\"index survey1 3\""
+    regexp = "index\\s+or\\s+growth\\s+increment\\s+of\\s+0\\s+or\\s+less:\\s+\"index survey1 3\""
   )
 
   #' @description Test that `FIMSFrame()` returns an error when a negative catch is fit with dlnorm.
@@ -531,7 +531,29 @@ test_that("`FIMSFrame()` returns correct error messages", {
       data_big,
       observed = dplyr::if_else(type == "catch" & timing == 3, -1, observed)
     )),
-    regexp = "growth increment of 0 or less:\\s+\"catch fleet1 3\""
+    regexp = "index\\s+or\\s+growth\\s+increment\\s+of\\s+0\\s+or\\s+less:\\s+\"catch fleet1 3\""
+  )
+
+  #' @description Test that `FIMSFrame()` returns an error when a negative retained catch is fit with dlnorm.
+  expect_error(
+    FIMSFrame(dplyr::mutate(
+      cal_data,
+      observed = dplyr::if_else(
+        type == "catch_retained" & timing == 2002, -1, observed
+      )
+    )),
+    regexp = "index\\s+or\\s+growth\\s+increment\\s+of\\s+0\\s+or\\s+less:\\s+\"catch_retained pot_fleet 2002\""
+  )
+
+  #' @description Test that `FIMSFrame()` returns an error when a growth increment of 0 is fit with dlnorm.
+  expect_error(
+    FIMSFrame(dplyr::mutate(
+      cal_data,
+      observed = dplyr::if_else(
+        type == "growth_increment" & length == 27.5, 0, observed
+      )
+    )),
+    regexp = "index\\s+or\\s+growth\\s+increment\\s+of\\s+0\\s+or\\s+less:\\s+\"growth_increment NA NA\""
   )
 
   terminal_weight <- dplyr::filter(
@@ -900,8 +922,20 @@ test_that("`model_*()` works with the correct inputs", {
 
 test_that("the catch-at-length `model_*()` accessors return the data in model order", {
   # cal_data and the values it is made from are in helper-catch-at-length.R.
-  # Its rows are reversed, so each accessor must sort them.
-  cal_frame <- FIMSFrame(cal_data[rev(seq_len(nrow(cal_data))), ])
+  # Immature weights are halved and terminal molt probabilities fall by 10%
+  # a year, so the stage and year order can be seen. The rows are reversed,
+  # so each accessor must sort them.
+  molt_year_scale <- 1 - (seq_len(length(cal_years) + 1) - 1) / 10
+  ordered_data <- cal_data |>
+    dplyr::mutate(
+      observed = dplyr::case_when(
+        type == "weight_at_length" & maturity %in% "immature" ~ 0.5 * observed,
+        type == "terminal_molt_probability_at_length" ~
+          observed * molt_year_scale[timing - min(cal_years) + 1],
+        .default = observed
+      )
+    )
+  cal_frame <- FIMSFrame(ordered_data[rev(seq_len(nrow(ordered_data))), ])
   #' @description Test that `model_catch_retained()` and `model_catch_discarded()` return a fleet's retained and discarded catch by year.
   expect_equal(
     object = list(
@@ -916,12 +950,12 @@ test_that("the catch-at-length `model_*()` accessors return the data in model or
       model_weight_at_length(cal_frame, maturity = "mature"),
       model_weight_at_length(cal_frame)
     ),
-    expected = list(cal_weights, rep(cal_weights, times = 2))
+    expected = list(cal_weights, c(0.5 * cal_weights, cal_weights))
   )
   #' @description Test that `model_terminal_molt_probability_at_length()` returns the probabilities by length for each year from the first model year to the year after the last.
   expect_equal(
     object = model_terminal_molt_probability_at_length(cal_frame),
-    expected = rep(cal_terminal_molt, times = length(cal_years) + 1)
+    expected = as.vector(outer(cal_terminal_molt, molt_year_scale))
   )
   #' @description Test that `model_growth_increment()` returns the observed molt increments, also when passed a data frame rather than a FIMSFrame object.
   expect_equal(

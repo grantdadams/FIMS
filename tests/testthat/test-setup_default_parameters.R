@@ -78,6 +78,36 @@ test_that("`setup_default_parameters()` defaults to VonBertalanffySchnute when w
   clear()
 })
 
+test_that("`setup_default_parameters()` writes the catch-at-length defaults", {
+  # cal_data is in helper-catch-at-length.R. Its pot fleet has retained and
+  # discarded catch, and its survey has no catch.
+  result <- setup_default_parameters(
+    data = FIMSFrame(cal_data),
+    model_type = "CatchAtLength"
+  )
+  #' @description Test that the catch-at-length defaults use LinearGammaIncrement growth and give Recruitment only log recruitment.
+  expect_equal(
+    object = list(
+      unique(dplyr::filter(result, module_name == "Growth")[["module_type"]]),
+      unique(dplyr::filter(result, label == "log_r")[["module_type"]])
+    ),
+    expected = list("LinearGammaIncrement", "MeanRecruitment")
+  )
+  #' @description Test that the catch-at-length defaults give Retention rows only to the fleet with retained and discarded catch.
+  expect_equal(
+    object = unique(dplyr::filter(result, module_name == "Retention")[["fleet"]]),
+    expected = "pot_fleet"
+  )
+  immature_offset <- dplyr::filter(result, label == "log_M_immature_offset")
+  #' @description Test that the catch-at-length defaults hold the immature M offset at 0, so immature M equals mature M.
+  expect_equal(
+    object = list(immature_offset[["value"]], immature_offset[["estimation_type"]]),
+    expected = list(0, "constant")
+  )
+
+  clear()
+})
+
 test_that("`setup_default_parameters()` errors when neither weight-at-age nor length compositions are present", {
   data_without_growth_information <- FIMS::FIMSFrame(
     dplyr::filter(
