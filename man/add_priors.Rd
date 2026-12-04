@@ -33,9 +33,10 @@ many years share the estimate. Constant values are scored too, which adds a
 constant to the objective but does not change the estimates.
 }
 \details{
-The mean and sd can use the target's \code{year}, \code{age} and \code{length}. Give 1
-value per row, or \code{NA} on every row but 1 to score only that value, e.g.,
-\code{mean = dplyr::if_else(year == 1982, 0.27, NA_real_)}. If that value
+The mean and sd can use the target's \code{year}, \code{age} and \code{length}. Give the
+mean 1 value per row, or \code{NA} on every row but 1 to score only that value,
+e.g., \code{mean = dplyr::if_else(year == 1982, 0.27, NA_real_)}. The sd is 1
+number, or 1 value per row with \code{NA} on the same rows. If that value
 shares 1 estimate with other values, the estimate is scored once.
 \code{initialize_fims()} stops when the year, age or length of a prior on 1
 value is not one of the target's.
