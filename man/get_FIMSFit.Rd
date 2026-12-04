@@ -122,9 +122,10 @@ from the data. \code{age} is \code{NA} if populations have different ages. \code
 is \code{NA} for missing observations. The multinomial and the robust normal
 skip a composition year with any missing bin, so \code{observed} and \code{estimated}
 are \code{NA} for every bin of that year, and for every year of a fleet without
-composition data. The
-proportions are reported as \code{agecomp_proportion} and
-\code{lengthcomp_proportion}.
+composition data. The proportions are reported as \code{agecomp_proportion} and
+\code{lengthcomp_proportion}. A catch-at-length model also reports
+\code{lengthcomp_retained_proportion}, \code{lengthcomp_discarded_proportion},
+\code{lengthcomp_immature_proportion} and \code{lengthcomp_mature_proportion}.
 
 \code{\link[=get_number_of_parameters]{get_number_of_parameters()}} returns a vector of integers specifying the
 number of fixed-effect parameters and the number of random-effect parameters
