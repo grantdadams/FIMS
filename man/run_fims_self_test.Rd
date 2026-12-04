@@ -23,16 +23,14 @@ run_fims_self_test(
 \value{
 A tibble with 1 row per data set: convergence (nlminb code 0
 and maximum gradient at most 0.01), and relative errors in
-terminal spawning biomass, terminal depletion, mean recruitment and the
+terminal spawning biomass, the terminal spawning biomass ratio
+(\code{relative_error_terminal_depletion}), mean recruitment and the
 largest relative error in spawning biomass over all years.
 }
 \description{
-The self-test is for catch-at-age models.
-}
-\details{
-Each data set is drawn after a call to set.seed(), so the self-test
-changes the state of the random number generator for the rest of the
-session.
+The self-test is for catch-at-age models. Each data set is drawn after a
+call to set.seed(), so the self-test changes the state of the random
+number generator for the rest of the session.
 }
 \examples{
 \dontrun{

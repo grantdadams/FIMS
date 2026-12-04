@@ -16,8 +16,9 @@
 #'
 #' @param depletion Depletion at the start of the year, P_t = B_t / K.
 #' @param catch Catch during the year, C_t, in the units of K.
-#' @param log_growth_rate Log of the intrinsic growth rate r. The harvest rate
-#'   at MSY is r / m.
+#' @param log_growth_rate Log of the growth rate r. Growth per unit biomass
+#'   near 0 is r / (m - 1), so r is the intrinsic growth rate only at m = 2.
+#'   The harvest rate at MSY is r / m.
 #' @param log_carrying_capacity Log of the carrying capacity K.
 #' @param log_shape Log of the shape m, which cannot be 1.
 #' @return Expected depletion at the start of the next year. It is below 0

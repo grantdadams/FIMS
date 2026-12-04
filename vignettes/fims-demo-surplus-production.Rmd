@@ -44,11 +44,11 @@ The state is depletion, $P_t = B_t / K$, biomass at the start of year $t$ divide
 
 $$P_{t+1} = P_t + \frac{r}{m - 1} P_t \left(1 - P_t^{m - 1}\right) - \frac{C_t}{K},$$
 
-where $r$ is the intrinsic growth rate, $m$ the shape and $C_t$ the total catch of all fleets. Catch is taken at the end of the year, after production. A shape of 2 is the Schaefer model. Depletion at maximum sustainable yield (MSY) is $m^{-1/(m - 1)}$, and the harvest rate at MSY is $r / m$.
+where $r$ is the growth rate, $m$ the shape and $C_t$ the total catch of all fleets. Catch is taken at the end of the year, after production. A shape of 2 is the Schaefer model. Growth per unit biomass near 0 is $r / (m - 1)$, so $r$ is the intrinsic growth rate only for the Schaefer model. Depletion at maximum sustainable yield (MSY) is $m^{-1/(m - 1)}$, and the harvest rate at MSY is $r / m$.
 
 Depletion in the first year is the initial depletion, $\exp$(`log_init_depletion`). From the second year on, log depletion has process error: `log_depletion` $\sim N(\log \hat{P}_t, \sigma)$, where $\hat{P}_t$ is the depletion from the equation above and $\sigma$ is the process standard deviation. The values of `log_depletion` are random effects.
 
-The index is $I_t = q B_t$, at the start of the year. Catchability $q$ is not a parameter. Given biomass, the maximum likelihood estimate of $\log q$ is the mean of $\log(I_t / B_t)$, weighted by $1 / \tau_t^2$, where $\tau_t$ is the standard deviation of the log index (Walters and Ludwig 1994).
+The index is $I_t = q B_t$, at the start of the year. Catchability $q$ is not a parameter. Given biomass, the maximum likelihood estimate of $\log q$ is the mean of $\log(I_t / B_t)$, weighted by $1 / \tau_t^2$, where $\tau_t$ is the standard deviation of the log index (Walters and Ludwig 1994). The standard error of `catchability` comes from biomass only, so it leaves out the variance of $\log q$ given biomass. `glance()` counts 1 $q$ per index in the number of parameters, so its AIC includes them.
 
 ## Parameters
 
@@ -129,7 +129,7 @@ tibble::tibble(
 )
 ```
 
-The MSY quantities are derived quantities with standard errors. `harvest_rate_at_msy` is catch divided by biomass at MSY. `biomass_at_msy` and `maximum_sustainable_yield` are in metric tons.
+The MSY quantities are derived quantities with standard errors. `harvest_rate_at_msy` is MSY divided by biomass at MSY. `biomass_at_msy` and `maximum_sustainable_yield` are in metric tons.
 
 ```{r msy}
 estimates |>
@@ -160,7 +160,7 @@ estimates |>
   labs(x = "Year", y = "Depletion")
 ```
 
-The fit to the index, with the observations as points.
+The plot shows the expected index (line) and the observed CPUE (points).
 
 ```{r index-plot, fig.width = 7, fig.height = 4}
 estimates |>
