@@ -28,6 +28,7 @@ This guide is for anyone adding a selectivity, maturity, recruitment, growth or 
 |---|---|
 | `R/model.R` | `fims_model()`: the objective RTMB tapes. It calls the model's predictions, then the likelihood of priors, processes and data, then the report. |
 | `R/catch_at_age.R` | `catch_at_age()`: biology, population dynamics and fleet predictions. |
+| `R/catch_at_length.R` | `catch_at_length()`: biology, numbers at length by maturity stage, and fleet predictions. |
 | `R/surplus_production.R` | `surplus_production()`: depletion, biomass, MSY quantities and index predictions. |
 | `R/selectivity.R`, `R/maturity.R`, `R/recruitment.R`, `R/growth.R`, `R/depletion.R`, `R/distributions.R` | 1 function per module type, with the family's lookup table at the bottom of the file. |
 | `R/age_to_length_conversion.R`, `R/compositions.R` | The age-to-length key and the expected compositions. These have no lookup table. |
@@ -71,7 +72,7 @@ logistic_selectivity <- function(age, inflection_point, slope) {
 }
 ```
 
-- Inputs that are not parameters come first (`age`). Then come the parameters, named exactly as the `label` values in the parameter tibble.
+- Inputs that are not parameters come first (`age`). Then come the parameters, named exactly as the `label` values in the parameter tibble. A type whose first input is `length` gets the length bin midpoints and works only in the catch-at-length model. Retention uses the selectivity table.
 - Name each parameter for its scale. Plain names are on the natural scale. `log_*` and `logit_*` are transformed.
 - Use ordinary R arithmetic. Do not branch on a parameter's value with `if`, `ifelse()`, `pmax()` or `pmin()`. RTMB stops on these with "Comparison is generally unsafe for AD types". `max()` and `abs()` work on AD values, but their derivatives jump, so use the smooth `ad_max()` and `ad_fabs()` from `R/fims_math.R`, as the rest of the model does. Branching on data, such as `age`, is fine.
 - Write the function for 1 year: scalar parameters and a vector over ages. `evaluate_by_year()` calls it with each year's values when a parameter varies by year. The function must return 1 value for each value of its first input (each age here), and `call_module()` stops if it does not.
@@ -95,7 +96,8 @@ At the bottom of the same file, add 1 line to the family's table. The name is th
 selectivity_functions <- list(
   Logistic = logistic_selectivity,
   DoubleLogistic = double_logistic_selectivity,
-  AgeSpecific = age_specific_selectivity
+  AgeSpecific = age_specific_selectivity,
+  LengthSpecific = length_specific_selectivity
 )
 ```
 

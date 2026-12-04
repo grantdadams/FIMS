@@ -18,14 +18,14 @@ withr::local_options(list(
 
 ## Overview
 
-The catch-at-length model (`model_type = "CatchAtLength"`) tracks numbers at length in 2 maturity stages (`"immature"` and `"mature"`) with no age dimension. It is meant for crab and other size-structured stocks that grow by molting and stop growing after a terminal molt to maturity. This vignette fits the male-only model of eastern Bering Sea (EBS) snow crab (*Chionoecetes opilio*) and compares it with the GMACS assessment model it was converted from.
+The catch-at-length model (`model_type = "CatchAtLength"`) tracks numbers at length in 2 maturity stages (`"immature"` and `"mature"`) with no age dimension. It is meant for crab and other size-structured stocks that grow by molting and stop growing after a terminal molt to maturity. This vignette fits the male-only model of eastern Bering Sea (EBS) snow crab (*Chionoecetes opilio*) and compares it with the model it was converted from in GMACS, the size-structured assessment framework used for Alaska crab.
 
 Each model year $y$ has 3 seasons, with fractions $m_1 = 0.62$, $m_2 = 0.01$, and $m_3 = 0.37$ of natural mortality $M_{s,y}$ for stage $s$. These fractions are fixed in the model.
 
 1. **Season 1 (start of the year)**: the survey index and survey length compositions are predicted, then natural mortality $M_{s,y} m_1$ acts.
 2. **Season 2 (fishery)**: fishing mortality and natural mortality $M_{s,y} m_2$ act together. Total, retained, and discarded catch come from the Baranov catch equation. Fleet $f$ has capture selectivity $S_{f,y,l}$, retention $R_{f,y,l}$, and discard mortality $d_f$, so its fishing mortality is
    $$F_{f,y,l} = F_{f,y} S_{f,y,l} \left(R_{f,y,l} + (1 - R_{f,y,l}) d_f\right)$$
-3. **Season 3 (spawning, molting, and recruitment)**: mature male biomass (`spawning_biomass`) is computed at the start of the season. After natural mortality $M_{s,y} m_3$, immature crabs molt through the `LinearGammaIncrement` size-transition matrix. A proportion $\phi_{y,l}$ (`terminal_molt_probability_at_length`) of crabs molting into length bin $l$ become mature, and the rest stay immature. Recruits enter the smallest length bins, up to `max_recruit_length_bin` (3 for snow crab), with a gamma size distribution.
+3. **Season 3 (spawning, molting, and recruitment)**: mature male biomass (`spawning_biomass`) is computed at the start of the season. After natural mortality $M_{s,y} m_3$, immature crabs molt through the `LinearGammaIncrement` growth transition matrix. A proportion $\phi_{y,l}$ (`terminal_molt_probability_at_length`) of crabs molting into length bin $l$ become mature, and the rest stay immature. Recruits enter the smallest length bins, up to `max_recruit_length_bin` (3 for snow crab), with a gamma size distribution.
 
 ```{r library, warning=FALSE, message=FALSE}
 library(FIMS)
@@ -44,11 +44,15 @@ A catch-at-length model uses the usual long data frame with `age = NA` and lengt
 - `"terminal_molt_probability_at_length"`: probability of the terminal molt to maturity after molting into each length bin, by year, with `fleet = NA`.
 - `"growth_increment"`: molt increments by premolt length (`fleet = NA`, `timing = NA`), fit with `dlnorm` to `log_growth_increment_expected`.
 
+Give `terminal_molt_probability_at_length` rows through the year after the last model year. The last model year is the year before the last terminal molt year.
+
 Length compositions link to their prediction through `prob` in the `uncertainty` formula:
 
 - `lengthcomp_retained_proportion` for retained catch.
 - `lengthcomp_discarded_proportion` for discarded catch.
 - `lengthcomp_proportion` for total catch or for survey compositions, by maturity stage if `maturity` is given.
+
+Only a fleet with no catch, such as a survey, can have length compositions by maturity stage.
 
 The GMACS model fits length compositions with the robust normal approximation to the multinomial (Fournier et al. 1990), `robust_normal_multinomial`. It is not a normalized density. Simulated data from it are drawn from a multinomial with the same sample size.
 
@@ -107,17 +111,17 @@ get_max_gradient(fit)
 
 ## Comparison with GMACS
 
-`data_snow_crab_results` holds results from the GMACS fit (`"gmacs"`) and from an R version of GMACS in the FIMS form, at the GMACS estimates (`"gmacs_par"`) and refit (`"fit"`). The FIMS form of the model differs from GMACS in these ways:
+`data_snow_crab_results` holds results from the R version of GMACS in its GMACS form at the GMACS estimates (`"gmacs"`), which reproduces the GMACS fit, and in the FIMS form at the GMACS estimates (`"gmacs_par"`) and refit (`"fit"`). The FIMS form of the model differs from GMACS in these ways:
 
-- the index likelihood keeps its full constant;
-- there is no additional survey CV;
-- there is no recruitment bias correction and no first-difference penalty on recruitment deviations;
-- log F is 1 value per year, with no penalty on the mean log F deviation;
-- uniform priors add no constant;
-- logistic selectivity is not divided by its value in the last length bin;
-- catch compositions come from Baranov catch with each stage's own Z, and there are none in the 2 years with no pot fishery;
-- survey selectivity is smoothed on the logit scale instead of the log scale;
-- the base immature M offset is fixed at its GMACS lower bound of -1, and its 2019 block is still estimated.
+- The index likelihood keeps its full constant.
+- There is no additional survey CV.
+- There is no recruitment bias correction and no first-difference penalty on recruitment deviations.
+- Log F is 1 value per year, with no penalty on the mean log F deviation.
+- Uniform priors add no constant.
+- Logistic selectivity is not divided by its value in the last length bin.
+- Catch compositions come from Baranov catch with each stage's own Z, and there are none in the 2 years with no pot fishery.
+- Survey selectivity is smoothed on the logit scale instead of the log scale.
+- The base immature M offset is fixed at its GMACS lower bound of -1, and its 2019 block is still estimated.
 
 ```{r comparison}
 years <- 1982:2025

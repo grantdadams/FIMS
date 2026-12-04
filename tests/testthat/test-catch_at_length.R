@@ -424,7 +424,7 @@ test_that("`add_process()` by length and `add_priors()` with a transform work in
   )
 
   estimates <- get_estimates(fit)
-  #' @description Test that get_estimates() returns numbers_at_length_immature, numbers_at_length_mature, and spawning_biomass rows with length populated.
+  #' @description Test that get_estimates() returns numbers_at_length_immature, numbers_at_length_mature, and spawning_biomass rows and fills `length` on some rows.
   expect_true(
     object = all(
       c(
@@ -436,7 +436,7 @@ test_that("`add_process()` by length and `add_priors()` with a transform work in
   )
 
   simulated <- simulate_fims(fit, number_of_simulations = 1)
-  #' @description Test that simulate_fims() returns a valid simulated data tibble for a catch-at-length model.
+  #' @description Test that FIMSFrame() accepts data simulated from a catch-at-length model.
   expect_s4_class(
     object = FIMSFrame(simulated[[1]][["data"]]),
     class = "FIMSFrame"
@@ -712,7 +712,7 @@ test_that("`initialize_fims()` refuses recruit size rows it cannot use", {
 
 test_that("`catch_at_length()` stops when growth returns a growth transition of the wrong size", {
   # Linear gamma growth that drops the last column of the transition, so
-  # fish cannot molt into the largest length bin. Without the check, the
+  # crabs cannot molt into the largest length bin. Without the check, the
   # model recycles the 3 columns over the 4 bins with no error.
   short_transition <- FIMS:::growth_modules
   short_transition[["LinearGammaIncrement"]][["evaluate"]] <- function(...) {
