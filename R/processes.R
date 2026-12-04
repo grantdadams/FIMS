@@ -34,8 +34,8 @@
 #'    random term, each `expected_mean` starts from the mean of the estimated
 #'    values in its block, and the process values keep their own starting
 #'    values.
-#' 9. A constant row, e.g., `log_Fmort` at -200 in a year with no catch or
-#'    the oldest age of `AgeSpecific` selectivity, is not part of the
+#' 9. A constant row, such as `log_Fmort` at -200 in a year with no catch,
+#'    or the oldest age of `AgeSpecific` selectivity, is not part of the
 #'    process. The process keeps it constant and leaves it out of its
 #'    density, whatever its `distribution_type`. An AR1 process or random
 #'    walk steps across it. Across k steps the random walk SD is
@@ -74,29 +74,31 @@
 #' use calendar years, `year` is a calendar year, e.g.,
 #' `cut(year, c(-Inf, 2000, Inf))`.
 #'
-#' A random term by age is for a target with 1 row per age and no years, such
-#' as `logit_sel_at_age` or `log_init_naa`. A target that also varies by year,
-#' such as the default `log_M`, is an error. Use `(1 | age:year)` for an iid
-#' process by age and year. With `estimation_type = "fixed_effects"` and a
-#' constant sd, a random walk by age is a smoothness penalty on the
-#' differences between neighboring ages. A penalty with weight w,
-#' `w * sum(diff(x)^2) / 2`, equals the negative log density of a random walk
-#' with sd = 1 / sqrt(w), up to a constant.
+#' A process by age is for a target with 1 row per age and no years, such as
+#' `logit_sel_at_age` or `log_init_naa`. The model reads `log_M` by year and
+#' age, so it cannot take one. Use `(1 | age:year)` for an iid process by age
+#' and year. With `estimation_type = "fixed_effects"` and a constant SD, a
+#' random walk by age is a smoothness penalty on the differences between
+#' neighboring ages. A penalty with weight w, `w * sum(diff(x)^2) / 2`, equals
+#' the negative log density of a random walk with SD 1 / sqrt(w), up to a
+#' constant.
 #'
-#' On `logit_sel_at_age` the process is on the logit scale. GMACS, the
+#' On `logit_sel_at_age` the process is on the logit scale.
+#' [GMACS](https://github.com/GMACS-project/GMACS_Assessment_code), the
 #' size-structured model used for Alaska crab assessments, penalizes
 #' differences in log selectivity instead. The 2 are close where selectivity
-#' is small. Near 1, logit differences are large and log differences are
-#' near 0, so the logit penalty flattens the curve more.
+#' is small. Near 1, a small change in selectivity is a large logit
+#' difference but almost no log difference, so the logit penalty is much
+#' stronger there.
 #'
 #' On `log_init_naa` the plus group is part of the process, so the step from
 #' the age before it into the plus group is penalized like any other step. A
-#' small sd pulls the numbers at those 2 ages toward each other.
+#' small SD pulls the numbers at those 2 ages toward each other.
 #'
 #' An estimated process SD on `logit_sel_at_age` needs selectivity that is
 #' not near 1 at most ages. Near 1, the data hardly inform the logit values,
-#' so the SD and those values can drift together. Then hold the SD constant,
-#' e.g., `sd = list(value = 0.5, estimation_type = "constant")`.
+#' so the SD and those values can drift together. For such a curve, hold the
+#' SD constant with `sd = list(value = 0.5, estimation_type = "constant")`.
 #'
 #' @param parameters The parameter tibble.
 #' @param formula `target ~ fixed term + random term`. See Details for the
