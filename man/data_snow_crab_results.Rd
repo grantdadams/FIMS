@@ -23,7 +23,7 @@ ways listed in \code{data-raw/data_snow_crab.R}. \code{label} is \code{objective
 negative log likelihood plus penalties and priors, as the R version of
 GMACS computes it, not the FIMS objective), \code{lengthcomp_nll} (the negative
 log likelihood of all length compositions), \code{spawning_biomass} (mature
-male biomass in metric tons at the start of the third season),
+male biomass in metric tons at the start of season 3),
 \code{expected_recruitment} (crabs), \code{catch_retained_expected} and
 \code{catch_discarded_expected} (metric tons), or \code{index_expected} (survey
 biomass of mature males in metric tons).

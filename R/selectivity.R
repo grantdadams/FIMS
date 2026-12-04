@@ -2,10 +2,11 @@
 #
 # Each function returns selectivity or retention at age or length, a value
 # between 0 and 1, for 1 fleet. `age` or `length` is the value in years or
-# length units (e.g., 1:12 or 27.5:132.5), not an index. Parameters are
-# named as in the `label` column of the parameter tibble and are on the scale
-# the label says (natural unless it starts with log_ or logit_). Selectivity
-# is not rescaled to a maximum of 1, so a dome may peak below 1.
+# length units (e.g., ages 1 to 12 or lengths 27.5 to 132.5), not an index.
+# Parameters are named as in the `label` column of the parameter tibble and
+# are on the scale the label says (natural unless it starts with log_ or
+# logit_). Selectivity is not rescaled to a maximum of 1, so a dome may peak
+# below 1.
 # The functions work on ordinary numbers, so they can be called and plotted at
 # the console, and on RTMB AD values inside the model.
 

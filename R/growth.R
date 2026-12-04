@@ -309,7 +309,7 @@ weight_at_length <- function(fish_length, length_weight_a, length_weight_b) {
 #' Linear molt increment with gamma postmolt size transition
 #'
 #' Mean molt increment at premolt midpoint `L_l` is
-#' `growth_intercept + growth_slope * L_l`. Post-molt size follows a gamma
+#' `growth_intercept + growth_slope * L_l`. Postmolt size follows a gamma
 #' distribution with scale `growth_scale` and shape
 #' `(L_l + mean_increment_l) / growth_scale`, integrated over the population
 #' bin edges at and above bin `l` and normalized to sum to 1 (`GROWTH_SIZEGAMMA`

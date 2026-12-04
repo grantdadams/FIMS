@@ -21,9 +21,9 @@
 #   per year and no mean F. The R version of GMACS fixes log mean F at its
 #   GMACS value instead.
 # * There are no constants for uniform priors.
-# * Logistic selectivity is not divided by its value in the last class.
+# * Logistic selectivity is not divided by its value in the last length bin.
 # * Catch compositions come from Baranov catch with F and the Z of each
-#   maturity group, and there are none in years with no catch.
+#   maturity stage, and there are none in years with no catch.
 # * Survey selectivity is smoothed on the logit scale.
 # * The base immature M offset is fixed at its lower bound of -1, and its
 #   2019 block is still estimated.
@@ -130,7 +130,7 @@ weight_rows <- dplyr::bind_rows(
   )
 )
 
-# Probability of the terminal molt to maturity at post-molt length, for each
+# Probability of the terminal molt to maturity at postmolt length, for each
 # model year and the year after.
 molt_years <- c(years, max(years) + 1)
 terminal_molt_rows <- data_rows(

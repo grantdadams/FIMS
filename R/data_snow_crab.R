@@ -59,7 +59,7 @@
 #' negative log likelihood plus penalties and priors, as the R version of
 #' GMACS computes it, not the FIMS objective), `lengthcomp_nll` (the negative
 #' log likelihood of all length compositions), `spawning_biomass` (mature
-#' male biomass in metric tons at the start of the third season),
+#' male biomass in metric tons at the start of season 3),
 #' `expected_recruitment` (crabs), `catch_retained_expected` and
 #' `catch_discarded_expected` (metric tons), or `index_expected` (survey
 #' biomass of mature males in metric tons).

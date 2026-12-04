@@ -89,13 +89,13 @@ test_that("catch-at-length fit matches the fit of the R version of GMACS", {
   # which fit_fims() does not have, so the tolerances allow for that gap.
   fit <- suppressWarnings(fit_fims(snow_crab_input, get_sd = FALSE))
   # The 2 objectives differ by a constant: FIMS counts crabs and metric tons
-  # where GMACS counts thousands of crabs and 1000 metric tons, which shifts
-  # every lognormal density, and FIMS keeps the normalizing constants of the
-  # priors and processes. The first recruitment deviation also differs: FIMS
-  # gives it the stationary AR1 sd, sd / sqrt(1 - rho^2), and GMACS gives it
-  # sd. With rho = 0.01 that changes the objective by about 3e-4 times the
-  # squared first deviation. So compare the change from the GMACS estimates
-  # to the optimum.
+  # where GMACS counts thousands of crabs and thousands of metric tons, which
+  # shifts every lognormal density, and FIMS keeps the normalizing constants
+  # of the priors and processes. The first recruitment deviation also
+  # differs: FIMS gives it the stationary AR1 sd, sd / sqrt(1 - rho^2), and
+  # the R version of GMACS gives it sd. With rho = 0.01 that changes the
+  # objective by about 3e-4 times the squared first deviation. So compare the
+  # change from the GMACS estimates to the optimum.
   objective_change <- get_obj(fit)[["fn"]](get_opt(fit)[["par"]]) -
     get_obj(snow_crab_at_gmacs_par)[["fn"]](
       get_obj(snow_crab_at_gmacs_par)[["par"]]
