@@ -197,9 +197,10 @@ test_that("`redraw_random_effects()` redraws a process with constant values from
   target <- "Fleet.survey1.log_q"
   # 400 redraws of a process on survey log_q with years 5 (middle) and 10
   # (end) constant: 1 row per draw and 1 column per year, and the values
-  # they were drawn from.
+  # they were drawn from. The AR1 process estimates its mean, so
+  # initialize_fims() warns that the constant years do not inform it.
   redraw_log_q <- function(formula) {
-    fit <- setup_default_parameters(data_10_years) |>
+    parameters <- setup_default_parameters(data_10_years) |>
       add_process(
         formula,
         module_name = "Fleet",
@@ -210,8 +211,8 @@ test_that("`redraw_random_effects()` redraws a process with constant values from
       dplyr::mutate(estimation_type = dplyr::if_else(
         label == "log_q" & fleet %in% "survey1" & timing %in% c(5, 10),
         "constant", estimation_type
-      )) |>
-      initialize_fims(data = data_10_years) |>
+      ))
+    fit <- suppressWarnings(initialize_fims(parameters, data = data_10_years)) |>
       fit_fims(optimize = FALSE)
     input <- get_input(fit)
     obj <- get_obj(fit)
