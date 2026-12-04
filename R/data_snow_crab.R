@@ -55,7 +55,9 @@
 #' `"gmacs_par"` for the FIMS form at the GMACS estimates
 #' ([parameters_snow_crab]), and `"fit"` for the FIMS form fit with nlminb to
 #' the same data as [data_snow_crab]. The FIMS form differs from GMACS in the
-#' ways listed in `data-raw/data_snow_crab.R`. `label` is `objective` (the
+#' ways listed in `data-raw/snow_crab/reference_values.R`. That script writes
+#' the values to `data-raw/snow_crab/reference_values.csv`, which
+#' `data-raw/data_snow_crab.R` reads. `label` is `objective` (the
 #' negative log likelihood plus penalties and priors, as the R version of
 #' GMACS computes it, not the FIMS objective), `lengthcomp_nll` (the negative
 #' log likelihood of all length compositions), `spawning_biomass` (mature

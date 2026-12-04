@@ -19,7 +19,9 @@ reproduces the GMACS objective at the GMACS estimates. \code{model} is
 \code{"gmacs_par"} for the FIMS form at the GMACS estimates
 (\link{parameters_snow_crab}), and \code{"fit"} for the FIMS form fit with nlminb to
 the same data as \link{data_snow_crab}. The FIMS form differs from GMACS in the
-ways listed in \code{data-raw/data_snow_crab.R}. \code{label} is \code{objective} (the
+ways listed in \code{data-raw/snow_crab/reference_values.R}. That script writes
+the values to \code{data-raw/snow_crab/reference_values.csv}, which
+\code{data-raw/data_snow_crab.R} reads. \code{label} is \code{objective} (the
 negative log likelihood plus penalties and priors, as the R version of
 GMACS computes it, not the FIMS objective), \code{lengthcomp_nll} (the negative
 log likelihood of all length compositions), \code{spawning_biomass} (mature
