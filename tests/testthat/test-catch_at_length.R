@@ -29,7 +29,7 @@ test_that("`linear_gamma_increment_growth()` produces a valid upper-triangular t
     max_recruit_length_bin = 3,
     growth_intercept = 5.0,
     growth_slope = 0.1,
-    growth_scale = 0.75,
+    log_growth_scale = log(0.75),
     log_recruit_mean_length = log(32.5),
     log_recruit_scale = log(1)
   )
@@ -199,7 +199,7 @@ test_that("`linear_gamma_increment_growth()` gives the growth transition and rec
     max_recruit_length_bin = 3,
     growth_intercept = 15,
     growth_slope = -0.05,
-    growth_scale = 0.75,
+    log_growth_scale = log(0.75),
     log_recruit_mean_length = log(75),
     log_recruit_scale = log(10)
   )
