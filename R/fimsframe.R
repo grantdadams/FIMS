@@ -1925,6 +1925,50 @@ validate_maturity_column <- function(data) {
   invisible(TRUE)
 }
 
+# Weight at length, terminal molt probability and growth increments describe
+# the population, not a fleet. The model reads growth increments only from
+# rows with fleet = NA, so a fleet would drop them with no error. Each row
+# also needs its length: the length bin of a weight or probability, or the
+# premolt length of an increment.
+validate_length_biology_rows <- function(data) {
+  biology_types <- c(
+    "weight_at_length", "terminal_molt_probability_at_length",
+    "growth_increment"
+  )
+  biology_rows <- dplyr::filter(data, .data[["type"]] %in% biology_types)
+  if (NROW(biology_rows) == 0) {
+    return(invisible(TRUE))
+  }
+  fleet_types <- unique(
+    biology_rows[["type"]][!is.na(biology_rows[["fleet"]])]
+  )
+  if (length(fleet_types) > 0) {
+    cli::cli_abort(c(
+      "x" = "{.val {fleet_types}} rows have a {.var fleet}.",
+      "i" = "These rows describe the population, so they need
+      {.code fleet = NA}.",
+      "i" = "Find the rows with {.code dplyr::filter(data, type %in%
+      c('weight_at_length', 'terminal_molt_probability_at_length',
+      'growth_increment'), !is.na(fleet))}."
+    ))
+  }
+  no_length_types <- unique(
+    biology_rows[["type"]][is.na(biology_rows[["length"]])]
+  )
+  if (length(no_length_types) > 0) {
+    cli::cli_abort(c(
+      "x" = "{.val {no_length_types}} rows have a missing {.var length}.",
+      "i" = "Each row needs its length: the length bin of a weight or
+      terminal molt probability, or the premolt length of a growth
+      increment.",
+      "i" = "Find the rows with {.code dplyr::filter(data, type %in%
+      c('weight_at_length', 'terminal_molt_probability_at_length',
+      'growth_increment'), is.na(length))}."
+    ))
+  }
+  invisible(TRUE)
+}
+
 validate_weight_at_length <- function(data, lengths) {
   weight_data <- dplyr::filter(data, .data[["type"]] == "weight_at_length")
   if (NROW(weight_data) == 0) {
@@ -2567,6 +2611,7 @@ FIMSFrame <- function(data) {
   validate_uncertainty(data)
   validate_lognormal_observations(data)
   validate_maturity_column(data)
+  validate_length_biology_rows(data)
 
   # Get the fleets represented in the data
   fleets <- unique(na.omit(data[["fleet"]]))
