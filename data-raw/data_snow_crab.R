@@ -13,7 +13,8 @@
 # The FIMS form keeps the GMACS robust normal approximation to the
 # multinomial and the smoothness penalties on survey selectivity and initial
 # numbers. It differs from GMACS in these ways:
-# * The index likelihood has its full constant and no additional survey CV.
+# * The index likelihood has its full constant.
+# * There is no additional survey CV.
 # * There is no recruitment bias correction and no first-difference penalty
 #   on the recruitment deviations.
 # * There is no penalty on the mean log F deviation, because FIMS has 1 log F

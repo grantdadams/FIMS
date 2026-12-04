@@ -110,6 +110,7 @@ get_max_gradient(fit)
 `data_snow_crab_results` holds results from the GMACS fit (`"gmacs"`) and from an R version of GMACS in the FIMS form, at the GMACS estimates (`"gmacs_par"`) and refit (`"fit"`). The FIMS form of the model differs from GMACS in these ways:
 
 - the index likelihood keeps its full constant;
+- there is no additional survey CV;
 - there is no recruitment bias correction and no first-difference penalty on recruitment deviations;
 - log F is 1 value per year, with no penalty on the mean log F deviation;
 - uniform priors add no constant;
