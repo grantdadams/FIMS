@@ -242,10 +242,11 @@ test_that("each recruitment process's tape is valid away from the start", {
 })
 
 test_that("each add_process() structure's tape is valid away from the start", {
-  # At least 1 case per structure, each on a different parameter that then
-  # varies by year. The AR1 varies around a mean with 2 time blocks, and the
-  # years in each block share 1 estimate through the map. The iid process by
-  # age and year is on natural mortality, which is constant by default.
+  # At least 1 case per structure and 1 per grouping, each on a different
+  # parameter. The AR1 varies around a mean with 2 time blocks, and the years
+  # in each block share 1 estimate through the map. The iid process by age
+  # and year is on natural mortality, which is constant by default. The
+  # random walk by age is on initial numbers at age, plus group included.
   # add_process() estimates the sd, mean and rho.
   process_cases <- list(
     iid = list(
@@ -262,6 +263,10 @@ test_that("each add_process() structure's tape is valid away from the start", {
     ),
     iid_by_age_and_year = list(
       formula = log_M ~ 1 + (1 | age:year),
+      module_name = "Population", fleet = NA_character_
+    ),
+    rw_by_age = list(
+      formula = log_init_naa ~ rw(1 | age),
       module_name = "Population", fleet = NA_character_
     )
   )
