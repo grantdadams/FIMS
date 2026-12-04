@@ -323,33 +323,21 @@ fleet_rows <- dplyr::bind_rows(
     dplyr::mutate(estimation_type = "constant")
 )
 
-# Recruits enter the 3 smallest length bins with a gamma size distribution,
-# and log_r has an AR1 process with sd and rho fixed at their GMACS values.
+# log_r has an AR1 process with sd and rho fixed at their GMACS values.
 # GMACS log mean recruitment is the process mean.
-recruitment_rows <- dplyr::bind_rows(
-  FIMS:::setup_default_parameters_template(n_parameters = 2) |>
-    dplyr::mutate(
-      module_name = "Recruitment",
-      module_type = "GammaLength",
-      label = c("log_recruit_alpha", "log_recruit_beta"),
-      value = log(c(
-        gmacs_fixed_values[["recruitment_length_mean"]],
-        gmacs_fixed_values[["recruitment_length_scale"]]
-      )),
-      estimation_type = "constant"
-    ),
-  FIMS:::setup_default_parameters_template(n_parameters = length(years)) |>
-    dplyr::mutate(
-      module_name = "Recruitment",
-      module_type = "GammaLength",
-      label = "log_r",
-      timing = years,
-      value = gmacs_values[["log_mean_recruitment"]] +
-        gmacs_values[["recruitment_deviations"]] +
-        log_number_scale,
-      estimation_type = "fixed_effects"
-    )
+recruitment_rows <- FIMS:::setup_default_parameters_template(
+  n_parameters = length(years)
 ) |>
+  dplyr::mutate(
+    module_name = "Recruitment",
+    module_type = "MeanRecruitment",
+    label = "log_r",
+    timing = years,
+    value = gmacs_values[["log_mean_recruitment"]] +
+      gmacs_values[["recruitment_deviations"]] +
+      log_number_scale,
+    estimation_type = "fixed_effects"
+  ) |>
   FIMS::add_process(
     log_r ~ 1 + ar1(1 | year),
     module_name = "Recruitment",
@@ -373,15 +361,19 @@ recruitment_rows <- dplyr::bind_rows(
   )
 
 # GMACS writes the mean molt increment as alpha - beta * premolt length, and
-# FIMS as alpha + beta * premolt length.
+# FIMS as alpha + beta * premolt length. Recruits enter the smallest length
+# bins, up to the GMACS maximum recruitment class, with a gamma size
+# distribution.
+gmacs_growth_values <- c(
+  growth_intercept = gmacs_values[["growth_alpha"]],
+  growth_slope = -gmacs_values[["growth_beta"]],
+  growth_scale = gmacs_fixed_values[["growth_scale"]],
+  recruit_mean_length = gmacs_fixed_values[["recruitment_length_mean"]],
+  recruit_scale = gmacs_fixed_values[["recruitment_length_scale"]],
+  max_recruit_length_bin = model_data[["recruitment_max_length_class"]]
+)
 growth_rows <- FIMS::setup_default_Growth(frame, "LinearGammaIncrement") |>
-  dplyr::mutate(
-    value = c(
-      gmacs_values[["growth_alpha"]],
-      -gmacs_values[["growth_beta"]],
-      gmacs_fixed_values[["growth_scale"]]
-    )
-  )
+  dplyr::mutate(value = unname(gmacs_growth_values[.data[["label"]]]))
 
 # Mature M has its own value in 2018 and in 2019 (map_group). The immature M
 # offset is log(immature M / first-year mature M).

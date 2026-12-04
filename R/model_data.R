@@ -1010,7 +1010,6 @@ initialize_catch_at_length_data <- function(parameters, data) {
   recruitment_rows <- dplyr::filter(
     parameters, .data[["module_name"]] == "Recruitment"
   )
-  max_recruit_length_bin <- min(3L, n_lengths)
 
   populations <- list(population = list(
     module_types = list(
@@ -1026,7 +1025,6 @@ initialize_catch_at_length_data <- function(parameters, data) {
     weight_at_length = weight_at_length,
     terminal_molt_probability = terminal_molt_probability,
     m_fractions = c(0.62, 0.01, 0.37),
-    max_recruit_length_bin = max_recruit_length_bin,
     fleets = fleet_names
   ))
 

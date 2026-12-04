@@ -92,6 +92,18 @@ catch_at_length_biology <- function(module_parameters, model_data,
       {.code growth_modules} in {.file R/growth.R} returns."
     ))
   }
+  # R would also recycle a recruit length distribution of the wrong length.
+  n_recruit_bins <- length(growth[["recruit_length_distribution"]])
+  if (n_recruit_bins != n_lengths) {
+    cli::cli_abort(c(
+      "x" = "Growth module type {.val {module_types[['growth']]}} returned
+      {.code recruit_length_distribution} of length {n_recruit_bins}.",
+      "i" = "It needs 1 value per population length bin
+      ({.val {n_lengths}}).",
+      "i" = "Check what its {.code evaluate} function in
+      {.code growth_modules} in {.file R/growth.R} returns."
+    ))
+  }
   weight_at_length <- population_data[["weight_at_length"]]
   terminal_molt_probability <- population_data[["terminal_molt_probability"]]
 
@@ -202,12 +214,7 @@ catch_at_length_dynamics <- function(module_parameters, model_data,
   weight_at_length <- biology[["weight_at_length"]]
   terminal_molt_probability <- biology[["terminal_molt_probability"]]
 
-  recruit_length_distribution <- gamma_length_recruitment_distribution(
-    length_edges = population_data[["length_edges"]],
-    recruit_gamma_shape = exp(recruitment_parameters[["log_recruit_alpha"]]),
-    recruit_gamma_scale = exp(recruitment_parameters[["log_recruit_beta"]]),
-    max_recruit_length_bin = population_data[["max_recruit_length_bin"]]
-  )
+  recruit_length_distribution <- biology[["growth"]][["recruit_length_distribution"]]
   expected_recruitment <- per_year(exp(c(recruitment_parameters[["log_r"]])), n_years)
 
   numbers_at_length <- list(

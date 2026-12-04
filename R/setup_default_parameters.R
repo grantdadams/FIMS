@@ -35,7 +35,9 @@
 #' check each one for another stock: Logistic selectivity and retention with
 #' an inflection point at the median length bin and a slope of 0.1,
 #' `LinearGammaIncrement` growth with an intercept of 15, a slope of -0.05
-#' and a constant gamma scale of 0.75, log recruitment of log(1e5) in every
+#' and a constant gamma scale of 0.75, recruits in the 3 smallest length bins
+#' with a constant gamma size distribution (mean length at the midpoint of
+#' the 2nd bin and a scale of 1 mm), log recruitment of log(1e5) in every
 #' year with an iid process (constant sd of 0.4) around 1 mean, natural
 #' mortality of 0.25, a constant immature M offset of 0 (immature M equals
 #' mature M), and log initial numbers of 10 in every length bin.
@@ -376,7 +378,8 @@ choose_default_Growth_module_type <- function(data) {
 #' Modeling System (FIMS) model. It generates a tibble with fields for
 #' module name, module type, label, value, and estimation type.
 #' @param data A `FIMSFrame` object returned from running [FIMSFrame()] on
-#'   your long input data. Required when `module_type = "VonBertalanffySchnute"`.
+#'   your long input data. Required when `module_type` is
+#'   `"VonBertalanffySchnute"` or `"LinearGammaIncrement"`.
 #' @param module_type A character string specifying the type of growth module.
 #'   The default is `"EWAA"`.
 #' @return
@@ -399,19 +402,41 @@ setup_default_Growth <- function(
   module_type <- rlang::arg_match(module_type)
 
   if (identical(module_type, "LinearGammaIncrement")) {
-    default <- setup_default_parameters_template(n_parameters = 3) |>
+    if (is.null(data)) {
+      cli::cli_abort(c(
+        "{.fn setup_default_Growth} requires {.var data} when {.code module_type = \"LinearGammaIncrement\"}.",
+        "i" = "LinearGammaIncrement defaults use the population length bins to set the recruit size."
+      ))
+    }
+    is.FIMSFrame(data)
+    length_edges <- edges_from_lower_edges(catch_at_length_lengths(data))
+    default <- setup_default_parameters_template(n_parameters = 6) |>
       dplyr::mutate(
         module_name = "Growth",
         module_type = "LinearGammaIncrement",
         label = c(
           "growth_intercept",
           "growth_slope",
-          "growth_scale"
+          "growth_scale",
+          "recruit_mean_length",
+          "recruit_scale",
+          "max_recruit_length_bin"
         ),
-        value = c(15, -0.05, 0.75),
+        value = c(
+          15,
+          -0.05,
+          0.75,
+          # The midpoint of the 2nd population length bin.
+          (length_edges[2] + length_edges[3]) / 2,
+          1,
+          min(3, length(length_edges) - 1)
+        ),
         estimation_type = c(
           "fixed_effects",
           "fixed_effects",
+          "constant",
+          "constant",
+          "constant",
           "constant"
         )
       )
@@ -1436,28 +1461,18 @@ setup_default_catch_at_length_parameters <- function(data) {
     setup_default_Fleet(data = data, fleet = fleet_i)
   })
 
-  recruitment_gamma <- setup_default_parameters_template(n_parameters = 2) |>
-    dplyr::mutate(
-      module_name = "Recruitment",
-      module_type = "GammaLength",
-      label = c("log_recruit_alpha", "log_recruit_beta"),
-      value = c(log(lengths[1] + 7.5), log(1)),
-      estimation_type = "constant"
-    )
-  recruitment_log_r <- setup_default_parameters_template(
+  # The recruit size distribution is in the Growth rows.
+  recruitment_defaults <- setup_default_parameters_template(
     n_parameters = length(years)
   ) |>
     dplyr::mutate(
       module_name = "Recruitment",
-      module_type = "GammaLength",
+      module_type = "MeanRecruitment",
       label = "log_r",
       timing = years,
       value = log(1e5),
       estimation_type = "fixed_effects"
-    )
-  recruitment_defaults <- dplyr::bind_rows(
-    recruitment_gamma, recruitment_log_r
-  ) |>
+    ) |>
     add_process(
       log_r ~ 1 + (1 | year),
       module_name = "Recruitment",

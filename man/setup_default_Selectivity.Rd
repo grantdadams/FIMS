@@ -49,7 +49,9 @@ The catch-at-length defaults are starting values taken from snow crab, so
 check each one for another stock: Logistic selectivity and retention with
 an inflection point at the median length bin and a slope of 0.1,
 \code{LinearGammaIncrement} growth with an intercept of 15, a slope of -0.05
-and a constant gamma scale of 0.75, log recruitment of log(1e5) in every
+and a constant gamma scale of 0.75, recruits in the 3 smallest length bins
+with a constant gamma size distribution (mean length at the midpoint of
+the 2nd bin and a scale of 1 mm), log recruitment of log(1e5) in every
 year with an iid process (constant sd of 0.4) around 1 mean, natural
 mortality of 0.25, a constant immature M offset of 0 (immature M equals
 mature M), and log initial numbers of 10 in every length bin.

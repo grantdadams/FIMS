@@ -315,25 +315,34 @@ weight_at_length <- function(fish_length, length_weight_a, length_weight_b) {
 #' bin edges at and above bin `l` and normalized to sum to 1 (`GROWTH_SIZEGAMMA`
 #' in GMACS). No individual shrinks below bin `l`. When growth-increment
 #' observations are present, expected increments at their premolt lengths are
-#' also returned.
+#' also returned. It also gives the length distribution of recruits
+#' (gamma_length_recruitment_distribution()).
 #'
 #' @param length_edges Edges of the population length bins (`n_lengths + 1`).
 #' @param length_midpoints Midpoints of the population length bins.
 #' @param observed_premolt_lengths Premolt lengths of `growth_increment`
 #'   observations, or `numeric(0)`.
+#' @param max_recruit_length_bin Data: number of length bins recruits can
+#'   enter.
 #' @param growth_intercept,growth_slope Intercept and slope of the linear mean
 #'   molt increment.
 #' @param growth_scale Gamma scale parameter (> 0).
+#' @param log_recruit_mean_length,log_recruit_scale Log of the mean length and
+#'   of the gamma scale of recruits (mm).
 #' @return A list with `mean_increment_at_length`,
 #'   `growth_transition` (`n_lengths` by `n_lengths`),
-#'   `growth_increment_expected`, and `log_growth_increment_expected`.
+#'   `growth_increment_expected`, `log_growth_increment_expected`, and
+#'   `recruit_length_distribution` (`n_lengths`).
 #' @noRd
 linear_gamma_increment_growth <- function(length_edges,
                                           length_midpoints,
                                           observed_premolt_lengths,
+                                          max_recruit_length_bin,
                                           growth_intercept,
                                           growth_slope,
-                                          growth_scale) {
+                                          growth_scale,
+                                          log_recruit_mean_length,
+                                          log_recruit_scale) {
   # RTMB: lets `x[i, ] <- value` store AD values in a plain matrix.
   "[<-" <- RTMB::ADoverload("[<-")
   n_lengths <- length(length_midpoints)
@@ -367,8 +376,53 @@ linear_gamma_increment_growth <- function(length_edges,
     mean_increment_at_length = mean_increment,
     growth_transition = growth_transition,
     growth_increment_expected = growth_increment_expected,
-    log_growth_increment_expected = log(growth_increment_expected)
+    log_growth_increment_expected = log(growth_increment_expected),
+    recruit_length_distribution = gamma_length_recruitment_distribution(
+      length_edges = length_edges,
+      recruit_mean_length = exp(log_recruit_mean_length),
+      recruit_scale = exp(log_recruit_scale),
+      max_recruit_length_bin = max_recruit_length_bin
+    )
   )
+}
+
+#' Gamma length distribution of recruits
+#'
+#' Integrates a gamma distribution with shape `recruit_mean_length /
+#' recruit_scale` and scale `recruit_scale` over the first
+#' `max_recruit_length_bin` population length bins and normalizes to sum to 1
+#' (`calc_recruitment_size_distribution` in GMACS).
+#'
+#' @param length_edges Population length-bin edges (`n_lengths + 1`).
+#' @param recruit_mean_length Mean length of recruits (mm, `ra` in GMACS).
+#' @param recruit_scale Scale of the gamma distribution (mm, `rb` in GMACS).
+#' @param max_recruit_length_bin Data: number of length bins recruits can
+#'   enter, a whole number from 1 to `n_lengths`.
+#' @return Vector of proportions of length `n_lengths` summing to 1.
+#' @noRd
+gamma_length_recruitment_distribution <- function(length_edges,
+                                                  recruit_mean_length,
+                                                  recruit_scale,
+                                                  max_recruit_length_bin) {
+  # RTMB: lets `x[i] <- value` store AD values in a plain vector.
+  "[<-" <- RTMB::ADoverload("[<-")
+  n_lengths <- length(length_edges) - 1L
+  shape <- recruit_mean_length / recruit_scale
+  # The gamma CDF is 0 at an edge of 0. RTMB::pgamma() gives that value, but
+  # its derivative with respect to the shape is NaN there, which makes every
+  # gradient NaN. So it is called only at positive edges. The edges are data,
+  # so the tape is the same for any parameter values.
+  is_positive_edge <- length_edges > 0
+  cumulative <- numeric(n_lengths + 1L)
+  cumulative[is_positive_edge] <- RTMB::pgamma(
+    length_edges[is_positive_edge] / recruit_scale,
+    shape = shape
+  )
+  bin_mass <- diff(cumulative)
+  if (max_recruit_length_bin < n_lengths) {
+    bin_mass[(max_recruit_length_bin + 1L):n_lengths] <- 0
+  }
+  bin_mass / sum(bin_mass)
 }
 
 # Inputs ----------------------------------------------------------------------
@@ -521,7 +575,7 @@ check_growth_output <- function(growth, module_type, n_ages, n_years) {
 #   keys come from growth.
 # - working_scale: the scale each tibble row is estimated on ("log", "logit",
 #   "log_difference" or NA). initialize_fims() transforms them and names them
-#   log_*, logit_* or log_difference_*. Rows labeled reference_age_* are data
+#   log_*, logit_* or log_difference_*. Rows in growth_data_labels are data
 #   (see `inputs`).
 growth_modules <- list(
   EWAA = list(
@@ -549,13 +603,34 @@ growth_modules <- list(
         get_data(data),
         .data[["type"]] == "growth_increment"
       )
+      max_recruit_length_bin <- dplyr::filter(
+        parameters,
+        .data[["module_name"]] == "Growth",
+        .data[["label"]] == "max_recruit_length_bin"
+      )
       list(
         length_edges = length_edges,
         length_midpoints = length_midpoints,
-        observed_premolt_lengths = growth_rows[["length"]]
+        observed_premolt_lengths = growth_rows[["length"]],
+        max_recruit_length_bin = max_recruit_length_bin[["value"]]
       )
     },
     models_length = FALSE,
-    working_scale = function(rows) rep(NA_character_, nrow(rows))
+    # The recruit mean length and scale are on the log scale, which keeps
+    # them positive.
+    working_scale = function(rows) {
+      dplyr::if_else(
+        rows[["label"]] %in% c("recruit_mean_length", "recruit_scale"),
+        "log",
+        NA_character_
+      )
+    }
   )
+)
+
+# Growth rows that are data, not parameters. initialize_fims() leaves them
+# out of the parameters, and each growth type's `inputs` reads them.
+growth_data_labels <- c(
+  "reference_age_for_length_young", "reference_age_for_length_old",
+  "max_recruit_length_bin"
 )
