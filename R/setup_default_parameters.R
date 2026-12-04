@@ -118,6 +118,16 @@ setup_default_parameters <- function(
   if (model_type == "SurplusProduction") {
     return(setup_default_Depletion(data = data))
   }
+  if (get_n_ages(data) == 0) {
+    cli::cli_abort(c(
+      "x" = "The data have no ages, so {.fn setup_default_parameters} cannot
+      set up a catch-at-age model.",
+      "i" = "For catch and index data with no ages, use
+      {.code model_type = \"SurplusProduction\"}.",
+      "i" = "Check the data types with {.code dplyr::count(get_data(data),
+      type)}."
+    ))
+  }
 
   fleets <- get_fleets(data)
 

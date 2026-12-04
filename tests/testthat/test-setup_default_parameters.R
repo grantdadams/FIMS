@@ -407,6 +407,11 @@ test_that("`setup_default_parameters()` returns correct error messages", {
     object = setup_default_parameters(data = "not_a_fimsframe"),
     regexp = "FIMSFrame"
   )
+  #' @description Test that a catch-at-age setup on catch and index data with no ages errors and points to the surplus production model.
+  expect_error(
+    object = setup_default_parameters(data = FIMSFrame(data_limited_tuna)),
+    regexp = "SurplusProduction"
+  )
 
   clear()
 })
