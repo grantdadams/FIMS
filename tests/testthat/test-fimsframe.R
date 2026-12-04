@@ -892,6 +892,38 @@ test_that("`model_*()` works with the correct inputs", {
   expect_vector(model_weight_at_age(data_big), ptype = numeric())
 })
 
+test_that("the catch-at-length `model_*()` accessors return the data in model order", {
+  # cal_data and the values it is made from are in helper-catch-at-length.R.
+  # Its rows are reversed, so each accessor must sort them.
+  cal_frame <- FIMSFrame(cal_data[rev(seq_len(nrow(cal_data))), ])
+  #' @description Test that `model_catch_retained()` and `model_catch_discarded()` return a fleet's retained and discarded catch by year.
+  expect_equal(
+    object = list(
+      model_catch_retained(cal_frame, "pot_fleet"),
+      model_catch_discarded(cal_frame, "pot_fleet")
+    ),
+    expected = list(c(10, 12, 11), c(3, 4, 3.5))
+  )
+  #' @description Test that `model_weight_at_length()` returns the weights of 1 maturity stage by length, or of both stages with immature first.
+  expect_equal(
+    object = list(
+      model_weight_at_length(cal_frame, maturity = "mature"),
+      model_weight_at_length(cal_frame)
+    ),
+    expected = list(cal_weights, rep(cal_weights, times = 2))
+  )
+  #' @description Test that `model_terminal_molt_probability_at_length()` returns the probabilities by length for each year from the first model year to the year after the last.
+  expect_equal(
+    object = model_terminal_molt_probability_at_length(cal_frame),
+    expected = rep(cal_terminal_molt, times = length(cal_years) + 1)
+  )
+  #' @description Test that `model_growth_increment()` returns the observed molt increments, also when passed a data frame rather than a FIMSFrame object.
+  expect_equal(
+    object = list(model_growth_increment(cal_frame), model_growth_increment(cal_data)),
+    expected = list(c(8, 9), c(8, 9))
+  )
+})
+
 ## Edge handling ----
 test_that("`model_*()` returns correct outputs for edge cases", {
   # fleet1 gets its own uniform table and survey1 keeps the shared table.

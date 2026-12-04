@@ -250,6 +250,78 @@ test_that("`add_process()` writes the rows of a process by age", {
   )
 })
 
+test_that("`add_process()` writes the rows of a process by length", {
+  # The catch-at-length model of cal_data (helper-catch-at-length.R), with
+  # LengthSpecific survey selectivity: 1 row per length bin and no years.
+  cal_frame <- FIMSFrame(cal_data)
+  logit_values <- c(-1.5, -0.5, 0.5, 1.5)
+  cal_parameters <- setup_default_parameters(
+    cal_frame,
+    model_type = "CatchAtLength"
+  ) |>
+    dplyr::filter(!(module_name == "Selectivity" & fleet %in% "survey_fleet")) |>
+    dplyr::bind_rows(
+      setup_default_Selectivity(cal_frame, "survey_fleet", "LengthSpecific") |>
+        dplyr::mutate(value = logit_values)
+    )
+  add_survey_process <- function(formula, ...) {
+    cal_parameters |>
+      add_process(
+        formula,
+        module_name = "Selectivity",
+        fleet = "survey_fleet",
+        ...
+      ) |>
+      dplyr::filter(fleet %in% "survey_fleet")
+  }
+
+  iid_parameters <- add_survey_process(logit_sel_at_length ~ 1 + (1 | length))
+  iid_rows <- dplyr::filter(iid_parameters, label == "logit_sel_at_length")
+  #' @description Test that `add_process()` makes each length bin of an iid process by length a random effect and adds no years.
+  expect_equal(
+    object = list(iid_rows[["estimation_type"]], iid_rows[["timing"]]),
+    expected = list(rep("random_effects", 4), rep(NA_real_, 4))
+  )
+  #' @description Test that `add_process()` writes 1 expected_mean row per length bin, all sharing 1 estimate, for an iid process by length.
+  expect_equal(
+    object = iid_parameters |>
+      dplyr::filter(label == "expected_mean") |>
+      dplyr::select(length, map_group),
+    expected = tibble::tibble(length = cal_lengths, map_group = 1L)
+  )
+
+  ar1_parameters <- add_survey_process(
+    logit_sel_at_length ~ cut(length, c(-Inf, 30, Inf)) + ar1(1 | length),
+    rho = list(value = 0.5, estimation_type = "fixed_effects")
+  )
+  #' @description Test that `add_process()` gives the 2 length blocks of an AR1 process by length their own expected_mean, starting from the mean of each block.
+  expect_equal(
+    object = ar1_parameters |>
+      dplyr::filter(label == "expected_mean") |>
+      dplyr::select(map_group, value),
+    expected = tibble::tibble(
+      map_group = c(1L, 1L, 2L, 2L),
+      value = c(-1, -1, 1, 1)
+    )
+  )
+
+  length_year_rows <- add_survey_process(
+    logit_sel_at_length ~ 1 + (1 | length:year)
+  ) |>
+    dplyr::filter(label == "logit_sel_at_length")
+  #' @description Test that `add_process()` with `(1 | length:year)` writes 1 random effect for each length bin in each model year, starting from the value of its length bin.
+  expect_equal(
+    object = length_year_rows |>
+      dplyr::select(length, timing, value, estimation_type),
+    expected = tibble::tibble(
+      length = rep(cal_lengths, times = length(cal_years)),
+      timing = rep(cal_years, each = length(cal_lengths)),
+      value = rep(logit_values, times = length(cal_years)),
+      estimation_type = "random_effects"
+    )
+  )
+})
+
 ## Edge handling ----
 test_that("`add_process()` returns correct outputs for edge cases", {
   log_init_naa_rows <- parameters_with_init_naa |>
