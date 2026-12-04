@@ -209,7 +209,7 @@ multinomial_draw <- function(observed, prob) {
 #
 # `steps` is the number of steps from each value to the next, more than 1
 # across constant values (process_densities(), process_steps()). NULL means
-# 1 step each and keeps the plain form of each density.
+# 1 step each.
 
 #' Stop unless a process mean and sd have 1 value or 1 per process value
 #'
@@ -258,7 +258,7 @@ iid_process_lpdf <- function(values, expected_mean, log_sd, steps = NULL) {
 #' x_t - m_t = rho (x_(t-1) - m_(t-1)) + e_t, e_t ~ Normal(0, sd). The first
 #' value comes from the stationary distribution, x_1 ~ Normal(m_1,
 #' sd / sqrt(1 - rho^2)). With rho = 0 this is the iid process. Across k
-#' steps the correlation is rho^k and the SD is
+#' steps the correlation is rho^k and the conditional SD is
 #' sd * sqrt((1 - rho^(2k)) / (1 - rho^2)), so the density of values with
 #' gaps is the AR1 density of those values alone.
 #'
