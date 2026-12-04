@@ -1889,6 +1889,10 @@ validate_catch_and_index_units <- function(data) {
   invisible(TRUE)
 }
 
+# The optional maturity column splits a catch-at-length model's index and
+# length compositions by stage. Its values must name a stage the model has,
+# and each series must be of 1 stage, so the model never guesses which
+# predictions a row is fit to.
 validate_maturity_column <- function(data) {
   if (!"maturity" %in% colnames(data)) {
     return(invisible(TRUE))
@@ -2000,6 +2004,9 @@ validate_length_biology_rows <- function(data) {
   invisible(TRUE)
 }
 
+# Weight at length turns numbers into biomass for catch, the index and
+# spawning biomass, so every population length bin needs a weight above 0
+# for each maturity stage.
 validate_weight_at_length <- function(data, lengths) {
   weight_data <- dplyr::filter(data, .data[["type"]] == "weight_at_length")
   if (NROW(weight_data) == 0) {
@@ -2044,6 +2051,10 @@ validate_weight_at_length <- function(data, lengths) {
   invisible(TRUE)
 }
 
+# Terminal molt probabilities split each year's molting immature crabs into
+# those that stay immature and those that become mature, so each is a
+# probability for every length bin, and every model year plus the next needs
+# its own row.
 validate_terminal_molt_probability_at_length <- function(data, lengths, years) {
   molt_data <- dplyr::filter(
     data,

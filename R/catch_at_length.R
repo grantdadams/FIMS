@@ -123,12 +123,17 @@ catch_at_length_biology <- function(module_parameters, model_data,
       length_midpoints, module_parameters[["Selectivity"]][[fleet]], n_years
     )
     selectivity[[fleet]] <- selectivity_fleet
+    # A survey in the year after the last model year (the terminal molt data
+    # run 1 year longer) uses the last model year's selectivity and q.
     selectivity_extended[[fleet]] <- rbind(
       selectivity_fleet, selectivity_fleet[n_years, ]
     )
 
     retention_type <- fleet_module_types[["retention"]]
-    retention[[fleet]] <- if (!is.null(retention_type) && length(retention_type) > 0) {
+    # Without Retention rows, a fleet with only discarded catch discards all
+    # of it and any other fleet keeps all of it (see
+    # initialize_catch_at_length_fleet()).
+    retention[[fleet]] <- if (length(retention_type) > 0) {
       evaluate_by_year(
         retention_functions, retention_type, length_midpoints,
         module_parameters[["Retention"]][[fleet]], n_years
@@ -151,6 +156,8 @@ catch_at_length_biology <- function(module_parameters, model_data,
 
     fleet_annual_f <- per_year(exp(c(fleet_parameters[["log_Fmort"]])), n_years)
     annual_f[[fleet]] <- fleet_annual_f
+    # Retained crabs all die, and discarded crabs die at the discard
+    # mortality rate, so only those count toward fishing mortality.
     vulnerability <- selectivity_fleet * (
       retention[[fleet]] +
         (1 - retention[[fleet]]) * fleet_discard_mortality

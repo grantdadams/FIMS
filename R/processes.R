@@ -909,7 +909,7 @@ all_years <- function(parameters) {
 
 #' 1 row per year (and per age or length, when the formula uses them), keeping values
 #' @noRd
-expand_by_year <- function(rows, years, keep_age, keep_length = FALSE) {
+expand_by_year <- function(rows, years, keep_age, keep_length) {
   if (all(!is.na(rows[["timing"]]))) {
     return(rows)
   }

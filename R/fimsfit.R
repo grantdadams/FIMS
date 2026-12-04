@@ -322,9 +322,10 @@ methods::setMethod("get_convergence", "FIMSFit", function(x) {
 #' is `NA` for missing observations. The multinomial and the robust normal
 #' skip a composition year with any missing bin, so `observed` and `estimated`
 #' are `NA` for every bin of that year, and for every year of a fleet without
-#' composition data. The
-#' proportions are reported as `agecomp_proportion` and
-#' `lengthcomp_proportion`.
+#' composition data. The proportions are reported as `agecomp_proportion` and
+#' `lengthcomp_proportion`. A catch-at-length model also reports
+#' `lengthcomp_retained_proportion`, `lengthcomp_discarded_proportion`,
+#' `lengthcomp_immature_proportion` and `lengthcomp_mature_proportion`.
 #' @export
 #' @rdname get_FIMSFit
 #' @keywords fit_fims

@@ -372,6 +372,9 @@ value_dimensions <- function(name, dimension, n_values, model_data,
                              fleet = NA) {
   # A surplus production model has no ages.
   ages <- if (utils::hasName(model_data, "ages")) model_data[["ages"]]
+  # Rates by age in a catch-at-age model, such as mortality_F and
+  # sum_selectivity, are by length bin in a catch-at-length model, which has
+  # no ages. The report declares 1 dimension for both models.
   if (identical(model_data[["model_type"]], "CatchAtLength") &&
     dimension == "year_age") {
     dimension <- "year_length"
