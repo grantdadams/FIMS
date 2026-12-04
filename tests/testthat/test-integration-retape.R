@@ -268,8 +268,9 @@ test_that("each add_process() structure's tape is valid away from the start", {
   # parameter. The AR1 varies around a mean with 2 time blocks, and the years
   # in each block share 1 estimate through the map. The iid process by age
   # and year is on natural mortality, which is constant by default. The
-  # random walk by age is on initial numbers at age, plus group included.
-  # add_process() estimates the sd, mean and rho.
+  # random walk by age is on initial numbers at age, plus group included. The
+  # random walk by length is on immature initial numbers at length in the
+  # catch-at-length model. add_process() estimates the sd, mean and rho.
   process_cases <- list(
     iid = list(
       formula = inflection_point ~ 1 + (1 | year),
@@ -290,19 +291,26 @@ test_that("each add_process() structure's tape is valid away from the start", {
     rw_by_age = list(
       formula = log_init_naa ~ rw(1 | age),
       module_name = "Population", fleet = NA_character_
+    ),
+    rw_by_length = list(
+      formula = log_init_nal_immature ~ rw(1 | length),
+      module_name = "Population", fleet = NA_character_
     )
   )
   structures <- character(0)
   for (case in names(process_cases)) {
     process_case <- process_cases[[case]]
-    parameters <- default_parameters |>
+    is_by_length <- "length" %in% all.vars(process_case[["formula"]])
+    fims_frame <- if (is_by_length) cal_frame else data_4_model
+    model_parameters <- if (is_by_length) cal_parameters else default_parameters
+    parameters <- model_parameters |>
       add_process(
         process_case[["formula"]],
         module_name = process_case[["module_name"]],
         fleet = process_case[["fleet"]]
       )
     structures <- c(structures, stats::na.omit(parameters[["re_structure"]]))
-    retape <- retape_difference(parameters, data_4_model)
+    retape <- retape_difference(parameters, fims_frame)
     # The target's name in the model, such as Selectivity.fleet1.slope.
     target <- paste(
       stats::na.omit(c(

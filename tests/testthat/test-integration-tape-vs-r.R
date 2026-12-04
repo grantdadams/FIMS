@@ -180,12 +180,20 @@ test_that("each add_process() structure's tape matches plain R", {
     rw_by_age = list(
       formula = log_init_naa ~ rw(1 | age),
       module_name = "Population", fleet = NA_character_
+    ),
+    rw_by_length = list(
+      formula = log_init_nal_immature ~ rw(1 | length),
+      module_name = "Population", fleet = NA_character_
     )
   )
   structures <- character(0)
   for (case in names(process_cases)) {
     process_case <- process_cases[[case]]
-    parameters <- default_parameters |>
+    # A process grouped by length is checked in the catch-at-length model.
+    is_by_length <- "length" %in% all.vars(process_case[["formula"]])
+    fims_frame <- if (is_by_length) cal_frame else data_4_model
+    model_parameters <- if (is_by_length) cal_parameters else default_parameters
+    parameters <- model_parameters |>
       add_process(
         process_case[["formula"]],
         module_name = process_case[["module_name"]],
@@ -193,7 +201,7 @@ test_that("each add_process() structure's tape matches plain R", {
       )
     structures <- c(structures, stats::na.omit(parameters[["re_structure"]]))
     #' @description Test that the tape with each add_process() structure matches plain R near its starting values.
-    expect_tape_matches_plain_r(parameters, data_4_model, case)
+    expect_tape_matches_plain_r(parameters, fims_frame, case)
   }
   #' @description Test that the process cases that run use every process structure.
   expect_contains(
