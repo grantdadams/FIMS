@@ -88,7 +88,10 @@ initialize_fims <- function(parameters, data) {
   }
   # With axes, a year can have a total and catch rows by level, and
   # check_data_axes() checked the rows by level when it read the partition.
-  if (length(axes) == 0) {
+  # A surplus production model does not predict catch. It sums the known
+  # catch of all fleets, and check_surplus_production_catch() stops for a
+  # fleet with more than 1 catch row in a year.
+  if (length(axes) == 0 && model_type != "SurplusProduction") {
     check_catch_rows_by_year(data)
   }
   check_parameters_not_by_year(parameters)
