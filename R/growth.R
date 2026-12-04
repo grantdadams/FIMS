@@ -310,12 +310,12 @@ weight_at_length <- function(fish_length, length_weight_a, length_weight_b) {
 #'
 #' Mean molt increment at premolt midpoint `L_l` is
 #' `growth_intercept + growth_slope * L_l`. Postmolt size follows a gamma
-#' distribution with scale `growth_scale` and shape
-#' `(L_l + mean_increment_l) / growth_scale`, integrated over the population
-#' bin edges at and above bin `l` and normalized to sum to 1 (`GROWTH_SIZEGAMMA`
-#' in GMACS). No individual shrinks below bin `l`. When growth-increment
-#' observations are present, expected increments at their premolt lengths are
-#' also returned. It also gives the length distribution of recruits
+#' distribution with scale `s = exp(log_growth_scale)` and shape
+#' `(L_l + mean_increment_l) / s`, integrated over the population bin edges at
+#' and above bin `l` and normalized to sum to 1 (`GROWTH_SIZEGAMMA` in GMACS).
+#' No individual shrinks below bin `l`. When growth-increment observations are
+#' present, expected increments at their premolt lengths are also returned. It
+#' also gives the length distribution of recruits
 #' (gamma_length_recruitment_distribution()).
 #'
 #' @param length_edges Edges of the population length bins (`n_lengths + 1`).
@@ -326,7 +326,7 @@ weight_at_length <- function(fish_length, length_weight_a, length_weight_b) {
 #'   enter.
 #' @param growth_intercept,growth_slope Intercept and slope of the linear mean
 #'   molt increment.
-#' @param growth_scale Gamma scale parameter (> 0).
+#' @param log_growth_scale Log of the gamma scale of the postmolt size (mm).
 #' @param log_recruit_mean_length,log_recruit_scale Log of the mean length and
 #'   of the gamma scale of recruits (mm).
 #' @return A list with `mean_increment_at_length`,
@@ -340,13 +340,14 @@ linear_gamma_increment_growth <- function(length_edges,
                                           max_recruit_length_bin,
                                           growth_intercept,
                                           growth_slope,
-                                          growth_scale,
+                                          log_growth_scale,
                                           log_recruit_mean_length,
                                           log_recruit_scale) {
   # RTMB: lets `x[i, ] <- value` store AD values in a plain matrix.
   "[<-" <- RTMB::ADoverload("[<-")
   n_lengths <- length(length_midpoints)
   mean_increment <- growth_intercept + growth_slope * length_midpoints
+  growth_scale <- exp(log_growth_scale)
   shape <- (length_midpoints + mean_increment) / growth_scale
   scaled_edges <- length_edges / growth_scale
   # The gamma CDF is 0 at an edge of 0. RTMB::pgamma() gives that value, but
@@ -616,11 +617,12 @@ growth_modules <- list(
       )
     },
     models_length = FALSE,
-    # The recruit mean length and scale are on the log scale, which keeps
-    # them positive.
+    # The gamma scales and the recruit mean length are on the log scale,
+    # which keeps them positive.
     working_scale = function(rows) {
       dplyr::if_else(
-        rows[["label"]] %in% c("recruit_mean_length", "recruit_scale"),
+        rows[["label"]] %in%
+          c("growth_scale", "recruit_mean_length", "recruit_scale"),
         "log",
         NA_character_
       )

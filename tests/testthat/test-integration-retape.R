@@ -434,7 +434,8 @@ test_that("each growth option's tape is valid away from the start", {
         ),
       data = cal_frame,
       nonzero_gradient = c(
-        "Growth.growth_intercept", "Growth.growth_slope", "Growth.growth_scale"
+        "Growth.growth_intercept", "Growth.growth_slope",
+        "Growth.log_growth_scale"
       )
     )
   )
