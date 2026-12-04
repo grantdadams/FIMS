@@ -44,6 +44,15 @@ length-composition data default to \code{"VonBertalanffySchnute"}.
 To create the default initial numbers at age, this function uses the defaults
 from \code{setup_default_Population()} and \code{setup_default_Recruitment()}, which
 are passed to \code{setup_default_init_naa()} to calculate initial numbers at age.
+
+The catch-at-length defaults are starting values taken from snow crab, so
+check each one for another stock: Logistic selectivity and retention with
+an inflection point at the median length bin and a slope of 0.1,
+\code{LinearGammaIncrement} growth with an intercept of 15, a slope of -0.05
+and a constant gamma scale of 0.75, log recruitment of log(1e5) in every
+year with an iid process (constant sd of 0.4) around 1 mean, natural
+mortality of 0.25, a constant immature M offset of 0 (immature M equals
+mature M), and log initial numbers of 10 in every length bin.
 }
 \examples{
 \dontrun{
