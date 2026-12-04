@@ -189,8 +189,8 @@ test_that("`add_process()` writes the rows of a process by age", {
   #' @description Test that `add_process()` keeps 1 row per age and adds no years for a process by age.
   expect_true(all(is.na(random_walk_rows[["timing"]])))
 
-  # A constant youngest and oldest age. The oldest age of AgeSpecific
-  # selectivity is constant by default.
+  # Constant ages 1 and 4, as the oldest age of AgeSpecific selectivity is
+  # by default.
   init_naa_with_constants <- parameters_with_init_naa |>
     dplyr::mutate(
       value = dplyr::if_else(
@@ -217,7 +217,7 @@ test_that("`add_process()` writes the rows of a process by age", {
       module_name = "Population",
       rho = list(value = 0.5, estimation_type = "fixed_effects")
     )
-  #' @description Test that `add_process()` starts the expected_mean of a process from the mean of the estimated values only.
+  #' @description Test that `add_process()` starts the expected_mean of an AR1 process by age from the mean of the estimated ages only.
   expect_equal(
     object = ar1_with_constants |>
       dplyr::filter(label == "expected_mean") |>
@@ -243,7 +243,7 @@ test_that("`add_process()` writes the rows of a process by age", {
     object = expected_mean_rows[["map_group"]],
     expected = c(1L, 1L, 2L, 2L)
   )
-  #' @description Test that `add_process()` writes a logit_rho row for an AR1 process by age.
+  #' @description Test that `add_process()` writes logit_rho = log(3) for rho = 0.5 in an AR1 process by age.
   expect_equal(
     object = dplyr::filter(parameters, label == "logit_rho")[["value"]],
     expected = log(3)
@@ -580,7 +580,7 @@ test_that("`add_process()` returns correct error messages for the formula", {
     ),
     regexp = "groups\\s+by"
   )
-  #' @description Test that `add_process()` errors for an AR1 process by age and year, because a 2D process is not implemented.
+  #' @description Test that `add_process()` errors for an AR1 process by age and year, because an AR1 process by age and year is not implemented.
   expect_error(
     object = add_process(
       small_parameters,
@@ -613,16 +613,16 @@ test_that("`add_process()` returns correct error messages for a process by age",
       value = log(0.2),
       estimation_type = "fixed_effects"
     ))
-  #' @description Test that `add_process()` errors for a process by age on a target that also varies by year, because a 2D process is not implemented.
+  #' @description Test that `add_process()` errors for a process by age on a target that also varies by year, because a process by age needs 1 row per age and no years.
   expect_error(
     object = add_process(
       log_m_by_year,
       log_M ~ rw(1 | age),
       module_name = "Population"
     ),
-    regexp = "varies\\s+by\\s+year\\s+and\\s+by\\s+age"
+    regexp = "cannot\\s+take\\s+a\\s+process\\s+by\\s+age"
   )
-  # The same rows given year by year with no timing repeat each age.
+  # The same rows with no timing, so each age appears 6 times.
   log_m_no_timing <- dplyr::mutate(
     log_m_by_year,
     timing = dplyr::if_else(label == "log_M", NA_integer_, timing)
@@ -634,7 +634,7 @@ test_that("`add_process()` returns correct error messages for a process by age",
       log_M ~ 1 + ar1(1 | age),
       module_name = "Population"
     ),
-    regexp = "varies\\s+by\\s+year\\s+and\\s+by\\s+age"
+    regexp = "cannot\\s+take\\s+a\\s+process\\s+by\\s+age"
   )
   log_m_by_age <- small_parameters |>
     dplyr::bind_rows(tibble::tibble(
@@ -665,7 +665,16 @@ test_that("`add_process()` returns correct error messages for a process by age",
       log_init_naa ~ rw(1 | age),
       module_name = "Population"
     ),
-    regexp = "varies\\s+by\\s+year\\s+and\\s+by\\s+age"
+    regexp = "cannot\\s+take\\s+a\\s+process\\s+by\\s+age"
+  )
+  #' @description Test that `add_process()` suggests setting `timing` to NA for a target with a year and 1 row per age.
+  expect_error(
+    object = add_process(
+      init_naa_with_timing,
+      log_init_naa ~ rw(1 | age),
+      module_name = "Population"
+    ),
+    regexp = "set\\s+its\\s+`timing`\\s+to\\s+`NA`"
   )
   #' @description Test that `add_process()` errors for a process by age on a target that does not vary by age.
   expect_error(

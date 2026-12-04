@@ -214,7 +214,7 @@ multinomial_draw <- function(observed, prob) {
 #' Stop unless a process mean and sd have 1 value or 1 per process value
 #'
 #' Recycling a vector of another length would score a value with the mean or
-#' sd of another year, with no error.
+#' sd of another value, with no error.
 #' @noRd
 check_process_lengths <- function(n_values, ...) {
   input_lengths <- vapply(list(...), length, integer(1))
@@ -280,13 +280,13 @@ ar1_process_lpdf <- function(values, expected_mean, log_sd, logit_rho,
       re_structure == \"ar1\")}."
     ))
   }
-  # The first year comes from the stationary distribution, which needs the
-  # same sd and rho in every year.
+  # The first value comes from the stationary distribution, which needs the
+  # same sd and rho for every value.
   if (length(log_sd) != 1 || length(logit_rho) != 1) {
     cli::cli_abort(c(
       "x" = "An AR1 process has {.val {length(log_sd)}} sd value{?s} and
       {.val {length(logit_rho)}} rho value{?s}.",
-      "i" = "An AR1 process has 1 sd and 1 rho for every year. Give 1
+      "i" = "An AR1 process has 1 sd and 1 rho for all its values. Give 1
       {.val log_sd} row and 1 {.val logit_rho} row with no {.var timing},
       as {.fn add_process} does.",
       "i" = "Count the rows with {.code dplyr::filter(parameters,
@@ -338,8 +338,8 @@ random_walk_process_lpdf <- function(values, expected_mean, log_sd,
       re_structure == \"rw\")}."
     ))
   }
-  # n years have n - 1 steps, so an sd by year would need a rule for which
-  # year each step belongs to.
+  # n values have n - 1 steps, so an sd for each value would need a rule for
+  # which value each step belongs to.
   if (length(log_sd) != 1) {
     cli::cli_abort(c(
       "x" = "A random walk has {.val {length(log_sd)}} sd values.",
