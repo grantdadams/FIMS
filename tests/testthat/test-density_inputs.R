@@ -109,5 +109,49 @@ test_that("`density_inputs()` returns correct outputs for edge cases", {
   )
 })
 
+test_that("`density_inputs()` gives a process its estimated values and steps", {
+  # An AR1 process on 4 years of log_q with year 2 constant, so the process
+  # scores years 1, 3 and 4, and steps 2 years from year 1 to year 3.
+  process_entry <- list(
+    distribution_type = "process",
+    target = "Fleet.survey1.log_q",
+    structure = "ar1",
+    mean = list(kind = "parameter", name = "Fleet.survey1.log_q_expected_mean"),
+    hyperparameters = list(
+      log_sd = "Fleet.survey1.log_q_log_sd",
+      logit_rho = "Fleet.survey1.log_q_logit_rho"
+    ),
+    positions = c(1L, 3L, 4L),
+    steps = c(2, 1)
+  )
+  parameters <- list(
+    Fleet.survey1.log_q = c(-0.1, 0, 0.2, 0.3),
+    Fleet.survey1.log_q_expected_mean = c(-0.2, -0.2, 0.1, 0.1),
+    Fleet.survey1.log_q_log_sd = log(0.3),
+    Fleet.survey1.log_q_logit_rho = log(3)
+  )
+  inputs <- FIMS:::density_inputs(process_entry, parameters, population = NULL)
+  #' @description Test that `density_inputs()` gives a process only its values at its positions, the estimated values.
+  expect_equal(
+    object = inputs[["x"]],
+    expected = c(-0.1, 0.2, 0.3)
+  )
+  #' @description Test that `density_inputs()` subsets a process mean with 1 value per target value at the same positions.
+  expect_equal(
+    object = inputs[["mean"]],
+    expected = c(-0.2, 0.1, 0.1)
+  )
+  #' @description Test that `density_inputs()` passes a process's steps as they are.
+  expect_equal(
+    object = inputs[["steps"]],
+    expected = c(2, 1)
+  )
+  process_entry[["steps"]] <- NULL
+  #' @description Test that `density_inputs()` gives NULL steps to a process with no steps, so each step is 1.
+  expect_null(
+    FIMS:::density_inputs(process_entry, parameters, population = NULL)[["steps"]]
+  )
+})
+
 ## Error handling ----
 # No built-in errors to test.
