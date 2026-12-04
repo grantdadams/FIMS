@@ -271,8 +271,13 @@ test_that("each add_process() structure's tape is valid away from the start", {
     )
   )
   structures <- character(0)
+  groupings <- character(0)
   for (case in names(process_cases)) {
     process_case <- process_cases[[case]]
+    random_term <- FIMS:::parse_process_formula(
+      process_case[["formula"]]
+    )[["random"]]
+    groupings <- c(groupings, random_term[["grouping"]])
     parameters <- default_parameters |>
       add_process(
         process_case[["formula"]],
@@ -301,6 +306,11 @@ test_that("each add_process() structure's tape is valid away from the start", {
   expect_contains(
     object = structures,
     expected = names(FIMS:::process_structures)
+  )
+  #' @description Test that the process cases that run use every random term grouping.
+  expect_contains(
+    object = groupings,
+    expected = c(names(FIMS:::process_index_columns), "age:year")
   )
   # An AR1 process and a random walk that step across constant years 5, 6
   # and 30, which their densities leave out. initialize_fims() warns that the

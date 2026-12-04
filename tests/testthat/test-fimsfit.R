@@ -765,7 +765,7 @@ test_that("`fit_fims()` fits a random walk by age on age-specific selectivity", 
     selectivity <- get_selectivity(fit)
     estimated_ages <- selectivity[["estimation_type"]] != "constant"
     estimated_selectivity <- stats::plogis(selectivity[["estimated"]])
-    #' @description Test that `fit_fims()` passes every convergence check with a penalized or integrated random walk by age on age-specific selectivity.
+    #' @description Test that `fit_fims()` gives no FAIL in `get_convergence()` with a penalized or integrated random walk by age on age-specific selectivity.
     expect_false(any(get_convergence(fit)[["severity"]] == "FAIL"))
     #' @description Test that a random walk by age gives finite estimates for every age.
     expect_true(all(is.finite(selectivity[["estimated"]])))
@@ -786,7 +786,7 @@ test_that("`fit_fims()` fits a random walk by age on age-specific selectivity", 
     # scale. Dividing by the plateau mean compares the relative shape to the
     # true curve. The fit with no process differs by 0.095, so 0.05 tells the
     # 2 apart.
-    #' @description Test that a random walk by age recovers the shape of the true logistic survey selectivity within 0.05 after scaling by the plateau mean.
+    #' @description Test that a random walk by age recovers the shape of the true logistic survey selectivity, with a mean relative difference below 0.05 after scaling by the plateau mean.
     expect_equal(
       object = estimated_selectivity[estimated_ages] /
         mean(estimated_selectivity[plateau_ages]),

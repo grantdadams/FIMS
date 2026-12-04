@@ -715,13 +715,15 @@ test_that("`initialize_fims()` steps a process across years with no catch", {
   clear()
 })
 
-test_that("`initialize_fims()` scores processes by age without the constant oldest age", {
+test_that("`initialize_fims()` scores processes by age without constant ages", {
   # Default AgeSpecific survey selectivity, whose oldest age is constant at
-  # logit 10. The other ages start from different values, so the
-  # differences between ages are not 0.
+  # logit 10. Age 6 is also constant, so the processes step across 2 ages.
+  # The other ages start from different values, so the differences between
+  # ages are not 0.
   logit_selectivity_start <- c(
     -2, -1.2, -0.3, 0.4, 0.9, 1.5, 1.8, 2.3, 2.2, 2.6, 2.9, 10
   )
+  ages <- get_ages(data_10_years)
   parameters <- setup_default_parameters(data_10_years) |>
     dplyr::filter(!(module_name == "Selectivity" & fleet %in% "survey1")) |>
     dplyr::bind_rows(
@@ -730,14 +732,19 @@ test_that("`initialize_fims()` scores processes by age without the constant olde
         fleet = "survey1",
         module_type = "AgeSpecific"
       ) |>
-        dplyr::mutate(value = logit_selectivity_start)
+        dplyr::mutate(
+          value = logit_selectivity_start,
+          estimation_type = dplyr::if_else(
+            age == 6, "constant", estimation_type
+          )
+        )
     )
   jnll_without_process <- get_jnll(parameters, data_10_years)
   process_sd <- 0.4
   rho <- 0.5
   # The mean, sd and rho are held constant, so the process estimates none of
   # its own parameters and initialize_fims() does not warn about the constant
-  # oldest age.
+  # ages.
   get_process_nll <- function(formula, estimation_type) {
     with_process <- add_process(
       parameters,
@@ -754,9 +761,12 @@ test_that("`initialize_fims()` scores processes by age without the constant olde
     get_jnll(with_process, data_10_years) - jnll_without_process
   }
 
-  estimated_start <- logit_selectivity_start[-12]
+  is_estimated <- !ages %in% c(6, max(ages))
+  estimated_ages <- ages[is_estimated]
+  estimated_start <- logit_selectivity_start[is_estimated]
+  # Across k ages the random walk SD is sd * sqrt(k).
   random_walk_nll <- -sum(stats::dnorm(
-    diff(estimated_start), 0, process_sd,
+    diff(estimated_start), 0, process_sd * sqrt(diff(estimated_ages)),
     log = TRUE
   ))
   # The process mean starts from the mean of the estimated values.
@@ -764,17 +774,18 @@ test_that("`initialize_fims()` scores processes by age without the constant olde
     estimated_start, mean(estimated_start), process_sd,
     log = TRUE
   ))
-  # Stationary AR1: Cov(x_i, x_j) = sd^2 / (1 - rho^2) * rho^|i - j|.
+  # Stationary AR1 at ages a_i: Cov(x_i, x_j) = sd^2 / (1 - rho^2) *
+  # rho^|a_i - a_j|.
   n_estimated <- length(estimated_start)
   covariance <- process_sd^2 / (1 - rho^2) *
-    rho^abs(outer(seq_len(n_estimated), seq_len(n_estimated), "-"))
+    rho^abs(outer(estimated_ages, estimated_ages, "-"))
   deviation <- estimated_start - mean(estimated_start)
   ar1_nll <- 0.5 * (n_estimated * log(2 * pi) +
     as.numeric(determinant(covariance)[["modulus"]]) +
     sum(deviation * solve(covariance, deviation)))
 
   for (estimation_type in c("fixed_effects", "random_effects")) {
-    #' @description Test that a random walk by age adds the negative log density of the age-to-age differences of the estimated ages.
+    #' @description Test that a random walk by age adds the negative log density of the differences between estimated ages, with SD sd * sqrt(k) across k ages.
     expect_equal(
       object = get_process_nll(logit_sel_at_age ~ rw(1 | age), estimation_type),
       expected = random_walk_nll

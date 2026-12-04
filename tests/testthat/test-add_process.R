@@ -189,8 +189,8 @@ test_that("`add_process()` writes the rows of a process by age", {
   #' @description Test that `add_process()` keeps 1 row per age and adds no years for a process by age.
   expect_true(all(is.na(random_walk_rows[["timing"]])))
 
-  # Constant ages 1 and 4, as the oldest age of AgeSpecific selectivity is
-  # by default.
+  # Ages 1 and 4 constant. Age 4 stands in for the oldest age of AgeSpecific
+  # selectivity, which is constant by default.
   init_naa_with_constants <- parameters_with_init_naa |>
     dplyr::mutate(
       value = dplyr::if_else(
