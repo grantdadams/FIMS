@@ -240,7 +240,9 @@ check_process <- function(parameters, formula, module_name, fleet, sex,
   # the rows as they are. A formula in year needs 1 row per year.
   rows <- old_rows
   if ("year" %in% variables) {
-    if (!can_vary_by_year(target, module_name)) {
+    if (!can_vary_by_year(
+      target, module_name, parameters_model_type(parameters)
+    )) {
       cli::cli_abort(c(
         "x" = "{.val {target}} is not indexed by year in the model.",
         "i" = "It can take blocks or a process by age or length only, e.g.,

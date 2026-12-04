@@ -127,7 +127,10 @@ report_model <- function(model_data, model, likelihood) {
   fleets <- model[["fleets"]]
 
   population_values <- population_quantities(model, model_type)
-  fleet_quantity_names <- unique(unlist(lapply(fleets, names)))
+  # The fleet quantities are those of both sexes together. A catch-at-length
+  # model with 2 sexes also has each sex's quantities in `by_sex`, which are
+  # not yet in the report.
+  fleet_quantity_names <- setdiff(unique(unlist(lapply(fleets, names))), "by_sex")
   fleet_quantities <- lapply(
     stats::setNames(fleet_quantity_names, fleet_quantity_names),
     function(name) {
@@ -232,6 +235,26 @@ population_quantities <- function(model, model_type) {
     biology <- model[["biology"]]
     population <- model[["population"]]
     fleets <- model[["fleets"]]
+    if (!utils::hasName(biology, "mortality_F")) {
+      # A model with 2 sexes: the quantities that add over sexes. Rates,
+      # selectivity and growth are by sex (biology[["by_sex"]]).
+      return(list(
+        biomass = population[["biomass"]],
+        expected_recruitment = population[["expected_recruitment"]],
+        numbers_at_length_immature = flatten_by_year(
+          population[["numbers_at_length_immature"]]
+        ),
+        numbers_at_length_mature = flatten_by_year(
+          population[["numbers_at_length_mature"]]
+        ),
+        total_numbers_at_length = flatten_by_year(
+          population[["total_numbers_at_length"]]
+        ),
+        spawning_biomass = population[["spawning_biomass"]],
+        total_catch_numbers = Reduce(`+`, lapply(fleets, `[[`, "catch_numbers")),
+        total_catch_weight = Reduce(`+`, lapply(fleets, `[[`, "catch_weight"))
+      ))
+    }
     quantities <- list(
       biomass = population[["biomass"]],
       expected_recruitment = population[["expected_recruitment"]],

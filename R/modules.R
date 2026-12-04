@@ -147,19 +147,25 @@ per_year <- function(value, n_years) {
 #' Module parameters evaluated with evaluate_by_year() or per_year() can.
 #' Growth, the stock-recruit parameters, and the depletion model's growth
 #' rate, carrying capacity, shape and initial depletion cannot, because the
-#' model reads them as 1 value, nor can discard mortality of a
-#' catch-at-length model. Initial numbers at age or length and proportion
-#' female cannot, because the model reads them by age or length only.
+#' model reads them as 1 value, nor can discard mortality and spawning
+#' biomass weights of a catch-at-length model. Initial numbers at age or
+#' length cannot, because the model reads them by age or length only.
+#' Proportion female can vary by year only in a catch-at-length model, where
+#' it splits each year's recruits by sex. A catch-at-age model reads it by
+#' age.
 #'
 #' @param label The parameter labels.
 #' @param module_name The modules they belong to.
+#' @param model_type The model type, from parameters_model_type().
 #' @return TRUE or FALSE for each label.
 #' @noRd
-can_vary_by_year <- function(label, module_name) {
+can_vary_by_year <- function(label, module_name, model_type) {
   module_name != "Growth" &
     !(module_name == "Depletion" & !label %in% c("log_depletion", "log_sd")) &
+    !(label == "proportion_female" & model_type != "CatchAtLength") &
     !label %in% c(
-      "log_rzero", "logit_steep", "log_init_naa", "proportion_female",
-      "log_init_nal_immature", "log_init_nal_mature", "discard_mortality"
+      "log_rzero", "logit_steep", "log_init_naa",
+      "log_init_nal_immature", "log_init_nal_mature",
+      "discard_mortality", "spawning_biomass_weight"
     )
 }

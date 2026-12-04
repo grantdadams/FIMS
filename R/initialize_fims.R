@@ -239,10 +239,10 @@ check_fleet_parameter_sizes <- function(parameters, n_years) {
 
 #' Stop when a parameter the model does not read by year has a timing
 #'
-#' The model reads initial numbers at age and proportion female by age only,
-#' and growth and the stock-recruit parameters as 1 value
-#' (can_vary_by_year()). Values by year would be recycled against ages or
-#' years, with no error.
+#' The model reads initial numbers at age by age only, proportion female by
+#' age only in a catch-at-age model, and growth and the stock-recruit
+#' parameters as 1 value (can_vary_by_year()). Values by year would be
+#' recycled against ages or years, with no error.
 #'
 #' @inheritParams initialize_fims
 #' @noRd
@@ -254,7 +254,10 @@ check_parameters_not_by_year <- function(parameters) {
     parameters,
     is.na(.data[["target_label"]]),
     !is.na(.data[["timing"]]),
-    !can_vary_by_year(.data[["label"]], .data[["module_name"]])
+    !can_vary_by_year(
+      .data[["label"]], .data[["module_name"]],
+      parameters_model_type(parameters)
+    )
   )
   if (nrow(by_year) > 0) {
     labels <- unique(paste(by_year[["module_name"]], by_year[["label"]],
@@ -534,6 +537,20 @@ check_initialize_inputs <- function(parameters, data) {
       "i" = "Parameter values must be numbers.",
       "i" = "Convert it with {.code dplyr::mutate(parameters, value =
       as.numeric(value))} and check the rows that become {.code NA}."
+    ))
+  }
+
+  # Only the catch-at-length model reads sex (catch_at_length_sexes()).
+  model_type <- parameters_model_type(parameters)
+  has_sex <- function(rows) any(!is.na(rows[["sex"]]))
+  if (model_type != "CatchAtLength" &&
+    (has_sex(parameters) || has_sex(get_data(data)))) {
+    cli::cli_abort(c(
+      "x" = "{.arg parameters} or {.arg data} has rows of 1 sex, but a
+      {.val {model_type}} model does not read sex.",
+      "i" = "Only a catch-at-length model has sexes. Give {.var sex} NA.",
+      "i" = "Count the rows with {.code dplyr::count(parameters, sex)} and
+      {.code dplyr::count(get_data(data), sex)}."
     ))
   }
 
