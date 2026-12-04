@@ -1086,16 +1086,18 @@ initialize_catch_at_length_fleet <- function(data, parameters, fleet, lengths,
   )
   has_catch_retained <- "catch_retained" %in% data_types
   has_catch_discarded <- "catch_discarded" %in% data_types
-  # Without Retention rows a fleet keeps all of its catch (retention 1), so
-  # expected discards are 0 and the discard likelihood is not finite.
+  # Without Retention rows a fleet with only discarded catch discards all of
+  # it (retention 0), and any other fleet keeps all of it (retention 1). With
+  # discarded and other catch, either rule contradicts 1 of the 2 data sets.
   has_retention <- any(
     parameters[["module_name"]] == "Retention" &
       parameters[["fleet"]] %in% fleet
   )
-  if (has_catch_retained && has_catch_discarded && !has_retention) {
+  has_other_catch <- any(c("catch", "catch_retained") %in% data_types)
+  if (has_catch_discarded && has_other_catch && !has_retention) {
     cli::cli_abort(c(
-      "x" = "{.val {fleet}} has {.var catch_retained} and
-      {.var catch_discarded} data but no Retention rows.",
+      "x" = "{.val {fleet}} has {.var catch_discarded} data and
+      {.var catch} or {.var catch_retained} data but no Retention rows.",
       "i" = "Retention splits the catch into retained and discarded catch.
       Add rows with {.code setup_default_Retention(data, fleet =
       \"{fleet}\")}.",

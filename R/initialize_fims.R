@@ -367,13 +367,18 @@ check_initialize_inputs <- function(parameters, data) {
   }
 
   # Discard mortality is a known proportion on the natural scale with no
-  # bound, so it cannot be estimated.
+  # bound, so it cannot be estimated. A row with no estimation type is a
+  # constant, as in initialize_parameters(). A missing value is reported by
+  # check_finite_values().
   discard_mortality <- dplyr::filter(
     parameters,
     .data[["label"]] == "discard_mortality"
   )
-  if (any(discard_mortality[["estimation_type"]] != "constant") ||
-    any(discard_mortality[["value"]] < 0 | discard_mortality[["value"]] > 1)) {
+  is_estimated <- discard_mortality[["estimation_type"]] %in%
+    c("fixed_effects", "random_effects")
+  is_outside_0_1 <- discard_mortality[["value"]] < 0 |
+    discard_mortality[["value"]] > 1
+  if (any(is_estimated) || any(is_outside_0_1, na.rm = TRUE)) {
     cli::cli_abort(c(
       "x" = "{.val discard_mortality} must be {.val constant} and between 0
       and 1.",
