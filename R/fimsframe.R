@@ -1919,7 +1919,9 @@ validate_maturity_column <- function(data) {
       compositions by maturity stage.",
       "i" = "Length compositions by maturity stage are predicted from survey
       numbers, so they are only for fleets with no catch. Give catch
-      compositions with {.var maturity} NA."
+      compositions with {.var maturity} NA.",
+      "i" = "Find the rows with {.code dplyr::count(dplyr::filter(data,
+      type == \"length_comp\", !is.na(maturity)), fleet, maturity)}."
     ))
   }
   invisible(TRUE)
@@ -2210,9 +2212,10 @@ validate_weight_at_age <- function(data, ages, years) {
   invisible(TRUE)
 }
 
-# dlnorm takes the log of each observation, so a negative catch or an index of
-# 0 or less makes the objective NaN. A catch of 0 is allowed because it is
-# treated as a year with no fishing (see setup_default_Fleet()).
+# dlnorm takes the log of each observation, so a negative catch, or an index
+# or growth increment of 0 or less, makes the objective NaN. A catch of 0 is
+# allowed because it is treated as a year with no fishing (see
+# setup_default_Fleet()).
 validate_lognormal_observations <- function(data) {
   catch_types <- c("catch", "catch_discarded", "catch_retained")
   positive_types <- c("index", "growth_increment")
@@ -2240,8 +2243,8 @@ validate_lognormal_observations <- function(data) {
     )
     cli::cli_abort(c(
       "x" = "The following {.var type}, {.var fleet}, and {.var timing}
-      combinations are fit with {.code dlnorm} but have a negative catch or
-      an index of 0 or less: {.val {invalid_labels}}.",
+      combinations are fit with {.code dlnorm} but have a negative catch, or
+      an index or growth increment of 0 or less: {.val {invalid_labels}}.",
       "i" = "A lognormal distribution needs observations greater than 0. A
       catch of 0 is allowed and means no fishing. Use -999 for a missing
       observation, or a distribution that allows 0, e.g., {.code dnorm}.",
@@ -2532,6 +2535,10 @@ validate_population_length_bins <- function(data, fleet_length_bins) {
 #'   a `FIMSFrame-class` object. Currently, those columns are
 #'   `r glue::glue_collapse(colnames(data_big), sep = ", ", last = ", and ")`.
 #'   See the `data_big` object in FIMS, e.g., `data(data_big, package = "FIMS")`.
+#'   A catch-at-length model also takes an optional `maturity` column and the
+#'   types `catch_retained`, `catch_discarded`, `weight_at_length`,
+#'   `terminal_molt_probability_at_length` and `growth_increment`. See
+#'   [data_snow_crab] and `vignette("fims-demo-snow-crab")`.
 #'
 #' @return
 #' An object of the S4 class `FIMSFrame` class, or one of its child classes, is
@@ -2599,7 +2606,9 @@ FIMSFrame <- function(data) {
         the last model year, {.val {end_year}}.",
         "i" = "The last model year is the year before the last
         {.var terminal_molt_probability_at_length} year. Give terminal molt
-        rows through {.val {max(catch_timings) + 1}}."
+        rows through {.val {max(catch_timings) + 1}}.",
+        "i" = "Compare the last years with {.code dplyr::summarize(data,
+        last_year = max(timing), .by = type)}."
       ))
     }
   }

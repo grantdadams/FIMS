@@ -10,7 +10,7 @@
 # 2. Season 2 (fishery): continuous fishing mortality F and natural mortality
 #    M * m_fractions[2]. Baranov catch (total, retained, and discarded) and
 #    fishery length compositions come from season 2 numbers and mortality.
-# 3. Season 3 (spawning, molting, and recruitment): mature male biomass
+# 3. Season 3 (spawning, molting, and recruitment): mature biomass
 #    (spawning_biomass) at the start of season 3, followed by natural
 #    mortality M * m_fractions[3], immature molting (LinearGammaIncrement
 #    growth transition), terminal molt to mature, and recruitment into the

@@ -665,14 +665,10 @@ validate_von_bertalanffy_schnute_growth_inputs <- function(growth) {
 
 #' Stop when a selectivity or retention type does not fit the model type
 #'
-#' A catch-at-age model evaluates selectivity at the ages. A catch-at-length
-#' model evaluates selectivity and retention at the length bin midpoints. A
-#' type whose function takes `length`, such as LengthSpecific, gives 1 value
-#' per length bin, and AgeSpecific gives 1 value per age. In the other model
-#' type, their values would be applied to the wrong bins, with no error when
-#' the counts match. Logistic and DoubleLogistic also take `age`, but they
-#' are curves that a catch-at-length model evaluates at the length bin
-#' midpoints. So AgeSpecific is named here, not found from its arguments.
+#' A catch-at-age model evaluates selectivity at the ages, and a
+#' catch-at-length model at the length bin midpoints. LengthSpecific and
+#' AgeSpecific would put values on the wrong bins in the other model type.
+#' AgeSpecific is named because Logistic and DoubleLogistic also take `age`.
 #'
 #' @inheritParams initialize_fims
 #' @noRd
