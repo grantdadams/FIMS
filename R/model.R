@@ -53,8 +53,8 @@ model_predictions <- function(parameters, model_data) {
 
 # Likelihood -----------------------------------------------------------------
 
-#' The parts of a prior or process density: its target values, mean and
-#' hyperparameters (log_sd, logit_rho), looked up by flat name
+#' The parts of a prior or process density: its target values, mean,
+#' hyperparameters (log_sd, logit_rho) and steps, looked up by flat name
 #'
 #' The mean is 0, a parameter (expected_mean), or a population quantity
 #' (log_expected_recruitment, the log of the stock-recruit curve, for log_r,
@@ -89,12 +89,12 @@ density_inputs <- function(density_entry, parameters, population) {
     })
     x <- x[positions]
   }
+  # process_densities() gives steps only to an AR1 process or random walk
+  # whose steps are not all 1.
   list(
     x = x,
     mean = density_mean,
     hyperparameters = hyperparameters,
-    # process_densities() gives steps only to an AR1 process or random walk
-    # whose steps are not all 1.
     steps = if (utils::hasName(density_entry, "steps")) {
       density_entry[["steps"]]
     }
