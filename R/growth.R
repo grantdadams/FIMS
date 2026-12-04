@@ -539,7 +539,7 @@ growth_modules <- list(
   LinearGammaIncrement = list(
     evaluate = linear_gamma_increment_growth,
     inputs = function(data, parameters, population_edges) {
-      lengths <- get_lengths(data)
+      lengths <- catch_at_length_lengths(data)
       length_edges <- edges_from_lower_edges(lengths)
       length_midpoints <- (length_edges[-1] +
         length_edges[-length(length_edges)]) / 2

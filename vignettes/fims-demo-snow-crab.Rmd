@@ -35,13 +35,13 @@ library(ggplot2)
 
 ## Data
 
-`data_snow_crab` holds the data from the GMACS model for 1982 to 2025. The 4 fleets are the directed pot fishery (`Pot_Fishery`), groundfish trawl bycatch (`Trawl_Bycatch`), and the NMFS bottom trawl survey before and after its 1989 change (`NMFS_Trawl_1982` and `NMFS_Trawl_1989`). Length is the lower edge of 22 carapace width bins from 25 to 135 mm. `data-raw/data_snow_crab.R` makes the data from the GMACS input files.
+`data_snow_crab` holds the data from the GMACS model for 1982 to 2025. The 4 fleets are the directed pot fishery (`Pot_Fishery`), groundfish trawl bycatch (`Trawl_Bycatch`), and the NMFS bottom trawl survey before and after its 1989 change (`NMFS_Trawl_1982` and `NMFS_Trawl_1989`). Length is the lower edge of 22 carapace width bins from 25 to 135 mm. `length_bin` rows with `fleet = NA` set these population length bins, as in a catch-at-age model, and every fleet's compositions use them. Without those rows, the bins are the lengths in the data. `data-raw/data_snow_crab.R` makes the data from the GMACS input files.
 
 A catch-at-length model uses the usual long data frame with `age = NA` and length bins in `length`, plus an optional `maturity` column (`"immature"`, `"mature"`, or `NA` for both stages). Besides `"catch"`, `"index"`, and `"length_comp"`, `FIMSFrame()` accepts 5 data types for these models:
 
 - `"catch_retained"` and `"catch_discarded"`: retained catch and all discards, alive or dead, fit with `dlnorm` to `log_catch_retained_expected` and `log_catch_discarded_expected`.
 - `"weight_at_length"`: weight by length bin and maturity stage, with `fleet = NA`.
-- `"terminal_molt_probability_at_length"`: probability of the terminal molt to maturity after molting into each length bin, by year.
+- `"terminal_molt_probability_at_length"`: probability of the terminal molt to maturity after molting into each length bin, by year, with `fleet = NA`.
 - `"growth_increment"`: molt increments by premolt length (`fleet = NA`, `timing = NA`), fit with `dlnorm` to `log_growth_increment_expected`.
 
 Length compositions link to their prediction through `prob` in the `uncertainty` formula:

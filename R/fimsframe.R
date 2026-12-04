@@ -2724,10 +2724,16 @@ FIMSFrame <- function(data) {
     ages = ages,
     years = start_year:(end_year + 1)
   )
-  validate_weight_at_length(data, lengths = lengths)
+  # Weight at length and terminal molt probability are by population length
+  # bin, which length_bin rows with fleet = NA give when present.
+  population_lengths <- population_length_bins(data)
+  if (length(population_lengths) == 0) {
+    population_lengths <- lengths
+  }
+  validate_weight_at_length(data, lengths = population_lengths)
   validate_terminal_molt_probability_at_length(
     data,
-    lengths = lengths,
+    lengths = population_lengths,
     years = start_year:(end_year + 1)
   )
   validate_ageing_error(data, ages = ages, years = years)

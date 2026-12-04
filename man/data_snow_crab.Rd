@@ -5,7 +5,7 @@
 \alias{data_snow_crab}
 \title{Male-only snow crab input data frame}
 \format{
-A data frame with 5749 observations of
+A data frame with 5771 observations of
 9 variables.
 }
 \source{
@@ -21,8 +21,9 @@ Data based on the 2025 GMACS assessment model of male eastern Bering Sea
 snow crab (\emph{Chionoecetes opilio}), 1982 to 2025, for the catch-at-length
 model (\code{model_type = "CatchAtLength"}). It has the columns of \link{data_big}
 and a \code{maturity} column (\code{"immature"}, \code{"mature"}, or \code{NA} for both).
-Length is the lower edge of 22 carapace width bins from 25 to 135 mm. The
-fleets are the directed pot fishery (\code{Pot_Fishery}, retained and discarded
+Length is the lower edge of 22 carapace width bins from 25 to 135 mm, and
+\code{length_bin} rows with \code{fleet = NA} set them as the population length
+bins. The fleets are the directed pot fishery (\code{Pot_Fishery}, retained and discarded
 catch), groundfish trawl bycatch (\code{Trawl_Bycatch}), and the NMFS bottom
 trawl survey before and after its 1989 change (\code{NMFS_Trawl_1982},
 \code{NMFS_Trawl_1989}). Catch and the survey index are in metric tons, and
