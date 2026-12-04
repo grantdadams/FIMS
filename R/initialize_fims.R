@@ -606,25 +606,7 @@ check_recruitment_process <- function(parameters) {
       "i" = check_recruitment_rows
     ))
   }
-  # The process density leaves constant values out (see process_densities()),
-  # whatever their distribution_type.
-  process_estimation_types <- parameters[["estimation_type"]][
-    parameters[["module_name"]] %in% "Recruitment" &
-      parameters[["label"]] %in% process_label
-  ]
-  n_constant <- sum(
-    process_estimation_types == "constant" | is.na(process_estimation_types)
-  )
-  if (n_constant > 0) {
-    cli::cli_warn(c(
-      "!" = "{n_constant} of the {length(process_estimation_types)}
-      {.var {process_label}} values in the recruitment module are constant.
-      The recruitment process leaves them out.",
-      "i" = "Constant values are known values, not draws from the process.
-      They add nothing to the negative log-likelihood, so they do not inform
-      the process parameters, such as {.var log_sd}.",
-      "i" = check_recruitment_rows
-    ))
-  }
+  # Some constant deviations are allowed. The process density leaves them out
+  # and warns when that matters (check_estimated_process()).
   invisible(TRUE)
 }
