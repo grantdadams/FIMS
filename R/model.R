@@ -91,9 +91,10 @@ density_inputs <- function(density_entry, parameters, population) {
     })
     x <- x[positions]
   }
-  # Only a prior with a transform, such as a prior on M for log_M, has one.
-  if (utils::hasName(density_entry, "transform")) {
-    x <- switch(density_entry[["transform"]],
+  # A prior with a transform, such as a prior on M for log_M, scores exp(x)
+  # or inv_logit(x), with no Jacobian.
+  if (utils::hasName(density_entry, "prior_transformation")) {
+    x <- switch(density_entry[["prior_transformation"]],
       exp = exp(x),
       inv_logit = inv_logit(0, 1, x)
     )

@@ -4,26 +4,21 @@
 \alias{add_priors}
 \title{Add a normal prior on 1 parameter}
 \usage{
-add_priors(
-  parameters,
-  formula,
-  module_name,
-  fleet = NA_character_,
-  transform = NULL
-)
+add_priors(parameters, formula, module_name, fleet = NA_character_)
 }
 \arguments{
 \item{parameters}{The parameter tibble.}
 
 \item{formula}{\code{target ~ normal(mean = , sd = )}, with the mean and sd on
-the scale of the target (or the transformed scale when \code{transform} is
-given).}
+the scale of the target. \code{exp(target) ~ normal(...)} puts the prior on
+\code{exp(target)}, e.g., on M for \code{log_M}, and
+\code{inv_logit(target) ~ normal(...)} puts it on \code{inv_logit(0, 1, target)},
+e.g., on selectivity for \code{logit_sel_at_length}. The transform is written
+to the \code{prior_transformation} column. The prior has no Jacobian term, so
+it is a penalty on the transformed value, and not a prior density on the
+target.}
 
 \item{module_name, fleet}{Which module the target belongs to.}
-
-\item{transform}{Optional character string (\code{"exp"} or \code{"inv_logit"}) to
-evaluate the normal prior on \code{exp(target)} or \code{inv_logit(0, 1, target)}
-without a Jacobian.}
 }
 \value{
 The parameter tibble with the prior's rows added.

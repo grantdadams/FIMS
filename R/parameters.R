@@ -191,7 +191,8 @@ add_process_columns <- function(parameters) {
   defaults <- list(
     length = NA_real_,
     map_group = NA_integer_, target_label = NA_character_,
-    re_structure = NA_character_, prior_transform = NA_character_
+    re_structure = NA_character_,
+    prior_transformation = NA_character_
   )
   for (column in names(defaults)) {
     if (!column %in% names(parameters)) {

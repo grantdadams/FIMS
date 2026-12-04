@@ -110,6 +110,23 @@ test_that("`add_priors()` works with correct inputs", {
   )
 })
 
+test_that("`add_priors()` writes the transform on the left side of the formula", {
+  prior_rows <- small_parameters |>
+    add_priors(
+      exp(log_q) ~ normal(mean = 0.5, sd = 0.1),
+      module_name = "Fleet",
+      fleet = "survey1"
+    ) |>
+    dplyr::filter(target_label %in% "log_q")
+  #' @description Test that `add_priors()` writes the target without its transform and the transform in `prior_transformation`.
+  expect_equal(
+    object = unique(prior_rows[, c("target_label", "prior_transformation")]),
+    expected = tibble::tibble(
+      target_label = "log_q", prior_transformation = "exp"
+    )
+  )
+})
+
 test_that("`add_priors()` scores each shared value once", {
   parameters <- small_parameters |>
     add_process(
@@ -417,6 +434,16 @@ test_that("`add_priors()` returns correct error messages", {
       FIMS:::initialize_parameters(moved_prior)[["parameter_table"]]
     ),
     regexp = "is for year 10"
+  )
+  #' @description Test that `add_priors()` errors for a transform on the left side other than `exp()` and `inv_logit()`.
+  expect_error(
+    object = add_priors(
+      small_parameters,
+      log(log_q) ~ normal(mean = 0, sd = 1),
+      module_name = "Fleet",
+      fleet = "survey1"
+    ),
+    regexp = "left side of the prior"
   )
   #' @description Test that `add_priors()` errors for a prior sd of 0, which has no log.
   expect_error(

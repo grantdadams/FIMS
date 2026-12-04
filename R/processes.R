@@ -502,11 +502,13 @@ write_process <- function(parameters, process, estimation_type, sd, rho) {
 #'
 #' @inheritParams add_process
 #' @param formula `target ~ normal(mean = , sd = )`, with the mean and sd on
-#'   the scale of the target (or the transformed scale when `transform` is
-#'   given).
-#' @param transform Optional character string (`"exp"` or `"inv_logit"`) to
-#'   evaluate the normal prior on `exp(target)` or `inv_logit(0, 1, target)`
-#'   without a Jacobian.
+#'   the scale of the target. `exp(target) ~ normal(...)` puts the prior on
+#'   `exp(target)`, e.g., on M for `log_M`, and
+#'   `inv_logit(target) ~ normal(...)` puts it on `inv_logit(0, 1, target)`,
+#'   e.g., on selectivity for `logit_sel_at_length`. The transform is written
+#'   to the `prior_transformation` column. The prior has no Jacobian term, so
+#'   it is a penalty on the transformed value, and not a prior density on the
+#'   target.
 #' @return The parameter tibble with the prior's rows added.
 #' @keywords setup_default_parameters
 #' @export
@@ -525,20 +527,25 @@ write_process <- function(parameters, process, estimation_type, sd, rho) {
 add_priors <- function(parameters,
                        formula,
                        module_name,
-                       fleet = NA_character_,
-                       transform = NULL) {
-  if (!is.null(transform) &&
-    (!is.character(transform) || length(transform) != 1 ||
-      !transform %in% c("exp", "inv_logit"))) {
-    cli::cli_abort(c(
-      "x" = "The prior {.arg transform} is {.val {transform}}.",
-      "i" = "{.arg transform} must be {.code NULL}, {.val exp}, or
-      {.val inv_logit}.",
-      "i" = "Give it as {.code add_priors(parameters, transform = \"exp\", ...)}."
-    ))
-  }
+                       fleet = NA_character_) {
   parameters <- add_process_columns(parameters)
-  target <- as.character(formula[[2]])
+  left_side <- formula[[2]]
+  prior_transformation <- NA_character_
+  if (is.call(left_side)) {
+    transformation <- deparse(left_side[[1]])
+    if (!transformation %in% c("exp", "inv_logit") ||
+      length(left_side) != 2 || !is.name(left_side[[2]])) {
+      cli::cli_abort(c(
+        "x" = "The left side of the prior is {.code {deparse(left_side)}}.",
+        "i" = "It must be the target, such as {.code log_M}, or 1 transform
+        of it: {.code exp(log_M)} or {.code inv_logit(logit_sel_at_length)}.",
+        "i" = "Give it as {.code exp(log_M) ~ normal(mean = 0.27, sd = 0.01)}."
+      ))
+    }
+    prior_transformation <- transformation
+    left_side <- left_side[[2]]
+  }
+  target <- as.character(left_side)
   prior <- formula[[3]]
   if (!is.call(prior) || !identical(prior[[1]], as.name("normal"))) {
     cli::cli_abort(c(
@@ -597,7 +604,6 @@ add_priors <- function(parameters,
       "i" = "Use 1 call per target."
     ))
   }
-  prior_transform_value <- if (is.null(transform)) NA_character_ else transform
   if (is_vector_prior) {
     # A prior on every value keeps 1 row per shared estimate. A prior on 1
     # value keeps its row, even when that value shares an estimate with an
@@ -612,7 +618,8 @@ add_priors <- function(parameters,
         estimation_type = "constant",
         map_group = NA_integer_, re_structure = NA_character_,
         target_label = target, distribution_type = "prior",
-        distribution = "Dnorm", prior_transform = prior_transform_value
+        distribution = "Dnorm",
+        prior_transformation = .env[["prior_transformation"]]
       )
   } else {
     template <- dplyr::slice(target_rows, 1) |>
@@ -621,7 +628,8 @@ add_priors <- function(parameters,
         estimation_type = "constant",
         map_group = NA_integer_, re_structure = NA_character_,
         target_label = target, distribution_type = "prior",
-        distribution = "Dnorm", prior_transform = prior_transform_value
+        distribution = "Dnorm",
+        prior_transformation = .env[["prior_transformation"]]
       )
   }
   dplyr::bind_rows(

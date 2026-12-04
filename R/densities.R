@@ -103,7 +103,9 @@ prior_densities <- function(parameter_table) {
       matched_keys <- unique(shared_key[matches_row])
       scored_positions <- positions[match(matched_keys, shared_key)]
     }
-    prior_transform <- unique(stats::na.omit(rows[["prior_transform"]]))
+    prior_transformation <- unique(
+      stats::na.omit(rows[["prior_transformation"]])
+    )
     density_entry <- list(
       distribution_type = "prior",
       target = target,
@@ -112,8 +114,8 @@ prior_densities <- function(parameter_table) {
       mean = list(kind = "parameter", name = name_of("expected_mean")),
       hyperparameters = list(log_sd = name_of("log_sd"))
     )
-    if (length(prior_transform) > 0) {
-      density_entry[["transform"]] <- prior_transform[1]
+    if (length(prior_transformation) > 0) {
+      density_entry[["prior_transformation"]] <- prior_transformation[1]
     }
     density_entry
   })
