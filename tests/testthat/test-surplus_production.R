@@ -120,6 +120,28 @@ test_that("`surplus_production()` works with correct inputs", {
     ),
     tolerance = 1e-8
   )
+
+  # A process residual of 0.05 in 2003, on the log scale. Expected depletion
+  # in 2003 depends only on depletion in 2002, so only the 2003 process term
+  # changes. On the natural scale the residual would be 0.038.
+  shifted_report <- small_parameters |>
+    dplyr::rows_update(
+      tibble::tibble(
+        label = "log_depletion", timing = 2003L,
+        value = log(hand_depletion[3]) + 0.05
+      ),
+      by = c("label", "timing")
+    ) |>
+    initialize_fims(data = small_frame) |>
+    fit_fims(optimize = FALSE) |>
+    get_report()
+  #' @description Test that the process density is normal on log depletion, with a residual of 0.05 in 2003.
+  expect_equal(
+    object = shifted_report[["nll_components"]][1],
+    expected = -(stats::dnorm(0, 0, 0.1, log = TRUE) +
+      stats::dnorm(0.05, 0, 0.1, log = TRUE)),
+    tolerance = 1e-8
+  )
 })
 
 test_that("`surplus_production()` puts the MSY quantities at the peak of surplus production", {

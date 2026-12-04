@@ -88,7 +88,7 @@ test_that("`pella_tomlinson_depletion()` returns correct outputs for edge cases"
     object = next_depletion(1, 0, 0.3, 200, 2),
     expected = 1
   )
-  # The floor at 0.001 is in the model (surplus_production()), not here:
+  # The floor at 0.001 is in the model (depletion_dynamics()), not here:
   # 0.1 + 0.2 * 0.1 * 0.9 - 50 / 100 = -0.382.
   #' @description Test that `pella_tomlinson_depletion()` returns -0.382 when the catch is more than the biomass plus production.
   expect_equal(

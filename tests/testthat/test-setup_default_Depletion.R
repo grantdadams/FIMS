@@ -23,7 +23,7 @@ test_that("`setup_default_Depletion()` works with correct inputs", {
   expect_true(all(result[["module_name"]] == "Depletion"))
   #' @description Test that the depletion defaults are all of module type PellaTomlinson.
   expect_true(all(result[["module_type"]] == "PellaTomlinson"))
-  #' @description Test that the defaults start from a growth rate of 0.2, a carrying capacity of 10 times the largest catch (37500 mt) and a Schaefer shape of 2.
+  #' @description Test that the defaults start from a growth rate of 0.2, a carrying capacity of 375000 mt (10 times the largest annual catch) and a Schaefer shape of 2.
   expect_equal(
     object = exp(c(
       value_of("log_growth_rate"), value_of("log_carrying_capacity"),

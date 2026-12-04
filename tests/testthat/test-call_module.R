@@ -442,11 +442,10 @@ test_that("no module function, or package function it calls, changes state outsi
       entry[["lpdf"]]
     }
   }
-  # The means tables hold names, not functions. model_functions builds the
-  # whole model, and its report assigns values to local names.
+  # The means tables hold names, not functions.
   is_module_table <- !vapply(lookup_tables, function(table) {
     is.character(table[[1]])
-  }, logical(1)) & names(lookup_tables) != "model_functions"
+  }, logical(1))
   module_functions <- lapply(lookup_tables[is_module_table], function(table) {
     lapply(table, module_function)
   })
