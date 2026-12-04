@@ -473,30 +473,27 @@ parameters_snow_crab <- dplyr::bind_rows(
     sd = list(value = initial_numbers_sd, estimation_type = "constant")
   ) |>
   FIMS::add_priors(
-    log_M ~ normal(
+    exp(log_M) ~ normal(
       mean = dplyr::if_else(year == years[1], prior_m[["prior_1"]], NA_real_),
       sd = dplyr::if_else(year == years[1], prior_m[["prior_2"]], NA_real_)
     ),
-    module_name = "Population",
-    transform = "exp"
+    module_name = "Population"
   ) |>
   FIMS::add_priors(
-    logit_sel_at_length ~ normal(
+    inv_logit(logit_sel_at_length) ~ normal(
       mean = prior_1982[["prior_1"]],
       sd = prior_1982[["prior_2"]]
     ),
     module_name = "Selectivity",
-    fleet = "NMFS_Trawl_1982",
-    transform = "inv_logit"
+    fleet = "NMFS_Trawl_1982"
   ) |>
   FIMS::add_priors(
-    logit_sel_at_length ~ normal(
+    inv_logit(logit_sel_at_length) ~ normal(
       mean = prior_1989[["prior_1"]],
       sd = prior_1989[["prior_2"]]
     ),
     module_name = "Selectivity",
-    fleet = "NMFS_Trawl_1989",
-    transform = "inv_logit"
+    fleet = "NMFS_Trawl_1989"
   ) |>
   FIMS::add_priors(
     inflection_point ~ normal(

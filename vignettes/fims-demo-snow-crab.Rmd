@@ -80,12 +80,11 @@ parameters |>
     sd = list(value = selectivity_sd, estimation_type = "constant")
   ) |>
   add_priors(
-    log_M ~ normal(
+    exp(log_M) ~ normal(
       mean = dplyr::if_else(year == 1982, prior_mean, NA_real_),
       sd = dplyr::if_else(year == 1982, prior_sd, NA_real_)
     ),
-    module_name = "Population",
-    transform = "exp"
+    module_name = "Population"
   )
 ```
 

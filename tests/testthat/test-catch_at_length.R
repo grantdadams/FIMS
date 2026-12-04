@@ -292,7 +292,7 @@ test_that("`LengthSpecific` selectivity and `robust_normal_multinomial()` match 
   )
 })
 
-test_that("`add_process()` by length and `add_priors()` with transform work in `CatchAtLength`", {
+test_that("`add_process()` by length and `add_priors()` with a transform work in `CatchAtLength`", {
   logit_values <- c(-1.5, -0.5, 0.5, 1.5)
   rw_sd <- 0.5
   prior_means <- c(0.2, 0.4, 0.6, 0.8)
@@ -319,15 +319,15 @@ test_that("`add_process()` by length and `add_priors()` with transform work in `
       sd = list(value = rw_sd, estimation_type = "constant")
     ) |>
     add_priors(
-      logit_sel_at_length ~ normal(mean = prior_means, sd = prior_sds),
+      inv_logit(logit_sel_at_length) ~ normal(
+        mean = prior_means, sd = prior_sds
+      ),
       module_name = "Selectivity",
-      fleet = "survey_fleet",
-      transform = "inv_logit"
+      fleet = "survey_fleet"
     ) |>
     add_priors(
-      log_M ~ normal(mean = 0.25, sd = 0.05),
-      module_name = "Population",
-      transform = "exp"
+      exp(log_M) ~ normal(mean = 0.25, sd = 0.05),
+      module_name = "Population"
     )
 
   init <- initialize_fims(custom_params, cal_frame)
