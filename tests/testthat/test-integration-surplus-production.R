@@ -7,7 +7,7 @@
 #' one lines, that will be used in the bookdown report of the results from
 #' {testthat}. This line can be more than 80 characters.
 
-# Surplus production model of the tuna data ----
+# integration_surplus_production ----
 ## Setup ----
 tuna_frame <- FIMSFrame(data_limited_tuna)
 stan_median <- function(label) {
@@ -57,18 +57,19 @@ test_that("surplus production model matches StateSpaceSIR with no process error"
     fit_fims(optimize = FALSE) |>
     get_report()
   # The smooth floor on expected depletion adds about 2.5e-9 / P, a relative
-  # difference of 2.5e-9 / P^2, which is under 1e-4 for P above 0.005.
+  # difference of 2.5e-9 / P^2, which is under 1e-7 for the depletion here
+  # (P > 0.33). The default floor, C = 1e-5, would add about 2e-5.
   #' @description Test that the expected depletion in 1968 to 1989 equals the StateSpaceSIR depletion.
   expect_equal(
     object = exp(report[["log_expected_depletion"]]),
     expected = state_space_sir_depletion[2:23],
-    tolerance = 1e-4
+    tolerance = 1e-6
   )
   #' @description Test that depletion, including the start of 1990, equals the StateSpaceSIR depletion.
   expect_equal(
     object = report[["depletion"]][[1]],
     expected = state_space_sir_depletion,
-    tolerance = 1e-4
+    tolerance = 1e-6
   )
 })
 
