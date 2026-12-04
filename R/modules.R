@@ -65,16 +65,17 @@ call_module <- function(functions, module_type, ..., parameters = list()) {
   output
 }
 
-#' Evaluate an at-age module in every year
+#' Evaluate an at-age or at-length module in every year
 #'
 #' Parameters that vary by year are matrices with 1 row per year
 #' (initialize_fims() stores them that way). Others have the same value in
 #' every year. If no parameter varies by year, the module is evaluated once.
 #'
 #' @inheritParams call_module
-#' @param ages Ages in years.
+#' @param ages Ages in years, or length bin midpoints for a type whose
+#'   function takes `length`.
 #' @param n_years Number of model years.
-#' @return Matrix, years by ages.
+#' @return Matrix, years by ages or length bins.
 #' @noRd
 evaluate_by_year <- function(functions, module_type, ages, parameters,
                              n_years) {

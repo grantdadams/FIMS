@@ -214,7 +214,9 @@ write_simulated_data <- function(input, simulated) {
 #'   and maximum gradient at most 0.01), and relative errors in
 #'   terminal spawning biomass, the terminal spawning biomass ratio
 #'   (`relative_error_terminal_depletion`), mean recruitment and the
-#'   largest relative error in spawning biomass over all years.
+#'   largest relative error in spawning biomass over all years. A
+#'   catch-at-length model has no unfished biomass, so its ratio is terminal
+#'   over first-year spawning biomass.
 #' @keywords diagnostics
 #' @export
 #' @examples

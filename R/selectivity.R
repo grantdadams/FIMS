@@ -83,8 +83,8 @@ length_specific_selectivity <- function(length, logit_sel_at_length) {
       value{?s} of {.var logit_sel_at_length}.",
       "i" = "It needs 1 value per length bin ({.val {length(length)}}), or 1 for
       all length bins.",
-      "i" = "Count the values with {.code dplyr::count(parameters, fleet,
-      label, timing)}."
+      "i" = "Count the values with {.code dplyr::count(parameters,
+      module_name, fleet, label, timing)}."
     ))
   }
   inv_logit(0, 1, logit_sel_at_length)
