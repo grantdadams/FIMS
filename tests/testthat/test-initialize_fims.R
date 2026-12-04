@@ -15,7 +15,6 @@ default_parameters <- setup_default_parameters(data = data)
 
 # The joint negative log-likelihood at the starting values, random effects
 # included. obj$fn() would optimize the random effects first.
-# `data_10_years` is in helper-data-10-years.R.
 get_jnll <- function(parameters, data) {
   obj <- parameters |>
     initialize_fims(data = data) |>
@@ -602,6 +601,7 @@ test_that("`initialize_fims()` gives the weight at mean length when there are no
 })
 
 test_that("`initialize_fims()` scores a penalized random walk by year", {
+  # `data_10_years` is in helper-data-10-years.R.
   default_parameters_10_years <- setup_default_parameters(data_10_years)
   process_sd <- 0.3
   years <- get_start_year(data_10_years):get_end_year(data_10_years)
@@ -700,11 +700,16 @@ test_that("`initialize_fims()` steps a process across years with no catch", {
   ar1_nll <- 0.5 * (length(deviation) * log(2 * pi) +
     as.numeric(determinant(covariance)[["modulus"]]) +
     sum(deviation * solve(covariance, deviation)))
+  #' @description Test that `initialize_fims()` warns that the years with no catch do not inform the estimated mean of an AR1 process.
+  expect_warning(
+    object = ar1_jnll <- get_jnll(
+      add_fmort_process(log_Fmort ~ 1 + ar1(1 | year)), no_catch_data
+    ),
+    regexp = "2\\s+of\\s+the\\s+10\\s+values"
+  )
   #' @description Test that an AR1 process by year gives the fished years the multivariate normal density of an AR1 process seen only in those years.
   expect_equal(
-    object = get_jnll(
-      add_fmort_process(log_Fmort ~ 1 + ar1(1 | year)), no_catch_data
-    ) - jnll_without_process,
+    object = ar1_jnll - jnll_without_process,
     expected = ar1_nll
   )
   clear()
@@ -1359,9 +1364,9 @@ test_that("`initialize_fims()` returns correct error messages for a process with
       )
     ) |>
     dplyr::select(-"is_log_m")
-  #' @description Test that `initialize_fims()` errors for a random walk on values by year and age with a constant value, because they have no single order to step along.
+  #' @description Test that `initialize_fims()` errors for a random walk on values by year and age, because they have no single order to step along.
   expect_error(
-    object = initialize_fims(parameters, data = data_10_years),
+    object = suppressWarnings(initialize_fims(parameters, data = data_10_years)),
     regexp = "vary\\s+by\\s+year\\s+and\\s+by\\s+age"
   )
   # Recruitment deviations held constant in every year except year 2.
@@ -1391,6 +1396,62 @@ test_that("`initialize_fims()` returns correct error messages for a process with
   #' @description Test that `initialize_fims()` accepts a process on 1 estimated value when its sd is constant, so the process is a penalty.
   expect_no_error(
     suppressWarnings(initialize_fims(constant_sd, data = data_10_years))
+  )
+  # An iid process on survey log_q around 2 block means, years 1 to 5 and 6
+  # to 10, with only years 1 and 6 estimated. Each block mean fits its 1
+  # value exactly.
+  one_value_per_block <- function(sd_estimation_type) {
+    setup_default_parameters(data_10_years) |>
+      add_process(
+        log_q ~ cut(year, c(-Inf, 5, Inf)) + (1 | year),
+        module_name = "Fleet",
+        fleet = "survey1",
+        sd = list(value = 0.3, estimation_type = sd_estimation_type)
+      ) |>
+      dplyr::mutate(estimation_type = dplyr::if_else(
+        label == "log_q" & fleet %in% "survey1" & !timing %in% c(1, 6),
+        "constant", estimation_type
+      ))
+  }
+  #' @description Test that `initialize_fims()` errors for a process that estimates its sd and a mean for each estimated value, which leaves the sd nothing to inform it.
+  expect_error(
+    object = suppressWarnings(
+      initialize_fims(one_value_per_block("fixed_effects"), data = data_10_years)
+    ),
+    regexp = "estimates\\s+a\\s+mean\\s+for\\s+each"
+  )
+  #' @description Test that `initialize_fims()` accepts block means with 1 estimated value each when the process sd is constant.
+  expect_no_error(
+    suppressWarnings(
+      initialize_fims(one_value_per_block("constant"), data = data_10_years)
+    )
+  )
+})
+
+test_that("`initialize_fims()` warns about constant process values only when the process estimates its mean, sd or rho", {
+  # A random walk on survey log_q with years 5 and 6 constant. A random walk
+  # has no mean, so its sd is its only parameter.
+  log_q_walk <- function(sd_estimation_type) {
+    setup_default_parameters(data_10_years) |>
+      add_process(
+        log_q ~ rw(1 | year),
+        module_name = "Fleet",
+        fleet = "survey1",
+        sd = list(value = 0.3, estimation_type = sd_estimation_type)
+      ) |>
+      dplyr::mutate(estimation_type = dplyr::if_else(
+        label == "log_q" & fleet %in% "survey1" & timing %in% c(5, 6),
+        "constant", estimation_type
+      ))
+  }
+  #' @description Test that `initialize_fims()` warns when a process with constant values estimates its sd, because the constant values do not inform it.
+  expect_warning(
+    object = initialize_fims(log_q_walk("fixed_effects"), data = data_10_years),
+    regexp = "2\\s+of\\s+the\\s+10\\s+values"
+  )
+  #' @description Test that `initialize_fims()` does not warn about constant values when the process estimates none of its own parameters, because leaving them out then adds only a constant to the objective.
+  expect_no_warning(
+    initialize_fims(log_q_walk("constant"), data = data_10_years)
   )
 })
 

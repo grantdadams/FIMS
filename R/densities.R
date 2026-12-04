@@ -6,7 +6,8 @@
 #'
 #' @param parameter_table The `parameter_table` from initialize_parameters().
 #' @return A list of densities, each with its type, target, structure, mean
-#'   and hyperparameters, by flat name.
+#'   and hyperparameters, by flat name, and the positions and steps of the
+#'   values it scores when they are not all of them or not all 1.
 #' @noRd
 initialize_densities <- function(parameter_table) {
   c(prior_densities(parameter_table), process_densities(parameter_table))
@@ -21,7 +22,7 @@ initialize_densities <- function(parameter_table) {
 #' value is still scored, so a likelihood profile, which holds the profiled
 #' parameter constant, includes the prior in its objective. A process leaves
 #' constant values out instead, because a constant is not a process value
-#' (rule 9 in ?add_process, process_densities()).
+#' (rule 11 in ?add_process, process_densities()).
 #' @noRd
 prior_densities <- function(parameter_table) {
   prior_rows <- dplyr::filter(
@@ -94,13 +95,13 @@ prior_densities <- function(parameter_table) {
 #' or is 0 (deviations, random walks).
 #'
 #' Constant values of the target are left out of the density, whatever their
-#' `distribution_type`. A constant sets a scale or marks a year with no catch
-#' (log_Fmort at -200). It is neither data nor a process value, so it is not
-#' scored, and the density is that of the process seen only at the estimated
-#' values. `positions` then index the estimated values, and an AR1 process or
-#' random walk steps across the constant ones (`steps`, process_steps()).
-#' Positions are left out when every value is estimated, and steps when
-#' every step is 1, so those processes keep the plain form of their density.
+#' `distribution_type`. A constant sets a scale (e.g., `AgeSpecific`
+#' selectivity at its oldest age) or marks a year with no catch (log_Fmort at
+#' -200). It is neither data nor a process value, so it is not scored, and the
+#' density is that of the process seen only at the estimated values.
+#' `positions` then index the estimated values, and an AR1 process or random
+#' walk steps across the constant ones (`steps`, process_steps()). Positions
+#' are left out when every value is estimated, and steps when every step is 1.
 #' @noRd
 process_densities <- function(parameter_table) {
   hyperparameter_labels <- c("expected_mean", "log_sd", "logit_rho")
@@ -141,19 +142,12 @@ process_densities <- function(parameter_table) {
         (is.na(parameter_table[["target_label"]]) &
           parameter_table[["module_name"]] == "Recruitment" &
           label %in% names(recruitment_process_means)))
-    check_density_parameter_rows(
-      dplyr::filter(parameter_table, is_hyperparameter),
-      dplyr::filter(parameter_table, .data[["name"]] == target),
-      target
+    hyperparameter_rows <- dplyr::filter(parameter_table, is_hyperparameter)
+    check_density_parameter_rows(hyperparameter_rows, target_rows, target)
+    check_estimated_process(target_rows, hyperparameter_rows, target)
+    hyperparameters <- dplyr::distinct(
+      hyperparameter_rows, .data[["label"]], .data[["name"]]
     )
-    check_estimated_process(
-      target_rows,
-      dplyr::filter(parameter_table, is_hyperparameter),
-      target
-    )
-    hyperparameters <- parameter_table |>
-      dplyr::filter(is_hyperparameter) |>
-      dplyr::distinct(.data[["label"]], .data[["name"]])
     hyperparameter_name <- stats::setNames(
       hyperparameters[["name"]], hyperparameters[["label"]]
     )
@@ -234,7 +228,7 @@ process_steps <- function(target_rows, is_estimated, target) {
       "x" = "The AR1 process or random walk on {.val {target}} has values
       that vary by year and by age.",
       "i" = "An AR1 process or random walk varies by year or by age, not
-      both. A 2D process is not implemented.",
+      both. Use {.code (1 | age:year)} for an iid process by age and year.",
       "i" = "Count the rows by year and age with
       {.code dplyr::filter(parameters, label ==
       \"{target_rows[['original_label']][1]}\") |> dplyr::count(timing,
@@ -252,26 +246,36 @@ process_steps <- function(target_rows, is_estimated, target) {
   steps
 }
 
-#' Stop when a process has too few estimated values for what it estimates
+#' Check that a process has enough estimated values for what it estimates
 #'
 #' With every value constant, the process informs only its own
 #' hyperparameters. When the values equal the mean, e.g., deviations fixed at
 #' 0, an estimated sd goes to 0 and the objective is unbounded. With 1
 #' estimated value, an estimated mean fits it exactly and an estimated sd or
-#' rho has nothing to inform it, so the sd can go to 0. With its mean, sd and
-#' rho all constant, a process on 1 estimated value is a penalty and is
+#' rho has nothing to inform it, so the sd can go to 0. The same holds when
+#' each estimated value has its own estimated mean (blocks of 1 value). With
+#' its mean, sd and rho all constant, a process on 1 estimated value is
 #' allowed.
+#'
+#' Constant values are left out of the process, so they do not inform its
+#' estimated mean, sd or rho, and it warns. With every hyperparameter
+#' constant, leaving them out adds only a constant to the objective, so it
+#' does not warn.
 #' @param rows Every row of the target.
 #' @param hyperparameter_rows The expected_mean, log_sd and logit_rho rows of
-#'   the process.
+#'   the process, in the order of `rows` when they have 1 row per value.
 #' @param target The target's name.
 #' @noRd
 check_estimated_process <- function(rows, hyperparameter_rows, target) {
-  n_estimated <- sum(rows[["estimation_type"]] != "constant")
+  is_estimated <- rows[["estimation_type"]] != "constant"
+  n_estimated <- sum(is_estimated)
   estimated_hyperparameters <- hyperparameter_rows |>
     dplyr::filter(.data[["estimation_type"]] != "constant") |>
     dplyr::pull(.data[["label"]]) |>
     unique()
+  count_process_rows <- "Count the rows with {.code dplyr::filter(parameters,
+    distribution_type == \"process\") |> dplyr::count(module_name, fleet,
+    label, estimation_type)}."
   if (n_estimated == 0) {
     cli::cli_abort(c(
       "x" = "The process on {.val {target}} has no estimated values.",
@@ -291,11 +295,49 @@ check_estimated_process <- function(rows, hyperparameter_rows, target) {
       "i" = "A process leaves constant values out of its density. With 1
       estimated value, an estimated mean fits it exactly and an estimated sd
       or rho has nothing to inform it, so the sd can go to 0.",
-      "i" = "Estimate at least 2 values, or hold {.val expected_mean},
-      {.val log_sd} and {.val logit_rho} constant so the process is a
-      penalty."
+      "i" = "Estimate at least 2 values, or hold
+      {.val {estimated_hyperparameters}} constant.",
+      "i" = count_process_rows
     ))
   }
+  # A mean with 1 row per value gives each value its block: values that
+  # share 1 estimated mean (the same rtmb_level). A constant mean is known,
+  # so its value informs the sd. check_density_parameter_rows() has checked
+  # that the mean rows are in the order of `rows`.
+  mean_rows <- dplyr::filter(
+    hyperparameter_rows, .data[["label"]] == "expected_mean"
+  )
+  estimated_spread <- intersect(
+    c("log_sd", "logit_rho"), estimated_hyperparameters
+  )
+  if (n_estimated > 1 && length(estimated_spread) > 0 &&
+    nrow(mean_rows) == nrow(rows)) {
+    has_estimated_mean <- mean_rows[["estimation_type"]] != "constant"
+    block <- mean_rows[["rtmb_level"]][is_estimated]
+    if (all(has_estimated_mean[is_estimated]) && !anyDuplicated(block)) {
+      cli::cli_abort(c(
+        "x" = "The process on {.val {target}} estimates a mean for each of
+        its {n_estimated} estimated values and estimates
+        {.val {estimated_spread}}.",
+        "i" = "Each estimated mean fits its 1 value exactly, so an estimated
+        sd or rho has nothing to inform it and the sd can go to 0.",
+        "i" = "Use blocks with at least 2 estimated values, or hold
+        {.val log_sd} and {.val logit_rho} constant.",
+        "i" = count_process_rows
+      ))
+    }
+  }
+  n_constant <- nrow(rows) - n_estimated
+  if (n_constant > 0 && length(estimated_hyperparameters) > 0) {
+    cli::cli_warn(c(
+      "!" = "{n_constant} of the {nrow(rows)} values of {.val {target}} are
+      constant. The process leaves them out, so they do not inform its
+      estimated {.val {estimated_hyperparameters}}.",
+      "i" = "Constant values are known values, not draws from the process.",
+      "i" = count_process_rows
+    ))
+  }
+  invisible(TRUE)
 }
 
 #' Stop unless a prior's or process's own parameter has 1 value or 1 per
