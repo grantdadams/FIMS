@@ -1154,8 +1154,10 @@ setup_default_Recruitment <- function(
 #' }
 setup_default_PellaTomlinsonDepletion <- function(data) {
   is.FIMSFrame(data)
-  annual_catch <- get_data(data) |>
-    dplyr::filter(.data[["type"]] == "catch", .data[["observed"]] != -999) |>
+  # K starts from the largest annual catch, so the catch is checked first.
+  catch_rows <- dplyr::filter(get_data(data), .data[["type"]] == "catch")
+  check_surplus_production_catch(catch_rows)
+  annual_catch <- catch_rows |>
     dplyr::summarize(
       observed = sum(.data[["observed"]]),
       .by = dplyr::all_of("timing")

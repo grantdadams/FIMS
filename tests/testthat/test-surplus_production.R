@@ -279,10 +279,28 @@ test_that("`surplus_production()` returns correct outputs for edge cases", {
       initialize_fims(data = big_frame),
     regexp = "does not use"
   )
+
+  # Catch with a lognormal uncertainty, which the model does not use because
+  # it takes the catch as known.
+  catch_uncertainty_data <- dplyr::mutate(
+    small_data,
+    uncertainty = dplyr::if_else(
+      type == "catch",
+      "~ dlnorm(meanlog = log_catch_expected, sdlog = 0.01)",
+      uncertainty
+    )
+  )
+  #' @description Test that `initialize_fims()` says that a surplus production model does not use the catch uncertainty.
+  expect_message(
+    object = initialize_fims(
+      small_parameters, FIMSFrame(catch_uncertainty_data)
+    ),
+    regexp = "does\\s+not\\s+use\\s+the\\s+catch"
+  )
 })
 
 ## Error handling ----
-test_that("`surplus_production()` data checks return correct error messages", {
+test_that("`initialize_fims()` returns correct error messages for surplus production data", {
   missing_catch_data <- dplyr::filter(
     small_data,
     !(type == "catch" & timing == 2002)
@@ -291,6 +309,47 @@ test_that("`surplus_production()` data checks return correct error messages", {
   expect_error(
     object = initialize_fims(small_parameters, FIMSFrame(missing_catch_data)),
     regexp = "catch is missing"
+  )
+  negative_catch_data <- dplyr::mutate(
+    small_data,
+    observed = dplyr::if_else(type == "catch" & timing == 2002, -5, observed)
+  )
+  #' @description Test that `initialize_fims()` errors on a negative catch, which would add biomass.
+  expect_error(
+    object = initialize_fims(small_parameters, FIMSFrame(negative_catch_data)),
+    regexp = "missing\\s+or\\s+negative"
+  )
+  na_catch_data <- dplyr::mutate(
+    small_data,
+    observed = dplyr::if_else(type == "catch" & timing == 2002, NA, observed)
+  )
+  #' @description Test that `initialize_fims()` errors on an NA catch.
+  expect_error(
+    object = initialize_fims(small_parameters, FIMSFrame(na_catch_data)),
+    regexp = "missing\\s+or\\s+negative"
+  )
+  repeated_catch_data <- dplyr::bind_rows(
+    small_data,
+    dplyr::filter(small_data, type == "catch", timing == 2002)
+  )
+  #' @description Test that `initialize_fims()` errors on 2 catch rows for the same fleet and year.
+  expect_error(
+    object = initialize_fims(small_parameters, FIMSFrame(repeated_catch_data)),
+    regexp = "more\\s+than\\s+1\\s+row"
+  )
+  index_only_frame <- FIMSFrame(dplyr::filter(small_data, type == "index"))
+  #' @description Test that `setup_default_parameters()` errors for a surplus production model on data with no catch.
+  expect_error(
+    object = setup_default_parameters(
+      index_only_frame,
+      model_type = "SurplusProduction"
+    ),
+    regexp = "no\\s+catch\\s+rows"
+  )
+  #' @description Test that `initialize_fims()` errors for a surplus production model on data with no catch.
+  expect_error(
+    object = initialize_fims(small_parameters, index_only_frame),
+    regexp = "no\\s+catch\\s+rows"
   )
 
   normal_index_data <- dplyr::mutate(

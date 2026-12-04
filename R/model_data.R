@@ -174,6 +174,59 @@ parameters_model_type <- function(parameters) {
   }
 }
 
+#' Stop unless the catch of every fleet in every year is 1 number >= 0
+#'
+#' The surplus production model takes the catch as known, so a missing,
+#' negative or repeated catch would change biomass with no error. Missing
+#' catch is -999 (FIMSFrame() fills a year with no row).
+#'
+#' @param catch_rows The catch rows of the data.
+#' @noRd
+check_surplus_production_catch <- function(catch_rows) {
+  if (nrow(catch_rows) == 0) {
+    cli::cli_abort(c(
+      "x" = "The data have no catch rows.",
+      "i" = "The surplus production model needs the catch of every fleet in
+      every year. Use 0 for a year with no catch.",
+      "i" = "Count the data types with
+      {.code dplyr::count(get_data(data), type)}."
+    ))
+  }
+  bad_catch <- dplyr::filter(
+    catch_rows,
+    is.na(.data[["observed"]]) | .data[["observed"]] < 0
+  )
+  if (nrow(bad_catch) > 0) {
+    bad_labels <- paste(bad_catch[["fleet"]], bad_catch[["timing"]])
+    cli::cli_abort(c(
+      "x" = "The catch is missing or negative for the following {.var fleet}
+      and {.var timing} combinations: {.val {bad_labels}}.",
+      "i" = "The surplus production model needs the catch of every fleet in
+      every year, as a number >= 0. Use 0 for a year with no catch.",
+      "i" = "Find the rows with {.code dplyr::filter(get_data(data),
+      type == \"catch\", is.na(observed) | observed < 0)}."
+    ))
+  }
+  repeated_catch <- catch_rows |>
+    dplyr::count(.data[["fleet"]], .data[["timing"]]) |>
+    dplyr::filter(.data[["n"]] > 1)
+  if (nrow(repeated_catch) > 0) {
+    repeated_labels <- paste(
+      repeated_catch[["fleet"]], repeated_catch[["timing"]]
+    )
+    cli::cli_abort(c(
+      "x" = "The catch has more than 1 row for the following {.var fleet} and
+      {.var timing} combinations: {.val {repeated_labels}}.",
+      "i" = "Each fleet needs 1 catch row per year. Add the catches of a
+      fleet in a year into 1 row.",
+      "i" = "Find the rows with {.code dplyr::count(dplyr::filter(
+      get_data(data), type == \"catch\"), fleet, timing) |>
+      dplyr::filter(n > 1)}."
+    ))
+  }
+  invisible(catch_rows)
+}
+
 #' Read the data the surplus production model needs
 #'
 #' The model uses the total catch of all fleets in each year, without error,
@@ -185,6 +238,7 @@ parameters_model_type <- function(parameters) {
 initialize_surplus_production_data <- function(parameters, data) {
   fleet_names <- get_fleets(data)
   catch_rows <- dplyr::filter(get_data(data), .data[["type"]] == "catch")
+  check_surplus_production_catch(catch_rows)
   catch_units <- unique(catch_rows[["unit"]])
   if (length(catch_units) != 1) {
     cli::cli_abort(c(
@@ -195,20 +249,6 @@ initialize_surplus_production_data <- function(parameters, data) {
       "i" = "Count the catch rows by fleet and unit with
       {.code dplyr::count(dplyr::filter(get_data(data), type == \"catch\"),
       fleet, unit)}."
-    ))
-  }
-  # Missing catch is -999, so a year with a missing catch for any fleet is
-  # found before the catch is added.
-  missing_catch <- dplyr::filter(catch_rows, .data[["observed"]] == -999)
-  if (nrow(missing_catch) > 0) {
-    missing_labels <- paste(missing_catch[["fleet"]], missing_catch[["timing"]])
-    cli::cli_abort(c(
-      "x" = "The catch is missing for the following {.var fleet} and
-      {.var timing} combinations: {.val {missing_labels}}.",
-      "i" = "The surplus production model needs the catch of every fleet in
-      every year. Use 0 for a year with no catch.",
-      "i" = "Find the rows with {.code dplyr::filter(get_data(data),
-      type == \"catch\", observed == -999)}."
     ))
   }
   catch <- catch_rows |>
@@ -281,10 +321,17 @@ initialize_surplus_production_data <- function(parameters, data) {
     ))
   }
   unused_types <- setdiff(unique(get_data(data)[["type"]]), c("catch", "index"))
-  if (length(unused_types) > 0) {
+  has_catch_uncertainty <- any(!is.na(catch_rows[["uncertainty"]]))
+  if (length(unused_types) > 0 || has_catch_uncertainty) {
     cli::cli_inform(c(
-      "i" = "The surplus production model does not use the
-      {.val {unused_types}} data.",
+      "i" = if (length(unused_types) > 0) {
+        "The surplus production model does not use the
+        {.val {unused_types}} data."
+      },
+      "i" = if (has_catch_uncertainty) {
+        "The surplus production model does not use the catch
+        {.var uncertainty}."
+      },
       "i" = "It uses the catch, without error, and the indices."
     ))
   }
