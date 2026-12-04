@@ -172,6 +172,21 @@ test_that("recruits enter the population length bins set by the Growth recruit s
   )
 })
 
+test_that("`label_nll_components()` names each catch-at-length data set once", {
+  input <- initialize_fims(cal_default_parameters, cal_frame)
+  #' @description Test that the 2 length compositions of each fleet are labeled by their links, and the data sets with 1 per fleet and type by their fleet and type.
+  expect_equal(
+    object = FIMS:::label_nll_components(input[["model_data"]]),
+    expected = c(
+      "Recruitment.log_r", "pot_fleet_catch_retained",
+      "pot_fleet_catch_discarded", "pot_fleet_lengthcomp_retained_proportion",
+      "pot_fleet_lengthcomp_discarded_proportion", "survey_fleet_index",
+      "survey_fleet_lengthcomp_immature_proportion",
+      "survey_fleet_lengthcomp_mature_proportion", "growth_increment"
+    )
+  )
+})
+
 ## Edge handling ----
 test_that("`linear_gamma_increment_growth()` gives the growth transition and recruit length distribution from a length edge of 0", {
   # The gamma CDF is 0 at 0, so each bin holds the gamma probability between

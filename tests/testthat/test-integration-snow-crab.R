@@ -76,7 +76,7 @@ test_that("catch-at-length model matches the R version of GMACS at the GMACS est
   #' @description Test that the negative log likelihood of all length compositions at the GMACS estimates matches the R version of GMACS.
   expect_equal(
     object = sum(
-      report[["nll_components"]][grepl("_lengthcomp$", component_labels)]
+      report[["nll_components"]][grepl("_lengthcomp", component_labels)]
     ),
     expected = snow_crab_reference("gmacs_par", "lengthcomp_nll"),
     tolerance = 1e-8

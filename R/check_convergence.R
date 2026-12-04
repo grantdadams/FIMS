@@ -627,7 +627,11 @@ check_sdreport_convergence <- function(
 #' components in the order priors, processes (random effects), then data
 #' ([initialize_fims()] keeps that order in `model_data`). A prior or process
 #' is named by its target, such as `"Recruitment.log_devs"`, and a data set by
-#' its fleet and type, such as `"fleet1_agecomp"`.
+#' its fleet and type, such as `"fleet1_agecomp"`. A fleet with more than 1
+#' data set of a type, such as retained and discarded length compositions, has
+#' each named by its fleet and link instead, such as
+#' `"pot_fleet_lengthcomp_retained_proportion"`, so each label names 1 data
+#' set.
 #'
 #' @param model_data The `model_data` element of the list from
 #'   [initialize_fims()].
@@ -645,17 +649,24 @@ label_nll_components <- function(model_data) {
     conditional_age_at_length = "conditional_age_at_length",
     growth_increment = "growth_increment"
   )
-  c(
-    purrr::map_chr(model_data[["densities"]], "target"),
-    purrr::map_chr(model_data[["likelihoods"]], function(likelihood) {
+  likelihood_labels <- purrr::map_chr(
+    model_data[["likelihoods"]],
+    function(likelihood) {
       type_label <- data_type_labels[[likelihood[["data_type"]]]]
       if (is.na(likelihood[["fleet"]])) {
         type_label
       } else {
         paste(likelihood[["fleet"]], type_label, sep = "_")
       }
-    })
+    }
   )
+  is_repeated <- likelihood_labels %in%
+    likelihood_labels[duplicated(likelihood_labels)]
+  likelihood_labels[is_repeated] <- purrr::map_chr(
+    model_data[["likelihoods"]][is_repeated],
+    "name"
+  )
+  c(purrr::map_chr(model_data[["densities"]], "target"), likelihood_labels)
 }
 
 #' Check the negative log-likelihood
