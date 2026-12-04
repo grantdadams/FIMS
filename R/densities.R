@@ -71,7 +71,8 @@ prior_densities <- function(parameter_table) {
     name_of <- function(label) rows[["name"]][rows[["label"]] == label][1]
     check_density_parameter_rows(rows, target_rows, target)
     # A prior mean on 1 row with a year, age or length scores only the value
-    # it matches.
+    # it matches. If that value shares 1 estimate with other values, such as
+    # a time block, the estimate is scored once, at its first position.
     mean_rows <- dplyr::filter(rows, .data[["label"]] == "expected_mean")
     scored_positions <- positions[!duplicated(shared_key)]
     if (nrow(mean_rows) == 1 &&
@@ -83,7 +84,24 @@ prior_densities <- function(parameter_table) {
           target_rows[["age"]] %in% mean_rows[["age"]]) &
         (is.na(mean_rows[["length"]]) |
           target_rows[["length"]] %in% mean_rows[["length"]])
-      scored_positions <- positions[matches_row & !duplicated(shared_key)]
+      if (!any(matches_row)) {
+        prior_index <- c(
+          year = mean_rows[["timing"]], age = mean_rows[["age"]],
+          length = mean_rows[["length"]]
+        )
+        prior_index <- prior_index[!is.na(prior_index)]
+        prior_where <- paste(names(prior_index), prior_index)
+        cli::cli_abort(c(
+          "x" = "The prior on {.val {target}} is for {prior_where}, which
+          {.val {target}} does not have.",
+          "i" = "A prior on 1 value needs the year, age or length of a row of
+          the target, such as a model year.",
+          "i" = "Compare them with {.code dplyr::filter(parameters,
+          label == \"{target_label}\" | target_label == \"{target_label}\")}."
+        ))
+      }
+      matched_keys <- unique(shared_key[matches_row])
+      scored_positions <- positions[match(matched_keys, shared_key)]
     }
     prior_transform <- unique(stats::na.omit(rows[["prior_transform"]]))
     density_entry <- list(

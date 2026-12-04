@@ -480,6 +480,13 @@ write_process <- function(parameters, process, estimation_type, sd, rho) {
 #' many years share the estimate. Constant values are scored too, which adds a
 #' constant to the objective but does not change the estimates.
 #'
+#' The mean and sd can use the target's `year`, `age` and `length`. Give 1
+#' value per row, or `NA` on every row but 1 to score only that value, e.g.,
+#' `mean = dplyr::if_else(year == 1982, 0.27, NA_real_)`. If that value
+#' shares 1 estimate with other values, the estimate is scored once.
+#' `initialize_fims()` stops when the year, age or length of a prior on 1
+#' value is not one of the target's.
+#'
 #' Any parameter can take a prior, named as the model names it:
 #' - A module parameter by its tibble label, such as `logit_steep` or
 #'   `log_q`.
@@ -592,8 +599,11 @@ add_priors <- function(parameters,
   }
   prior_transform_value <- if (is.null(transform)) NA_character_ else transform
   if (is_vector_prior) {
+    # A prior on every value keeps 1 row per shared estimate. A prior on 1
+    # value keeps its row, even when that value shares an estimate with an
+    # earlier one. prior_densities() then scores the shared estimate once.
     keep_row <- has_prior_row &
-      (is.na(target_rows[["map_group"]]) |
+      (sum(has_prior_row) == 1 | is.na(target_rows[["map_group"]]) |
         !duplicated(target_rows[["map_group"]]))
     prior_mean <- prior_mean[keep_row]
     prior_sd <- prior_sd[keep_row]
