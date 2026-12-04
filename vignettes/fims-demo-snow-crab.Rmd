@@ -1,8 +1,8 @@
 ---
-title: "Catch-at-Length Stock Assessment in FIMS: Eastern Bering Sea Snow Crab"
+title: "A catch-at-length model of snow crab in FIMS"
 output: github_document
 vignette: >
-  %\VignetteIndexEntry{Catch-at-Length Stock Assessment in FIMS: Eastern Bering Sea Snow Crab}
+  %\VignetteIndexEntry{A catch-at-length model of snow crab in FIMS}
   %\VignetteEngine{knitr::rmarkdown}
   %\VignetteEncoding{UTF-8}
 ---
@@ -29,7 +29,6 @@ Each model year $y$ has 3 seasons, with fractions $m_1 = 0.62$, $m_2 = 0.01$, an
 
 ```{r library, warning=FALSE, message=FALSE}
 library(FIMS)
-library(dplyr)
 library(ggplot2)
 ```
 
@@ -124,33 +123,36 @@ get_max_gradient(fit)
 - The base immature M offset is fixed at its GMACS lower bound of -1, and its 2019 block is still estimated.
 
 ```{r comparison}
-years <- 1982:2025
+years <- get_start_year(snow_crab_frame):get_end_year(snow_crab_frame)
 reference <- function(model, label) {
   data_snow_crab_results |>
     dplyr::filter(
-      .data[["model"]] == !!model,
-      .data[["label"]] == !!label
+      .data[["model"]] == .env[["model"]],
+      .data[["label"]] == .env[["label"]]
     ) |>
     dplyr::pull(value)
 }
 report <- get_report(fit)
-mmb <- tibble::tibble(
+mature_male_biomass <- tibble::tibble(
   year = years,
   GMACS = reference("gmacs", "spawning_biomass"),
   `R version of GMACS, FIMS form` = reference("fit", "spawning_biomass"),
   FIMS = report[["spawning_biomass"]][[1]]
 )
-mmb |>
+mature_male_biomass |>
   dplyr::filter(year %in% c(1982, 2000, 2025)) |>
   dplyr::mutate(`FIMS vs GMACS (%)` = 100 * (FIMS / GMACS - 1))
 
 # Largest relative difference between FIMS and the R version of GMACS
-max(abs(mmb[["FIMS"]] / mmb[["R version of GMACS, FIMS form"]] - 1))
+max(abs(
+  mature_male_biomass[["FIMS"]] /
+    mature_male_biomass[["R version of GMACS, FIMS form"]] - 1
+))
 
-mmb |>
-  tidyr::pivot_longer(-year, names_to = "model", values_to = "mmb") |>
+mature_male_biomass |>
+  tidyr::pivot_longer(-year, names_to = "model", values_to = "biomass") |>
   dplyr::filter(model != "R version of GMACS, FIMS form") |>
-  ggplot(aes(x = year, y = mmb / 1000, linetype = model)) +
+  ggplot(aes(x = year, y = biomass / 1000, linetype = model)) +
   geom_line() +
   labs(
     x = "Year", y = "Mature male biomass (1000 metric tons)",
@@ -159,7 +161,7 @@ mmb |>
   theme_classic()
 ```
 
-The FIMS fit matches the R version of GMACS in the same form. Its mature male biomass differs from the GMACS estimates by `r round(min(100 * (mmb[["FIMS"]] / mmb[["GMACS"]] - 1)), 2)`% to `r round(max(100 * (mmb[["FIMS"]] / mmb[["GMACS"]] - 1)), 2)`%, because of the changes listed above.
+The FIMS fit matches the R version of GMACS in the same form. Its mature male biomass differs from the GMACS estimates by `r round(min(100 * (mature_male_biomass[["FIMS"]] / mature_male_biomass[["GMACS"]] - 1)), 2)`% to `r round(max(100 * (mature_male_biomass[["FIMS"]] / mature_male_biomass[["GMACS"]] - 1)), 2)`%, because of the changes listed above.
 
 ## References
 
