@@ -947,11 +947,19 @@ methods::setValidity(
       c("fleet", "timing", "maturity"),
       colnames(object@data)
     )
+    # Retained and discarded length compositions of 1 fleet share the fleet
+    # and year, and differ only in the expected values in `uncertainty`, so
+    # each link is its own group. `uncertainty` is optional.
+    has_uncertainty <- "uncertainty" %in% colnames(object@data)
     for (present_type in grep("_comp", present_types, value = TRUE)) {
       test <- object@data |>
         dplyr::filter(.data$type == present_type, .data$observed != -999) |>
         dplyr::mutate(
-          .comp_link = uncertainty_link(.data[["uncertainty"]])
+          .comp_link = if (has_uncertainty) {
+            uncertainty_link(.data[["uncertainty"]])
+          } else {
+            NA_character_
+          }
         ) |>
         dplyr::group_by(
           dplyr::across(dplyr::all_of(c(comp_group_columns, ".comp_link"))),
@@ -998,16 +1006,18 @@ validate_data_colnames <- function(data) {
   return(errors)
 }
 
-# The uncertainty column is optional. For catch, index, age-composition, and
-# length-composition rows it must hold the distribution formula that the data
-# are fit to. A numeric column is easy to create by accident and would
+# The uncertainty column is optional. For catch (total, retained and
+# discarded), index, age-composition, length-composition and growth increment
+# rows it must hold the distribution formula that the data are fit to. A numeric column is easy to create by accident and would
 # otherwise only fail when the model is initialized.
 validate_uncertainty <- function(data) {
   if (!"uncertainty" %in% colnames(data)) {
     return(invisible(TRUE))
   }
-  distribution_rows <- data[["type"]] %in%
-    c("catch", "index", "age_comp", "length_comp")
+  distribution_rows <- data[["type"]] %in% c(
+    "catch", "catch_retained", "catch_discarded", "index", "age_comp",
+    "length_comp", "growth_increment"
+  )
   supplied <- data[["uncertainty"]][distribution_rows]
   supplied <- supplied[!is.na(supplied)]
   if (length(supplied) == 0) {
@@ -1895,6 +1905,25 @@ validate_maturity_column <- function(data) {
       "i" = "Values in {.var maturity} must be {.val immature}, {.val mature},
       or {.code NA} for combined maturity stages.",
       "i" = "Count the values with {.code dplyr::count(data, type, maturity)}."
+    ))
+  }
+  # A fleet's index is 1 series, predicted for 1 maturity stage or for both
+  # (NA), so its rows cannot mix stages.
+  mixed_index_fleets <- data |>
+    dplyr::filter(.data[["type"]] == "index") |>
+    dplyr::select(dplyr::all_of(c("fleet", "maturity"))) |>
+    dplyr::distinct() |>
+    dplyr::count(.data[["fleet"]]) |>
+    dplyr::filter(.data[["n"]] > 1) |>
+    dplyr::pull(.data[["fleet"]])
+  if (length(mixed_index_fleets) > 0) {
+    cli::cli_abort(c(
+      "x" = "The index rows of {.val {mixed_index_fleets}} have more than 1
+      {.var maturity} value.",
+      "i" = "A fleet's index is of 1 maturity stage, or of both stages with
+      {.var maturity} NA. Give the same value on every index row.",
+      "i" = "Count the values with {.code dplyr::count(dplyr::filter(data,
+      type == \"index\"), fleet, maturity)}."
     ))
   }
   # Length compositions by maturity stage are predicted from survey numbers
@@ -2912,9 +2941,6 @@ FIMSFrame <- function(data) {
 
 # Unexported functions ----
 uncertainty_link <- function(uncertainty_values) {
-  if (is.null(uncertainty_values)) {
-    return(character(0))
-  }
   vapply(
     uncertainty_values,
     function(uncertainty_value) {

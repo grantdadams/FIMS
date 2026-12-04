@@ -421,6 +421,12 @@ test_that("`FIMSFrame()` returns correct outputs for edge cases", {
     ) |>
       dplyr::select(-length)
   ))
+
+  #' @description Test that `FIMSFrame()` works without the optional uncertainty column.
+  expect_s4_class(
+    object = FIMSFrame(dplyr::select(data_big, -"uncertainty")),
+    class = "FIMSFrame"
+  )
 })
 
 ## Error handling ----
