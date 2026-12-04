@@ -403,7 +403,7 @@ test_that("`add_process()` by length and `add_priors()` with a transform work in
 
   #' @description Test that the natural-scale inv_logit prior on logit_sel_at_length equals -sum(dnorm(plogis(x), mean, sd, log = TRUE)).
   expect_equal(
-    object = unname(nll[1]),
+    object = nll[["Selectivity.survey_fleet.logit_sel_at_length.prior"]],
     expected = -sum(stats::dnorm(
       stats::plogis(logit_values), prior_means, prior_sds,
       log = TRUE
@@ -412,30 +412,40 @@ test_that("`add_process()` by length and `add_priors()` with a transform work in
   )
   #' @description Test that the natural-scale exp prior on log_M equals -dnorm(exp(log_M), mean, sd, log = TRUE).
   expect_equal(
-    object = unname(nll[2]),
+    object = nll[["Population.log_M"]],
     expected = -stats::dnorm(0.25, 0.25, 0.05, log = TRUE),
     tolerance = 1e-12
   )
   #' @description Test that the rw(1 | length) process density on logit_sel_at_length equals -sum(dnorm(diff(x), 0, sd, log = TRUE)).
   expect_equal(
-    object = unname(nll[4]),
+    object = nll[["Selectivity.survey_fleet.logit_sel_at_length.process"]],
     expected = -sum(stats::dnorm(diff(logit_values), 0, rw_sd, log = TRUE)),
     tolerance = 1e-12
   )
 
   estimates <- get_estimates(fit)
-  #' @description Test that get_estimates() returns numbers_at_length_immature, numbers_at_length_mature, and spawning_biomass rows and fills `length` on some rows.
-  expect_true(
-    object = all(
-      c(
-        "numbers_at_length_immature",
-        "numbers_at_length_mature",
-        "spawning_biomass"
-      ) %in% estimates[["label"]]
-    ) && !all(is.na(estimates[["length"]]))
+  #' @description Test that get_estimates() returns the numbers at length by maturity stage and spawning biomass.
+  expect_contains(
+    object = estimates[["label"]],
+    expected = c(
+      "numbers_at_length_immature",
+      "numbers_at_length_mature",
+      "spawning_biomass"
+    )
+  )
+  #' @description Test that get_estimates() reports the numbers at length by the 4 population length bins.
+  expect_setequal(
+    object = dplyr::filter(
+      estimates,
+      label == "numbers_at_length_immature"
+    )[["length"]],
+    expected = cal_lengths
   )
 
-  simulated <- simulate_fims(fit, number_of_simulations = 1)
+  simulated <- withr::with_seed(
+    1,
+    simulate_fims(fit, number_of_simulations = 1)
+  )
   #' @description Test that FIMSFrame() accepts data simulated from a catch-at-length model.
   expect_s4_class(
     object = FIMSFrame(simulated[[1]][["data"]]),
@@ -759,6 +769,11 @@ test_that("`initialize_fims()` refuses recruit size rows it cannot use", {
   expect_error(
     object = initialize_fims(with_growth_value("recruit_scale", 0), cal_frame),
     regexp = "recruit_scale.*must\\s+be\\s+>\\s+0"
+  )
+  #' @description Test that initialize_fims() errors when the growth scale is below 0, which no gamma distribution has.
+  expect_error(
+    object = initialize_fims(with_growth_value("growth_scale", -1), cal_frame),
+    regexp = "growth_scale.*must\\s+be\\s+>\\s+0"
   )
   #' @description Test that initialize_fims() errors when recruits can enter more length bins than the population has.
   expect_error(
