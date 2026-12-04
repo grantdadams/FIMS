@@ -936,31 +936,30 @@ initialize_catch_at_length_data <- function(parameters, data) {
     weight_values <- model_weight_at_length(data)
   }
   # The model applies 1 weight at length to both stages, so different
-  # immature weights would be dropped without a word.
+  # immature weights would be dropped with no error.
   immature_weight_values <- model_weight_at_length(data, maturity = "immature")
   if (length(immature_weight_values) > 0 &&
     !isTRUE(all.equal(immature_weight_values, weight_values))) {
     cli::cli_abort(c(
-      "x" = "{.arg data} has different {.val weight_at_length} for immature
+      "x" = "{.arg data} has different {.var weight_at_length} for immature
       and mature individuals.",
       "i" = "A catch-at-length model uses 1 weight at length for both
       stages. Give the same values for both, or rows with {.var maturity}
-      NA."
+      NA.",
+      "i" = "Compare them with {.code dplyr::filter(get_data(data),
+      type == \"weight_at_length\") |> dplyr::arrange(length, maturity)}."
     ))
   }
-  if (length(weight_values) == 0 ||
-    !length(weight_values) %in% c(n_lengths, n_years * n_lengths, (n_years + 1) * n_lengths)) {
+  # FIMSFrame() checks these shapes. The checks here keep a hand-built
+  # FIMSFrame from filling the matrices by recycling.
+  if (length(weight_values) != n_lengths) {
     cli::cli_abort(c(
-      "x" = "{.arg data} has {.val {length(weight_values)}} {.val weight_at_length}
-      values for {.val {n_lengths}} length bins and {.val {n_years}} years.",
-      "i" = "Provide 1 row per length bin, or 1 row per year and length bin."
+      "x" = "{.arg data} has {.val {length(weight_values)}}
+      {.var weight_at_length} values for {.val {n_lengths}} length bins.",
+      "i" = "Give 1 row per length bin, used in every year.",
+      "i" = "Count the rows with {.code dplyr::count(dplyr::filter(
+      get_data(data), type == \"weight_at_length\"), maturity)}."
     ))
-  }
-  if (length(weight_values) == n_years * n_lengths) {
-    weight_values <- c(
-      weight_values,
-      utils::tail(weight_values, n_lengths)
-    )
   }
   weight_at_length <- matrix(
     weight_values,
@@ -969,20 +968,18 @@ initialize_catch_at_length_data <- function(parameters, data) {
     byrow = TRUE
   )
   terminal_molt_values <- model_terminal_molt_probability_at_length(data)
-  if (length(terminal_molt_values) == 0 ||
-    !length(terminal_molt_values) %in% c(n_lengths, n_years * n_lengths, (n_years + 1) * n_lengths)) {
+  if (!length(terminal_molt_values) %in% c(n_lengths, (n_years + 1) * n_lengths)) {
     cli::cli_abort(c(
       "x" = "{.arg data} has {.val {length(terminal_molt_values)}}
-      {.val terminal_molt_probability_at_length} values for
-      {.val {n_lengths}} length bins and {.val {n_years}} years.",
-      "i" = "Provide 1 row per length bin, or 1 row per year and length bin."
+      {.var terminal_molt_probability_at_length} values for
+      {.val {n_lengths}} length bins and {.val {n_years + 1}} years.",
+      "i" = "Give 1 row per length bin with {.var timing} NA, or 1 row per
+      length bin for each year from the first model year to the year after
+      the last.",
+      "i" = "Count the rows with {.code dplyr::count(dplyr::filter(
+      get_data(data), type == \"terminal_molt_probability_at_length\"),
+      timing)}."
     ))
-  }
-  if (length(terminal_molt_values) == n_years * n_lengths) {
-    terminal_molt_values <- c(
-      terminal_molt_values,
-      utils::tail(terminal_molt_values, n_lengths)
-    )
   }
   terminal_molt_probability <- matrix(
     terminal_molt_values,
@@ -1056,6 +1053,23 @@ initialize_catch_at_length_fleet <- function(data, parameters, fleet, lengths,
   )
   has_catch_retained <- "catch_retained" %in% data_types
   has_catch_discarded <- "catch_discarded" %in% data_types
+  # Without Retention rows a fleet keeps all of its catch (retention 1), so
+  # expected discards are 0 and the discard likelihood is not finite.
+  has_retention <- any(
+    parameters[["module_name"]] == "Retention" &
+      parameters[["fleet"]] %in% fleet
+  )
+  if (has_catch_retained && has_catch_discarded && !has_retention) {
+    cli::cli_abort(c(
+      "x" = "{.val {fleet}} has {.var catch_retained} and
+      {.var catch_discarded} data but no Retention rows.",
+      "i" = "Retention splits the catch into retained and discarded catch.
+      Add rows with {.code setup_default_Retention(data, fleet =
+      \"{fleet}\")}.",
+      "i" = "Check the rows with {.code dplyr::filter(parameters,
+      module_name == \"Retention\") |> dplyr::count(fleet)}."
+    ))
+  }
 
   if (has_catch && "length_comp" %in% data_types) {
     check_zero_catch_compositions(fleet_rows, fleet)
@@ -1080,6 +1094,9 @@ initialize_catch_at_length_fleet <- function(data, parameters, fleet, lengths,
       dplyr::filter(fleet_rows, .data[["type"]] == "length_comp")
     )
     series_links <- unique(stats::na.omit(composition_rows[["resolved_link"]]))
+    check_length_comp_links(
+      series_links, fleet, has_catch, has_catch_retained, has_catch_discarded
+    )
     n_composition_years <- if (has_catch) n_years else n_index_years
     for (link_name in series_links) {
       series_rows <- dplyr::filter(
@@ -1251,6 +1268,42 @@ initialize_catch_at_length_likelihoods <- function(data, fleet, fleet_data) {
     }
   }
   likelihoods
+}
+
+#' Stop when a fleet's length compositions name a series it does not have
+#'
+#' Compositions by maturity stage are predicted from survey numbers at the
+#' start of the year, so they are for fleets with no catch. Retained and
+#' discarded compositions are predicted from that catch. A link to another
+#' series would fit the data to the wrong numbers with no error.
+#'
+#' @param series_links The resolved links of the fleet's length compositions.
+#' @param fleet The fleet name.
+#' @param has_catch,has_catch_retained,has_catch_discarded Whether the fleet
+#'   has any catch, retained catch and discarded catch.
+#' @noRd
+check_length_comp_links <- function(series_links, fleet, has_catch,
+                                    has_catch_retained, has_catch_discarded) {
+  fits_fleet <- c(
+    lengthcomp_proportion = TRUE,
+    lengthcomp_immature_proportion = !has_catch,
+    lengthcomp_mature_proportion = !has_catch,
+    lengthcomp_retained_proportion = has_catch_retained,
+    lengthcomp_discarded_proportion = has_catch_discarded
+  )
+  wrong_links <- setdiff(series_links, names(fits_fleet)[fits_fleet])
+  if (length(wrong_links) > 0) {
+    cli::cli_abort(c(
+      "x" = "The length compositions of {.val {fleet}} use
+      {.val {wrong_links}}, which {?does/do} not fit the fleet's data.",
+      "i" = "Compositions by maturity stage are for fleets with no catch.
+      Retained and discarded compositions need catch of that type.",
+      "i" = "Find the rows with {.code dplyr::filter(get_data(data),
+      type == \"length_comp\", fleet == \"{fleet}\") |>
+      dplyr::count(maturity, uncertainty)}."
+    ))
+  }
+  invisible(series_links)
 }
 
 #' Resolve length composition link names per series and fill missing-year rows

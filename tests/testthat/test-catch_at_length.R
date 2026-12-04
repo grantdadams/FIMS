@@ -501,6 +501,85 @@ test_that("`FIMSFrame()` and `initialize_fims()` refuse inconsistent catch-at-le
   )
 })
 
+test_that("`FIMSFrame()` refuses catch-at-length biology rows it cannot use", {
+  is_growth_row <- cal_data[["type"]] == "growth_increment"
+  fleet_growth <- cal_data
+  fleet_growth[["fleet"]][is_growth_row] <- "pot_fleet"
+  #' @description Test that FIMSFrame() errors when growth increment rows have a fleet, which the model would leave out of the likelihood.
+  expect_error(
+    object = FIMSFrame(fleet_growth),
+    regexp = "growth_increment.*rows have a"
+  )
+  no_length_growth <- cal_data
+  no_length_growth[["length"]][which(is_growth_row)[1]] <- NA
+  #' @description Test that FIMSFrame() errors when a growth increment row has no premolt length.
+  expect_error(
+    object = FIMSFrame(no_length_growth),
+    regexp = "growth_increment.*rows have a missing"
+  )
+  bad_maturity <- cal_data
+  bad_maturity[["maturity"]][bad_maturity[["type"]] == "index"] <- "adult"
+  #' @description Test that FIMSFrame() errors for a maturity value other than immature, mature or NA.
+  expect_error(
+    object = FIMSFrame(bad_maturity),
+    regexp = "maturity.*column has invalid values"
+  )
+  is_weight_row <- cal_data[["type"]] == "weight_at_length"
+  zero_weight <- cal_data
+  zero_weight[["observed"]][which(is_weight_row)[1]] <- 0
+  #' @description Test that FIMSFrame() errors for a weight at length of 0.
+  expect_error(
+    object = FIMSFrame(zero_weight),
+    regexp = "missing or not\\s+positive"
+  )
+  #' @description Test that FIMSFrame() errors when a maturity stage has no weight for 1 length bin.
+  expect_error(
+    object = FIMSFrame(cal_data[-which(is_weight_row)[1], ]),
+    regexp = "does not have 1 row for each model\\s+length bin"
+  )
+  is_molt_row <- cal_data[["type"]] == "terminal_molt_probability_at_length"
+  molt_above_1 <- cal_data
+  molt_above_1[["observed"]][which(is_molt_row)[1]] <- 1.2
+  #' @description Test that FIMSFrame() errors for a terminal molt probability above 1.
+  expect_error(
+    object = FIMSFrame(molt_above_1),
+    regexp = "has values outside"
+  )
+  #' @description Test that FIMSFrame() errors when terminal molt rows miss a length bin.
+  expect_error(
+    object = FIMSFrame(dplyr::filter(
+      cal_data,
+      !(type == "terminal_molt_probability_at_length" & length == 40)
+    )),
+    regexp = "does not cover all\\s+model length bins"
+  )
+})
+
+test_that("`initialize_fims()` refuses catch-at-length fleets whose data and modules do not fit", {
+  # The pot fleet's discarded compositions named as mature compositions,
+  # which are predicted from survey numbers.
+  mature_link_data <- cal_data
+  mature_link_data[["uncertainty"]] <- sub(
+    "lengthcomp_discarded_proportion", "lengthcomp_mature_proportion",
+    mature_link_data[["uncertainty"]]
+  )
+  mature_link_frame <- FIMSFrame(mature_link_data)
+  #' @description Test that initialize_fims() errors when a fleet with catch has length compositions linked to mature numbers.
+  expect_error(
+    object = initialize_fims(cal_default_parameters, mature_link_frame),
+    regexp = "lengthcomp_mature_proportion.*not\\s+fit"
+  )
+  no_retention <- dplyr::filter(
+    cal_default_parameters,
+    module_name != "Retention"
+  )
+  #' @description Test that initialize_fims() errors for a fleet with retained and discarded catch but no Retention rows, whose expected discards would be 0.
+  expect_error(
+    object = initialize_fims(no_retention, cal_frame),
+    regexp = "no\\s+Retention\\s+rows"
+  )
+})
+
 test_that("`catch_at_length()` stops when growth returns a growth transition of the wrong size", {
   # Linear gamma growth that drops the last column of the transition, so
   # fish cannot molt into the largest length bin. Without the check, the
