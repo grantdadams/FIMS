@@ -905,6 +905,25 @@ ageing_error_matrices <- function(data, fleet) {
 
 # Catch at length --------------------------------------------------------------
 
+#' The population length bins of a catch-at-length model
+#'
+#' `length_bin` rows with `fleet = NA` give the population length bins, as
+#' in a catch-at-age model (population_length_bins()). Without them, the
+#' bins are the lengths of the data. The model predicts every fleet's
+#' compositions on these bins, so it has no mapping to other fleet bins.
+#'
+#' @param data A FIMSFrame.
+#' @return The lower edges of the population length bins.
+#' @noRd
+catch_at_length_lengths <- function(data) {
+  population_lengths <- population_length_bins(get_data(data))
+  if (length(population_lengths) > 0) {
+    population_lengths
+  } else {
+    get_lengths(data)
+  }
+}
+
 #' Read the data and module types the catch-at-length model needs
 #'
 #' @inheritParams initialize_model_data
@@ -917,8 +936,8 @@ initialize_catch_at_length_data <- function(parameters, data) {
     stats::na.omit() |>
     as.character()
   n_years <- get_n_years(data)
-  lengths <- get_lengths(data)
-  n_lengths <- get_n_lengths(data)
+  lengths <- catch_at_length_lengths(data)
+  n_lengths <- length(lengths)
   growth_type <- module_type(parameters, "Growth")
   if (is.null(growth_modules[[growth_type]])) {
     cli::cli_abort(c(
@@ -1047,6 +1066,22 @@ initialize_catch_at_length_fleet <- function(data, parameters, fleet, lengths,
   )
   data_types <- unique(fleet_rows[["type"]])
   check_composition_sizes(fleet_rows, fleet)
+  composition_lengths <- unique(stats::na.omit(
+    fleet_rows[["length"]][fleet_rows[["type"]] == "length_comp"]
+  ))
+  if (length(composition_lengths) > 0 &&
+    !setequal(composition_lengths, lengths)) {
+    cli::cli_abort(c(
+      "x" = "The length compositions of {.val {fleet}} are not on the
+      population length bins.",
+      "i" = "A catch-at-length model predicts compositions on the population
+      length bins ({.val {lengths}}), so each fleet's compositions need the
+      same bins.",
+      "i" = "Compare them with {.code dplyr::distinct(dplyr::filter(
+      get_data(data), type %in% c(\"length_bin\", \"length_comp\")),
+      fleet, length)}."
+    ))
+  }
 
   has_catch <- any(
     c("catch", "catch_retained", "catch_discarded") %in% data_types

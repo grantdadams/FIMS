@@ -4,8 +4,9 @@
 #' snow crab (*Chionoecetes opilio*), 1982 to 2025, for the catch-at-length
 #' model (`model_type = "CatchAtLength"`). It has the columns of [data_big]
 #' and a `maturity` column (`"immature"`, `"mature"`, or `NA` for both).
-#' Length is the lower edge of 22 carapace width bins from 25 to 135 mm. The
-#' fleets are the directed pot fishery (`Pot_Fishery`, retained and discarded
+#' Length is the lower edge of 22 carapace width bins from 25 to 135 mm, and
+#' `length_bin` rows with `fleet = NA` set them as the population length
+#' bins. The fleets are the directed pot fishery (`Pot_Fishery`, retained and discarded
 #' catch), groundfish trawl bycatch (`Trawl_Bycatch`), and the NMFS bottom
 #' trawl survey before and after its 1989 change (`NMFS_Trawl_1982`,
 #' `NMFS_Trawl_1989`). Catch and the survey index are in metric tons, and

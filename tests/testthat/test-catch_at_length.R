@@ -98,6 +98,28 @@ test_that("`process_steps()` counts steps by length in length bins, not bin widt
   )
 })
 
+test_that("`catch_at_length_lengths()` reads the population length bins from `length_bin` rows", {
+  #' @description Test that the population length bins are the data's lengths when there are no `length_bin` rows with fleet NA.
+  expect_equal(
+    object = FIMS:::catch_at_length_lengths(cal_frame),
+    expected = cal_lengths
+  )
+  population_bin_data <- dplyr::bind_rows(
+    cal_data,
+    tibble::tibble(
+      type = "length_bin", fleet = NA_character_, age = NA_real_,
+      length = rev(cal_lengths), maturity = NA_character_,
+      timing = NA_real_, observed = NA_real_, unit = NA_character_,
+      uncertainty = NA_character_
+    )
+  )
+  #' @description Test that `length_bin` rows with fleet NA give the population length bins, sorted.
+  expect_equal(
+    object = FIMS:::catch_at_length_lengths(FIMSFrame(population_bin_data)),
+    expected = cal_lengths
+  )
+})
+
 ## Edge handling ----
 test_that("`linear_gamma_increment_growth()` and `gamma_length_recruitment_distribution()` work from a length edge of 0", {
   # The gamma CDF is 0 at 0, so each bin holds the gamma probability between
@@ -568,6 +590,32 @@ test_that("`initialize_fims()` refuses catch-at-length fleets whose data and mod
   expect_error(
     object = initialize_fims(cal_default_parameters, mature_link_frame),
     regexp = "lengthcomp_mature_proportion.*not\\s+fit"
+  )
+  # Population length bins with a 5th bin, 45 mm, that no fleet's
+  # compositions have. Its weight and terminal molt rows copy the 40 mm bin.
+  wide_bin_data <- dplyr::bind_rows(
+    cal_data,
+    cal_data |>
+      dplyr::filter(
+        type %in% c("weight_at_length", "terminal_molt_probability_at_length"),
+        length == 40
+      ) |>
+      dplyr::mutate(length = 45),
+    tibble::tibble(
+      type = "length_bin", fleet = NA_character_, age = NA_real_,
+      length = c(cal_lengths, 45), maturity = NA_character_,
+      timing = NA_real_, observed = NA_real_, unit = NA_character_,
+      uncertainty = NA_character_
+    )
+  )
+  wide_bin_frame <- FIMSFrame(wide_bin_data)
+  #' @description Test that initialize_fims() errors when the population length bins from `length_bin` rows differ from a fleet's composition bins.
+  expect_error(
+    object = initialize_fims(
+      setup_default_parameters(wide_bin_frame, model_type = "CatchAtLength"),
+      wide_bin_frame
+    ),
+    regexp = "not on the\\s+population length bins"
   )
   no_retention <- dplyr::filter(
     cal_default_parameters,

@@ -753,7 +753,7 @@ setup_default_AgeSpecific <- function(
 #'   scale, with 1 row per length bin.
 #' @noRd
 setup_default_LengthSpecific <- function(data) {
-  lengths <- get_lengths(data)
+  lengths <- catch_at_length_lengths(data)
   setup_default_parameters_template(n_parameters = length(lengths)) |>
     dplyr::mutate(
       module_type = "LengthSpecific",
@@ -1402,7 +1402,7 @@ setup_default_Depletion <- function(
 #' @noRd
 setup_default_catch_at_length_parameters <- function(data) {
   fleets <- get_fleets(data)
-  lengths <- get_lengths(data)
+  lengths <- catch_at_length_lengths(data)
   years <- get_start_year(data):get_end_year(data)
   midpoint_length <- stats::median(lengths)
 

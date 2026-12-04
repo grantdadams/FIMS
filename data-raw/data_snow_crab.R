@@ -109,6 +109,13 @@ data_rows <- function(type, fleet, timing, length, maturity, observed, unit,
 
 # Data ---------------------------------------------------------------------
 
+# Population length bins: the lower edges of the GMACS size classes. The
+# model predicts every fleet's compositions on these bins.
+length_bin_rows <- data_rows(
+  "length_bin", NA_character_, NA_real_, lower_edges, NA_character_,
+  NA_real_, NA_character_, NA_character_
+)
+
 # Weight at length: row 1 of the GMACS weight matrix is mature, row 2
 # immature.
 weight_rows <- dplyr::bind_rows(
@@ -235,8 +242,8 @@ growth_rows <- data_rows(
 )
 
 data_snow_crab <- dplyr::bind_rows(
-  weight_rows, terminal_molt_rows, catch_rows, index_rows, composition_rows,
-  growth_rows
+  length_bin_rows, weight_rows, terminal_molt_rows, catch_rows, index_rows,
+  composition_rows, growth_rows
 )
 
 if (saved_data_changed(data_snow_crab, "data_snow_crab")) {
