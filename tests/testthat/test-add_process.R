@@ -653,6 +653,15 @@ test_that("`add_process()` returns correct error messages for a process by age",
     ),
     regexp = "fixed\\s+term\\s+in\\s+year"
   )
+  #' @description Test that `add_process()` errors for a fixed term in year on a process by age before it groups the years, even when the breaks put every year in 1 group.
+  expect_error(
+    object = add_process(
+      log_m_by_age,
+      log_M ~ cut(year, c(-Inf, 2000, Inf)) + (1 | age),
+      module_name = "Population"
+    ),
+    regexp = "fixed\\s+term\\s+in\\s+year"
+  )
   # 1 row per age, but with a year.
   init_naa_with_timing <- dplyr::mutate(
     parameters_with_init_naa,
@@ -676,11 +685,49 @@ test_that("`add_process()` returns correct error messages for a process by age",
     ),
     regexp = "set\\s+its\\s+`timing`\\s+to\\s+`NA`"
   )
+  #' @description Test that `add_process()` does not suggest `(1 | age:year)` for a target the model reads by age only.
+  error_text <- tryCatch(
+    add_process(
+      init_naa_with_timing,
+      log_init_naa ~ rw(1 | age),
+      module_name = "Population"
+    ),
+    error = conditionMessage
+  )
+  expect_no_match(error_text, "age:year", fixed = TRUE)
+  # log_M for 1 year has 1 row per age, but the model always reads log_M by
+  # year and age.
+  log_m_one_year <- small_parameters |>
+    dplyr::bind_rows(tibble::tibble(
+      module_name = "Population",
+      label = "log_M",
+      timing = 1L,
+      age = 1:3,
+      value = log(0.2),
+      estimation_type = "fixed_effects"
+    ))
+  #' @description Test that `add_process()` points to `(1 | age:year)` and does not suggest setting `timing` to NA for `log_M`, which the model reads by year and age.
+  error_text <- tryCatch(
+    add_process(log_m_one_year, log_M ~ rw(1 | age), module_name = "Population"),
+    error = conditionMessage
+  )
+  expect_match(error_text, "age:year", fixed = TRUE)
+  expect_no_match(error_text, "set\\s+its")
   #' @description Test that `add_process()` errors for a process by age on a target that does not vary by age.
   expect_error(
     object = add_process(
       small_parameters,
       log_q ~ rw(1 | age),
+      module_name = "Fleet",
+      fleet = "survey1"
+    ),
+    regexp = "does\\s+not\\s+vary\\s+by\\s+age"
+  )
+  #' @description Test that `add_process()` says a target does not vary by age before it checks the fixed term of a process by age.
+  expect_error(
+    object = add_process(
+      small_parameters,
+      log_q ~ cut(year, c(-Inf, 3, Inf)) + ar1(1 | age),
       module_name = "Fleet",
       fleet = "survey1"
     ),
