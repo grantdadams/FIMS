@@ -76,17 +76,27 @@
 #'
 #' A random term by age is for a target with 1 row per age and no years, such
 #' as `logit_sel_at_age` or `log_init_naa`. A target that also varies by year,
-#' such as the default `log_M`, is an error, because a 2D process is not
-#' implemented. With `estimation_type = "fixed_effects"`, a random walk by age
-#' is a smoothness penalty on the differences between ages. A penalty with
-#' weight w, `w * sum(diff(x)^2) / 2`, equals the negative log density of a
-#' random walk with sd = 1 / sqrt(w), up to a constant.
+#' such as the default `log_M`, is an error. Use `(1 | age:year)` for an iid
+#' process by age and year. With `estimation_type = "fixed_effects"` and a
+#' constant sd, a random walk by age is a smoothness penalty on the
+#' differences between neighboring ages. A penalty with weight w,
+#' `w * sum(diff(x)^2) / 2`, equals the negative log density of a random walk
+#' with sd = 1 / sqrt(w), up to a constant.
 #'
-#' An estimated process SD on `logit_sel_at_age` needs a selectivity curve
-#' that does not saturate. Where selectivity is near 1, the data hardly
-#' inform the logit values, so the SD and those values can drift together.
-#' If the curve saturates, hold the SD constant
-#' (`estimation_type = "constant"`).
+#' On `logit_sel_at_age` the process is on the logit scale. GMACS, the
+#' size-structured model used for Alaska crab assessments, penalizes
+#' differences in log selectivity instead. The 2 are close where selectivity
+#' is small. Near 1, logit differences are large and log differences are
+#' near 0, so the logit penalty flattens the curve more.
+#'
+#' On `log_init_naa` the plus group is part of the process, so the step from
+#' the age before it into the plus group is penalized like any other step. A
+#' small sd pulls the numbers at those 2 ages toward each other.
+#'
+#' An estimated process SD on `logit_sel_at_age` needs selectivity that is
+#' not near 1 at most ages. Near 1, the data hardly inform the logit values,
+#' so the SD and those values can drift together. Then hold the SD constant,
+#' e.g., `sd = list(value = 0.5, estimation_type = "constant")`.
 #'
 #' @param parameters The parameter tibble.
 #' @param formula `target ~ fixed term + random term`. See Details for the
@@ -115,7 +125,8 @@
 #'     module_name = "Fleet", fleet = "fleet1"
 #'   )
 #' # Smooth age-specific survey selectivity: a penalized random walk by age.
-#' # The oldest age stays constant and sets the scale of selectivity.
+#' # The oldest age stays constant and is left out of the random walk. The
+#' # other ages can settle below it, and log_q then takes up the scale.
 #' parameters |>
 #'   dplyr::filter(!(module_name == "Selectivity" & fleet == "survey1")) |>
 #'   dplyr::bind_rows(
@@ -252,9 +263,10 @@ check_process <- function(parameters, formula, module_name, fleet,
   if (random_grouping == "age" &&
     "year" %in% formula_terms[["fixed_variables"]]) {
     cli::cli_abort(c(
-      "x" = "A process by age cannot have a fixed term in year.",
+      "x" = "{.val {target}} has a process by age, so it cannot have a fixed
+      term in year.",
       "i" = "A process by age is for a target with 1 row per age and no
-      years. A 2D process is not implemented.",
+      years.",
       "i" = "Use a fixed term in age, e.g., {.code cut(age, c(-Inf, 5, Inf))}."
     ))
   }
@@ -279,15 +291,20 @@ check_process <- function(parameters, formula, module_name, fleet,
   }
   if (random_grouping == "age" &&
     (any(!is.na(rows[["timing"]])) || anyDuplicated(rows[["age"]]) > 0)) {
+    has_one_row_per_age <- anyDuplicated(rows[["age"]]) == 0
     cli::cli_abort(c(
-      "x" = "{.val {target}} varies by year and by age, so it cannot take a
-      process by age.",
+      "x" = "{.val {target}} has a {.var timing} or more than 1 row per age,
+      so it cannot take a process by age.",
       "i" = "A process by age needs 1 row per age and no years
-      ({.var timing} of {.code NA}). A 2D process is not implemented. Use
-      {.code (1 | age:year)} for an iid process by age and year.",
-      "i" = "Count the rows by year and age with
-      {.code dplyr::filter(parameters, label == \"{target}\") |>
-      dplyr::count(timing, age)}."
+      ({.var timing} of {.code NA}). Use {.code (1 | age:year)} for an iid
+      process by age and year.",
+      "i" = if (has_one_row_per_age) {
+        "It has 1 row per age. If it does not vary by year, set its
+        {.var timing} to {.code NA}."
+      },
+      "i" = "Count the rows by fleet, year and age with
+      {.code dplyr::filter(parameters, module_name == \"{module_name}\",
+      label == \"{target}\") |> dplyr::count(fleet, timing, age)}."
     ))
   }
   if (process_structure == "rw" && length(unique(group)) > 1) {
@@ -308,8 +325,9 @@ check_process <- function(parameters, formula, module_name, fleet,
       of that block would not be estimable. Every block needs an estimated
       value.",
       "i" = "Compare the blocks with the estimation types with
-      {.code dplyr::filter(parameters, label == \"{target}\") |>
-      dplyr::count(timing, age, estimation_type)}."
+      {.code dplyr::filter(parameters, module_name == \"{module_name}\",
+      label == \"{target}\") |> dplyr::count(fleet, timing, age,
+      estimation_type)}."
     ))
   }
   if (estimation_type == "fixed_effects" && sd[["estimation_type"]] != "constant") {
@@ -683,7 +701,7 @@ parse_random_term <- function(formula_term) {
       "x" = "{.code {process_structure}()} groups by
       {.val {random_grouping}}.",
       "i" = "An AR1 process or random walk varies by year or by age, not
-      both. A 2D process is not implemented.",
+      both.",
       "i" = "Use {.code (1 | age:year)} for an iid process by age and year."
     ))
   }
