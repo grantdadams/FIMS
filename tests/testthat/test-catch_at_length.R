@@ -592,6 +592,25 @@ test_that("`FIMSFrame()` and `initialize_fims()` refuse inconsistent catch-at-le
     object = FIMSFrame(staged_catch_data),
     regexp = "pot_fleet.*has catch and length\\s+compositions by maturity stage"
   )
+
+  mixed_index_data <- cal_data
+  is_index_row <- mixed_index_data[["type"]] == "index"
+  mixed_index_data[["maturity"]][which(is_index_row)[1]] <- NA
+  #' @description Test that FIMSFrame() errors when a fleet's index rows mix maturity stages, rather than reading every row as the first row's stage.
+  expect_error(
+    object = FIMSFrame(mixed_index_data),
+    regexp = "index rows of.*survey_fleet.*more than 1"
+  )
+
+  unknown_family_data <- cal_data
+  is_retained_catch <- unknown_family_data[["type"]] == "catch_retained"
+  unknown_family_data[["uncertainty"]][is_retained_catch] <-
+    "~ dunknown(meanlog = log_catch_retained_expected, sdlog = 0.05)"
+  #' @description Test that FIMSFrame() errors on a retained catch formula with a distribution it does not have.
+  expect_error(
+    object = FIMSFrame(unknown_family_data),
+    regexp = "not valid distribution\\s+formulas"
+  )
 })
 
 test_that("`FIMSFrame()` refuses catch-at-length biology rows it cannot use", {
