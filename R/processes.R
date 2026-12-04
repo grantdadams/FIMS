@@ -22,10 +22,10 @@
 #'    `timing`) and `age`.
 #' 4. With no random term, the fixed term says which rows share 1 estimate.
 #'    With a random term, it defines the `expected_mean` the process values
-#'    vary around, and each non-constant row is its own process value.
-#' 5. `estimation_type` of the target's rows, or of its non-constant rows
-#'    when some are constant: "random_effects" (integrated, the default with
-#'    a random term) or "fixed_effects" (penalized).
+#'    vary around, and each estimated row is its own process value.
+#' 5. `estimation_type` of the target's rows, or of its estimated rows when
+#'    some are constant: "random_effects" (integrated, the default with a
+#'    random term) or "fixed_effects" (penalized).
 #' 6. `sd` and `rho` are lists with `value` and `estimation_type`.
 #' 7. For `rw()`, the first estimated row (usually the first year) is a fixed
 #'    effect and there is no `expected_mean`.
@@ -33,22 +33,25 @@
 #'    random term, each `expected_mean` starts from the mean of the estimated
 #'    values in its block, and the process values keep their own starting
 #'    values.
-#' 9. A constant row is not part of the process. The process keeps it
-#'    constant and leaves it out of its density, whatever its
-#'    `distribution_type`, e.g., `log_Fmort` at -200 in a year with no catch.
-#'    An AR1 process or random walk steps over it. Across k years the random
-#'    walk SD is sd * sqrt(k), and the AR1 correlation is rho^k with
-#'    conditional SD sd * sqrt((1 - rho^(2k)) / (1 - rho^2)). k is the
-#'    difference of the years, so years that are not consecutive also count
-#'    as k steps. A process with only 1 estimated value must hold its mean,
-#'    sd and rho constant, so it is a penalty on that value. Blocks with no
-#'    random term cannot mix constant and
-#'    estimated rows. A prior ([add_priors()]) is different: it still scores
-#'    a constant value. A known value with a prior is still informative, and
-#'    a likelihood profile, which holds the profiled value constant, keeps the
-#'    prior. A constant is not a process value, so a process steps over it.
-#'    Holding a process value constant to profile it therefore leaves it out
-#'    of the process.
+#' 9. A constant row, e.g., `log_Fmort` at -200 in a year with no catch, is
+#'    not part of the process. The process keeps it constant and leaves it out
+#'    of its density, whatever its `distribution_type`. An AR1 process or
+#'    random walk steps across it. Across k years the random walk SD is
+#'    sd * sqrt(k), and the AR1 correlation is rho^k with conditional SD
+#'    sd * sqrt((1 - rho^(2k)) / (1 - rho^2)). k is the difference of the
+#'    years. `initialize_fims()` warns when a process with constant rows
+#'    estimates its mean, sd or rho, because the constant rows do not inform
+#'    them. Blocks with no random term cannot mix constant and estimated rows.
+#' 10. A process with only 1 estimated value must hold its mean, sd and rho
+#'    constant. An iid or AR1 process is then a penalty on that value. A
+#'    random walk on 1 value has no density term. A process that estimates its
+#'    sd or rho also needs a block with at least 2 estimated values, because
+#'    a mean estimated for 1 value fits it exactly.
+#' 11. A prior ([add_priors()]) still scores a constant value, so a
+#'    likelihood profile, which holds the profiled value constant, keeps the
+#'    prior. A profile over a process value leaves that value out of the
+#'    process. `input[["map"]]` cannot change which values of a process are
+#'    constant. Change `estimation_type` in the parameter tibble instead.
 #'
 #' @details
 #' The formula describes 1 parameter, the target. Its right side has a fixed
@@ -70,8 +73,8 @@
 #'   forms.
 #' @param module_name,fleet Which module the target belongs to.
 #' @param estimation_type,estimation_status Estimation type of the target's
-#'   rows when there is a random term, or of its non-constant rows when some
-#'   are constant.
+#'   rows when there is a random term, or of its estimated rows when some are
+#'   constant.
 #' @param sd,rho Starting value and estimation type of the process SD (on the
 #'   natural scale, > 0) and AR1 correlation (between -1 and 1).
 #' @return The parameter tibble with the target's rows replaced and the

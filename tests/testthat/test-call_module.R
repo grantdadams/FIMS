@@ -375,8 +375,8 @@ test_that("every likelihood family and process structure has a tape that matches
   )
   # Steps are NULL when the values are 1 step apart (process_steps()). When
   # a constant year is left out, the step across it is 2. An AR1 process
-  # then uses rho and the sd across 2 steps, and a random walk uses the sd
-  # across 2 steps. process_densities() gives steps only to these 2
+  # then uses rho^2 and the conditional sd across 2 steps, and a random walk
+  # uses sd * sqrt(2). process_densities() gives steps only to these 2
   # structures, so iid is taped with steps of 1 only. Steps are data, so
   # they are not taped.
   step_cases <- list("steps of 1" = NULL, "a step of 2" = c(1, 2, 1, 1))

@@ -24,8 +24,8 @@ forms.}
 \item{module_name, fleet}{Which module the target belongs to.}
 
 \item{estimation_type, estimation_status}{Estimation type of the target's
-rows when there is a random term, or of its non-constant rows when some
-are constant.}
+rows when there is a random term, or of its estimated rows when some are
+constant.}
 
 \item{sd, rho}{Starting value and estimation type of the process SD (on the
 natural scale, > 0) and AR1 correlation (between -1 and 1).}
@@ -44,10 +44,10 @@ Rules:
 \code{timing}) and \code{age}.
 \item With no random term, the fixed term says which rows share 1 estimate.
 With a random term, it defines the \code{expected_mean} the process values
-vary around, and each non-constant row is its own process value.
-\item \code{estimation_type} of the target's rows, or of its non-constant rows
-when some are constant: "random_effects" (integrated, the default with
-a random term) or "fixed_effects" (penalized).
+vary around, and each estimated row is its own process value.
+\item \code{estimation_type} of the target's rows, or of its estimated rows when
+some are constant: "random_effects" (integrated, the default with a
+random term) or "fixed_effects" (penalized).
 \item \code{sd} and \code{rho} are lists with \code{value} and \code{estimation_type}.
 \item For \code{rw()}, the first estimated row (usually the first year) is a fixed
 effect and there is no \code{expected_mean}.
@@ -55,22 +55,25 @@ effect and there is no \code{expected_mean}.
 random term, each \code{expected_mean} starts from the mean of the estimated
 values in its block, and the process values keep their own starting
 values.
-\item A constant row is not part of the process. The process keeps it
-constant and leaves it out of its density, whatever its
-\code{distribution_type}, e.g., \code{log_Fmort} at -200 in a year with no catch.
-An AR1 process or random walk steps over it. Across k years the random
-walk SD is sd * sqrt(k), and the AR1 correlation is rho^k with
-conditional SD sd * sqrt((1 - rho^(2k)) / (1 - rho^2)). k is the
-difference of the years, so years that are not consecutive also count
-as k steps. A process with only 1 estimated value must hold its mean,
-sd and rho constant, so it is a penalty on that value. Blocks with no
-random term cannot mix constant and
-estimated rows. A prior (\code{\link[=add_priors]{add_priors()}}) is different: it still scores
-a constant value. A known value with a prior is still informative, and
-a likelihood profile, which holds the profiled value constant, keeps the
-prior. A constant is not a process value, so a process steps over it.
-Holding a process value constant to profile it therefore leaves it out
-of the process.
+\item A constant row, e.g., \code{log_Fmort} at -200 in a year with no catch, is
+not part of the process. The process keeps it constant and leaves it out
+of its density, whatever its \code{distribution_type}. An AR1 process or
+random walk steps across it. Across k years the random walk SD is
+sd * sqrt(k), and the AR1 correlation is rho^k with conditional SD
+sd * sqrt((1 - rho^(2k)) / (1 - rho^2)). k is the difference of the
+years. \code{initialize_fims()} warns when a process with constant rows
+estimates its mean, sd or rho, because the constant rows do not inform
+them. Blocks with no random term cannot mix constant and estimated rows.
+\item A process with only 1 estimated value must hold its mean, sd and rho
+constant. An iid or AR1 process is then a penalty on that value. A
+random walk on 1 value has no density term. A process that estimates its
+sd or rho also needs a block with at least 2 estimated values, because
+a mean estimated for 1 value fits it exactly.
+\item A prior (\code{\link[=add_priors]{add_priors()}}) still scores a constant value, so a
+likelihood profile, which holds the profiled value constant, keeps the
+prior. A profile over a process value leaves that value out of the
+process. \code{input[["map"]]} cannot change which values of a process are
+constant. Change \code{estimation_type} in the parameter tibble instead.
 }
 }
 \details{
