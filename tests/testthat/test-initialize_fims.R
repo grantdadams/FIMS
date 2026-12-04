@@ -735,6 +735,9 @@ test_that("`initialize_fims()` scores processes by age without the constant olde
   jnll_without_process <- get_jnll(parameters, data_10_years)
   process_sd <- 0.4
   rho <- 0.5
+  # The mean, sd and rho are held constant, so the process estimates none of
+  # its own parameters and initialize_fims() does not warn about the constant
+  # oldest age.
   get_process_nll <- function(formula, estimation_type) {
     with_process <- add_process(
       parameters,
@@ -744,7 +747,10 @@ test_that("`initialize_fims()` scores processes by age without the constant olde
       estimation_type = estimation_type,
       sd = list(value = process_sd, estimation_type = "constant"),
       rho = list(value = rho, estimation_type = "constant")
-    )
+    ) |>
+      dplyr::mutate(estimation_type = dplyr::if_else(
+        label == "expected_mean", "constant", estimation_type
+      ))
     get_jnll(with_process, data_10_years) - jnll_without_process
   }
 

@@ -720,8 +720,8 @@ test_that("`get_obj()` stops when a fit's input gives a model with other paramet
 })
 
 test_that("`fit_fims()` fits a random walk by age on age-specific selectivity", {
-  # Default AgeSpecific survey selectivity, whose constant oldest age sets
-  # the scale. The process sd is held constant (see ?add_process).
+  # Default AgeSpecific survey selectivity, whose oldest age is constant at
+  # logit 10. The process sd is held constant (see ?add_process).
   age_specific_parameters <- default_parameters |>
     dplyr::filter(!(module_name == "Selectivity" & fleet %in% "survey1")) |>
     dplyr::bind_rows(
@@ -765,11 +765,8 @@ test_that("`fit_fims()` fits a random walk by age on age-specific selectivity", 
     selectivity <- get_selectivity(fit)
     estimated_ages <- selectivity[["estimation_type"]] != "constant"
     estimated_selectivity <- stats::plogis(selectivity[["estimated"]])
-    #' @description Test that `fit_fims()` converges with a penalized or integrated random walk by age on age-specific selectivity.
-    expect_equal(
-      object = get_opt(fit)[["convergence"]],
-      expected = 0L
-    )
+    #' @description Test that `fit_fims()` passes every convergence check with a penalized or integrated random walk by age on age-specific selectivity.
+    expect_false(any(get_convergence(fit)[["severity"]] == "FAIL"))
     #' @description Test that a random walk by age gives finite estimates for every age.
     expect_true(all(is.finite(selectivity[["estimated"]])))
     #' @description Test that a random walk by age gives finite standard errors for every estimated age.
@@ -785,16 +782,17 @@ test_that("`fit_fims()` fits a random walk by age on age-specific selectivity", 
       expected = 1L
     )
     # The constant age 12 is left out of the random walk, so the estimated
-    # ages settle at a plateau logit around 2 and log_q absorbs the scale.
-    # Dividing by the plateau mean compares the relative shape to the true
-    # curve.
-    #' @description Test that a random walk by age recovers the shape of the true logistic survey selectivity within 0.1 after scaling by the plateau mean.
+    # ages settle at a plateau logit of 1.2 to 2.3 and log_q absorbs the
+    # scale. Dividing by the plateau mean compares the relative shape to the
+    # true curve. The fit with no process differs by 0.095, so 0.05 tells the
+    # 2 apart.
+    #' @description Test that a random walk by age recovers the shape of the true logistic survey selectivity within 0.05 after scaling by the plateau mean.
     expect_equal(
       object = estimated_selectivity[estimated_ages] /
         mean(estimated_selectivity[plateau_ages]),
       expected = true_selectivity[estimated_ages] /
         mean(true_selectivity[plateau_ages]),
-      tolerance = 0.1
+      tolerance = 0.05
     )
   }
   clear()
