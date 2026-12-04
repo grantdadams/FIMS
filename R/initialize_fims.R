@@ -455,6 +455,69 @@ check_initialize_inputs <- function(parameters, data) {
   if ("VonBertalanffySchnute" %in% growth[["module_type"]]) {
     validate_von_bertalanffy_schnute_growth_inputs(growth)
   }
+  if ("LinearGammaIncrement" %in% growth[["module_type"]]) {
+    validate_linear_gamma_increment_growth_inputs(
+      growth,
+      n_lengths = length(catch_at_length_lengths(data))
+    )
+  }
+  invisible(TRUE)
+}
+
+#' Check the linear gamma increment growth rows
+#'
+#' The recruit mean length and scale must be positive, because they are
+#' estimated on the log scale. The number of length bins recruits can enter
+#' is data, so it must be a constant whole number from 1 to the number of
+#' population length bins.
+#'
+#' @param growth The Growth rows of the parameter tibble.
+#' @param n_lengths The number of population length bins.
+#' @noRd
+validate_linear_gamma_increment_growth_inputs <- function(growth, n_lengths) {
+  check_growth_rows <- "Check the Growth rows with
+    {.code dplyr::filter(parameters, module_name == \"Growth\")}."
+  missing_labels <- setdiff(
+    c("recruit_mean_length", "recruit_scale", "max_recruit_length_bin"),
+    growth[["label"]]
+  )
+  if (length(missing_labels) > 0) {
+    cli::cli_abort(c(
+      "x" = "LinearGammaIncrement growth gives the length distribution of
+      recruits, but {.val {missing_labels}} {?is/are} missing.",
+      "i" = "{.fn setup_default_Growth} writes them. Give them when you write
+      the Growth rows yourself.",
+      "i" = check_growth_rows
+    ))
+  }
+  for (label in c("recruit_mean_length", "recruit_scale")) {
+    value <- growth[["value"]][growth[["label"]] == label]
+    if (!all(is.finite(value)) || any(value <= 0)) {
+      cli::cli_abort(c(
+        "x" = "The LinearGammaIncrement {.val {label}} is {.val {value}}.",
+        "i" = "{label} must be > 0.",
+        "i" = check_growth_rows
+      ))
+    }
+  }
+  max_bin_rows <- dplyr::filter(
+    growth,
+    .data[["label"]] == "max_recruit_length_bin"
+  )
+  max_bin <- max_bin_rows[["value"]]
+  is_estimated <- max_bin_rows[["estimation_type"]] %in%
+    c("fixed_effects", "random_effects")
+  if (length(max_bin) != 1 || any(is_estimated) || !is.finite(max_bin) ||
+    max_bin %% 1 != 0 || max_bin < 1 || max_bin > n_lengths) {
+    cli::cli_abort(c(
+      "x" = "The LinearGammaIncrement {.val max_recruit_length_bin} has
+      {.val {nrow(max_bin_rows)}} row{?s} with value{?s} {.val {max_bin}}.",
+      "i" = "Give 1 constant row with a whole number from 1 to the number of
+      population length bins ({.val {n_lengths}}). Recruits enter the
+      smallest bins up to it.",
+      "i" = check_growth_rows
+    ))
+  }
   invisible(TRUE)
 }
 

@@ -67,46 +67,6 @@ numbers_per_recruit <- function(mortality_M) {
   survival_to_age
 }
 
-#' Gamma length distribution of recruits
-#'
-#' Integrates a gamma distribution with shape `recruit_gamma_shape /
-#' recruit_gamma_scale` and scale `recruit_gamma_scale` over the first
-#' `max_recruit_length_bin` population length bins and normalizes to sum to 1
-#' (`calc_recruitment_size_distribution` in GMACS).
-#'
-#' @param length_edges Population length-bin edges (`n_lengths + 1`).
-#' @param recruit_gamma_shape Mean length of recruits (mm, `ra` in GMACS).
-#' @param recruit_gamma_scale Scale of the gamma distribution (mm, `rb` in
-#'   GMACS).
-#' @param max_recruit_length_bin Number of length bins recruits can enter.
-#' @return Vector of proportions of length `n_lengths` summing to 1.
-#' @noRd
-gamma_length_recruitment_distribution <- function(length_edges,
-                                                  recruit_gamma_shape,
-                                                  recruit_gamma_scale,
-                                                  max_recruit_length_bin) {
-  # RTMB: lets `x[i] <- value` store AD values in a plain vector.
-  "[<-" <- RTMB::ADoverload("[<-")
-  n_lengths <- length(length_edges) - 1L
-  max_bin <- as.integer(round(max_recruit_length_bin))
-  shape <- recruit_gamma_shape / recruit_gamma_scale
-  # The gamma CDF is 0 at an edge of 0. RTMB::pgamma() gives that value, but
-  # its derivative with respect to the shape is NaN there, which makes every
-  # gradient NaN. So it is called only at positive edges. The edges are data,
-  # so the tape is the same for any parameter values.
-  is_positive_edge <- length_edges > 0
-  cumulative <- numeric(n_lengths + 1L)
-  cumulative[is_positive_edge] <- RTMB::pgamma(
-    length_edges[is_positive_edge] / recruit_gamma_scale,
-    shape = shape
-  )
-  bin_mass <- diff(cumulative)
-  if (max_bin < n_lengths) {
-    bin_mass[(max_bin + 1L):n_lengths] <- 0
-  }
-  bin_mass / sum(bin_mass)
-}
-
 # Recruitment processes
 #
 # A process gives log recruitment in a year from that year's value of its

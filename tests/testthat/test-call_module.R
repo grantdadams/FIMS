@@ -374,25 +374,26 @@ test_that("every growth type in `growth_modules` runs, and its tape matches plai
   }
 })
 
-test_that("GammaLength recruitment by length bin has a tape that matches plain R", {
-  # catch_at_length_dynamics() calls gamma_length_recruitment_distribution()
-  # directly, not through a table, with the exp() of its 2 parameters. The
-  # length bins of data_big start at 0, where the gamma CDF is 0. A mean of
-  # 75 and a scale of 10 put recruits in each of the first 3 bins of 50, so
-  # every bin recruits can enter has a derivative to check.
+test_that("the recruit length distribution has a tape that matches plain R", {
+  # linear_gamma_increment_growth() calls gamma_length_recruitment_distribution()
+  # with the exp() of its 2 recruit parameters. The length bins of data_big
+  # start at 0, where the gamma CDF is 0. A mean of 75 and a scale of 10 put
+  # recruits in each of the first 3 bins of 50, so every bin recruits can
+  # enter has a derivative to check. The default scale of 1 in the growth
+  # test above puts almost all of them in 1 bin.
   length_edges <- FIMS:::length_bin_edges(length_bins)
   evaluate <- function(taped) {
     FIMS:::gamma_length_recruitment_distribution(
       length_edges,
-      recruit_gamma_shape = exp(taped[["log_recruit_alpha"]]),
-      recruit_gamma_scale = exp(taped[["log_recruit_beta"]]),
+      recruit_mean_length = exp(taped[["log_recruit_mean_length"]]),
+      recruit_scale = exp(taped[["log_recruit_scale"]]),
       max_recruit_length_bin = 3
     )
   }
   expect_tape_matches_r(
     evaluate,
-    list(log_recruit_alpha = log(75), log_recruit_beta = log(10)),
-    "GammaLength recruitment"
+    list(log_recruit_mean_length = log(75), log_recruit_scale = log(10)),
+    "recruit length distribution"
   )
 })
 

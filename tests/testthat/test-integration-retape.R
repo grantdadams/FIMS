@@ -734,33 +734,34 @@ test_that("the catch-at-length tape is valid away from the start", {
   # constant by default. Here they are estimated with the other parameters
   # of the catch-at-length model. Its retained catch, discarded catch,
   # survey index and length compositions all depend on them. Recruits enter
-  # with a gamma size distribution whose shape is alpha / beta. With seed 4,
-  # log_recruit_alpha and log_recruit_beta move in opposite directions, so
-  # the shape changes at the perturbed point. With seed 1 they move
-  # together, and a shape frozen on the tape would not be found.
+  # with a gamma size distribution whose shape is the mean length / scale.
+  # With seed 4, log_recruit_mean_length and log_recruit_scale move in
+  # opposite directions, so the shape changes at the perturbed point. With
+  # seed 1 they move together, and a shape frozen on the tape would not
+  # be found.
   retape <- cal_parameters |>
     dplyr::mutate(
       estimation_type = dplyr::if_else(
         label %in% c(
-          "log_recruit_alpha", "log_recruit_beta", "log_M_immature_offset"
+          "recruit_mean_length", "recruit_scale", "log_M_immature_offset"
         ),
         "fixed_effects", estimation_type
       )
     ) |>
     retape_difference(cal_frame, seed = 4)
 
-  #' @description Test that log_recruit_alpha and log_recruit_beta move in opposite directions in the catch-at-length case, so the gamma shape of recruit sizes changes.
+  #' @description Test that log_recruit_mean_length and log_recruit_scale move in opposite directions in the catch-at-length case, so the gamma shape of recruit sizes changes.
   expect_lt(
-    object = retape[["move"]][["Recruitment.log_recruit_alpha"]] *
-      retape[["move"]][["Recruitment.log_recruit_beta"]],
+    object = retape[["move"]][["Growth.log_recruit_mean_length"]] *
+      retape[["move"]][["Growth.log_recruit_scale"]],
     expected = 0
   )
   #' @description Test that the catch-at-length tape equals a new tape at a perturbed point, with recruitment, its size distribution, M, initial numbers at length, retention, fishing mortality and catchability estimated.
   expect_retape_matches(
     retape,
     nonzero_gradient = c(
-      "Recruitment.log_r", "Recruitment.log_recruit_alpha",
-      "Recruitment.log_recruit_beta", "Population.log_M",
+      "Recruitment.log_r", "Growth.log_recruit_mean_length",
+      "Growth.log_recruit_scale", "Population.log_M",
       "Population.log_M_immature_offset", "Population.log_init_nal_immature",
       "Population.log_init_nal_mature", "Retention.pot_fleet.slope",
       "Fleet.pot_fleet.log_Fmort", "Fleet.survey_fleet.log_q"

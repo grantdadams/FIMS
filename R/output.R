@@ -186,15 +186,15 @@ parameter_rows <- function(input, obj, gradient, sdreport, values) {
       }
     }
   ))
-  # Reference ages are data in the model. They are listed as constants, with
-  # the other growth inputs.
-  reference_ages <- input[["tibble"]] |>
+  # Growth rows that are data in the model, such as the reference ages, are
+  # listed as constants, with the other growth inputs.
+  growth_data <- input[["tibble"]] |>
     dplyr::filter(
       .data[["module_name"]] == "Growth",
-      grepl("^reference_age", .data[["label"]])
+      .data[["label"]] %in% growth_data_labels
     ) |>
     dplyr::mutate(estimated = .data[["value"]], estimation_type = "constant")
-  dplyr::bind_rows(parameter_table, reference_ages) |>
+  dplyr::bind_rows(parameter_table, growth_data) |>
     dplyr::mutate(
       type = "vector",
       year = .data[["timing"]],

@@ -130,10 +130,9 @@ per_year <- function(value, n_years) {
 #' Module parameters evaluated with evaluate_by_year() or per_year() can.
 #' Growth, the stock-recruit parameters, and the depletion model's growth
 #' rate, carrying capacity, shape and initial depletion cannot, because the
-#' model reads them as 1 value, nor can the recruit size parameters and
-#' discard mortality of a catch-at-length model. Initial numbers at age or
-#' length and proportion female cannot, because the model reads them by age
-#' or length only.
+#' model reads them as 1 value, nor can discard mortality of a
+#' catch-at-length model. Initial numbers at age or length and proportion
+#' female cannot, because the model reads them by age or length only.
 #'
 #' @param label The parameter labels.
 #' @param module_name The modules they belong to.
@@ -144,8 +143,6 @@ can_vary_by_year <- function(label, module_name) {
     !(module_name == "Depletion" & !label %in% c("log_depletion", "log_sd")) &
     !label %in% c(
       "log_rzero", "logit_steep", "log_init_naa", "proportion_female",
-      "log_init_nal_immature", "log_init_nal_mature",
-      "log_recruit_alpha", "log_recruit_beta", "max_recruit_length_bin",
-      "discard_mortality"
+      "log_init_nal_immature", "log_init_nal_mature", "discard_mortality"
     )
 }

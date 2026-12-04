@@ -26,9 +26,12 @@ test_that("`linear_gamma_increment_growth()` produces a valid upper-triangular t
     length_edges = length_edges,
     length_midpoints = length_midpoints,
     observed_premolt_lengths = c(27.5, 32.5),
+    max_recruit_length_bin = 3,
     growth_intercept = 5.0,
     growth_slope = 0.1,
-    growth_scale = 0.75
+    growth_scale = 0.75,
+    log_recruit_mean_length = log(32.5),
+    log_recruit_scale = log(1)
   )
   transition <- growth_out[["growth_transition"]]
 
@@ -60,9 +63,9 @@ test_that("`gamma_length_recruitment_distribution()` sums to 1 and zeroes bins a
   length_edges <- c(25, 30, 35, 40, 45)
   rec_dist <- FIMS:::gamma_length_recruitment_distribution(
     length_edges = length_edges,
-    recruit_gamma_shape = 32.5,
-    recruit_gamma_scale = 1.0,
-    max_recruit_length_bin = 3L
+    recruit_mean_length = 32.5,
+    recruit_scale = 1.0,
+    max_recruit_length_bin = 3
   )
 
   #' @description Test that the recruitment length distribution sums to 1.
@@ -120,8 +123,57 @@ test_that("`catch_at_length_lengths()` reads the population length bins from `le
   )
 })
 
+test_that("recruits enter the population length bins set by the Growth recruit size rows", {
+  growth_value <- function(growth_label) {
+    cal_default_parameters |>
+      dplyr::filter(module_name == "Growth", label == growth_label) |>
+      dplyr::pull(value)
+  }
+  #' @description Test that the default recruit mean length is the midpoint of the 2nd population length bin, and recruits can enter the 3 smallest bins.
+  expect_equal(
+    object = c(
+      growth_value("recruit_mean_length"), growth_value("max_recruit_length_bin")
+    ),
+    expected = c((30 + 35) / 2, 3)
+  )
+  # Recruits of the first year enter at the end of it, so they are in the
+  # immature numbers at the start of year 2. Numbers at length are by year,
+  # then by length bin.
+  immature_in_year_2 <- function(parameters) {
+    report <- parameters |>
+      initialize_fims(data = cal_frame) |>
+      fit_fims(optimize = FALSE) |>
+      get_report()
+    report[["numbers_at_length_immature"]][[1]][length(cal_lengths) + seq_along(cal_lengths)]
+  }
+  one_bin_parameters <- cal_default_parameters |>
+    dplyr::mutate(
+      value = dplyr::if_else(label == "max_recruit_length_bin", 1, value)
+    )
+  recruit_cdf <- stats::pgamma(
+    c(cal_lengths, 45),
+    shape = growth_value("recruit_mean_length") / growth_value("recruit_scale"),
+    scale = growth_value("recruit_scale")
+  )
+  three_bin_distribution <- c(
+    diff(recruit_cdf)[1:3] / (recruit_cdf[4] - recruit_cdf[1]),
+    0
+  )
+  first_year_recruits <- cal_default_parameters |>
+    dplyr::filter(label == "log_r", timing == cal_years[1]) |>
+    dplyr::pull(value) |>
+    exp()
+  #' @description Test that putting all recruits in the smallest bin changes the immature numbers at length in year 2 by the first-year recruits times the change in the recruit length distribution.
+  expect_equal(
+    object = immature_in_year_2(one_bin_parameters) -
+      immature_in_year_2(cal_default_parameters),
+    expected = first_year_recruits * (c(1, 0, 0, 0) - three_bin_distribution),
+    tolerance = 1e-8
+  )
+})
+
 ## Edge handling ----
-test_that("`linear_gamma_increment_growth()` and `gamma_length_recruitment_distribution()` work from a length edge of 0", {
+test_that("`linear_gamma_increment_growth()` gives the growth transition and recruit length distribution from a length edge of 0", {
   # The gamma CDF is 0 at 0, so each bin holds the gamma probability between
   # its edges, divided by the probability over the bins that can be entered.
   length_edges <- c(0, 50, 100, 150)
@@ -129,9 +181,12 @@ test_that("`linear_gamma_increment_growth()` and `gamma_length_recruitment_distr
     length_edges = length_edges,
     length_midpoints = c(25, 75, 125),
     observed_premolt_lengths = numeric(0),
+    max_recruit_length_bin = 3,
     growth_intercept = 15,
     growth_slope = -0.05,
-    growth_scale = 0.75
+    growth_scale = 0.75,
+    log_recruit_mean_length = log(75),
+    log_recruit_scale = log(10)
   )
   # From the first bin, the mean postmolt length is 25 + 15 - 0.05 * 25.
   first_bin_shape <- (25 + 15 - 0.05 * 25) / 0.75
@@ -145,12 +200,7 @@ test_that("`linear_gamma_increment_growth()` and `gamma_length_recruitment_distr
   recruit_cdf <- stats::pgamma(length_edges, 75 / 10, scale = 10)
   #' @description Test that the recruitment length distribution from a first length edge of 0 is the gamma probability in each bin with shape mean / scale.
   expect_equal(
-    object = FIMS:::gamma_length_recruitment_distribution(
-      length_edges = length_edges,
-      recruit_gamma_shape = 75,
-      recruit_gamma_scale = 10,
-      max_recruit_length_bin = 3L
-    ),
+    object = growth_out[["recruit_length_distribution"]],
     expected = diff(recruit_cdf) / recruit_cdf[4],
     tolerance = 1e-12
   )
@@ -628,6 +678,47 @@ test_that("`initialize_fims()` refuses catch-at-length fleets whose data and mod
   )
 })
 
+test_that("`initialize_fims()` refuses recruit size rows it cannot use", {
+  with_growth_value <- function(growth_label, new_value) {
+    dplyr::mutate(
+      cal_default_parameters,
+      value = dplyr::if_else(label == growth_label, new_value, value)
+    )
+  }
+  #' @description Test that initialize_fims() errors when a recruit size row is missing from the Growth rows.
+  expect_error(
+    object = initialize_fims(
+      dplyr::filter(cal_default_parameters, label != "recruit_scale"),
+      cal_frame
+    ),
+    regexp = "recruit_scale.*missing"
+  )
+  #' @description Test that initialize_fims() errors when the recruit scale is 0, because it is estimated on the log scale.
+  expect_error(
+    object = initialize_fims(with_growth_value("recruit_scale", 0), cal_frame),
+    regexp = "recruit_scale.*must\\s+be\\s+>\\s+0"
+  )
+  #' @description Test that initialize_fims() errors when recruits can enter more length bins than the population has.
+  expect_error(
+    object = initialize_fims(
+      with_growth_value("max_recruit_length_bin", 5),
+      cal_frame
+    ),
+    regexp = "max_recruit_length_bin.*whole\\s+number\\s+from\\s+1"
+  )
+  estimated_max_bin <- cal_default_parameters |>
+    dplyr::mutate(
+      estimation_type = dplyr::if_else(
+        label == "max_recruit_length_bin", "fixed_effects", estimation_type
+      )
+    )
+  #' @description Test that initialize_fims() errors when the number of bins recruits can enter is estimated, because it is data.
+  expect_error(
+    object = initialize_fims(estimated_max_bin, cal_frame),
+    regexp = "max_recruit_length_bin.*1\\s+constant\\s+row"
+  )
+})
+
 test_that("`catch_at_length()` stops when growth returns a growth transition of the wrong size", {
   # Linear gamma growth that drops the last column of the transition, so
   # fish cannot molt into the largest length bin. Without the check, the
@@ -645,6 +736,26 @@ test_that("`catch_at_length()` stops when growth returns a growth transition of 
       initialize_fims(data = cal_frame) |>
       fit_fims(optimize = FALSE),
     regexp = "growth_transition.*of size 4 x 3"
+  )
+})
+
+test_that("`catch_at_length()` stops when growth returns a recruit length distribution of the wrong length", {
+  # Linear gamma growth that drops the largest bin of the recruit length
+  # distribution. Without the check, R recycles the 3 values over the 4 bins.
+  short_recruits <- FIMS:::growth_modules
+  short_recruits[["LinearGammaIncrement"]][["evaluate"]] <- function(...) {
+    growth <- FIMS:::linear_gamma_increment_growth(...)
+    growth[["recruit_length_distribution"]] <-
+      growth[["recruit_length_distribution"]][1:3]
+    growth
+  }
+  local_mocked_bindings(growth_modules = short_recruits)
+  #' @description Test that the catch-at-length model stops when the recruit length distribution does not have 1 value per population length bin.
+  expect_error(
+    object = cal_default_parameters |>
+      initialize_fims(data = cal_frame) |>
+      fit_fims(optimize = FALSE),
+    regexp = "recruit_length_distribution.*of length 3"
   )
 })
 
