@@ -63,8 +63,8 @@ depletion_dynamics <- function(depletion_parameters, model_data) {
   population_data <- model_data[["populations"]][[1]]
   catch <- population_data[["catch"]]
   # The module function takes the Depletion parameters other than
-  # log_init_depletion and log_depletion. The process sd is read by the
-  # process density.
+  # log_init_depletion and log_depletion. The process density reads the
+  # process sd.
   module_parameters <- depletion_parameters[setdiff(
     names(depletion_parameters),
     c("log_init_depletion", names(depletion_process_means))

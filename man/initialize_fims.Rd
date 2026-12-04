@@ -31,6 +31,12 @@ the tibble becomes the RTMB parameters, map and random effects
 (initialize_model_data()), and priors and processes become densities
 (initialize_densities()).
 }
+\details{
+The model type comes from the modules in the tibble. A tibble with
+Depletion rows, as from
+\code{setup_default_parameters(model_type = "SurplusProduction")}, gives a
+surplus production model. Any other tibble gives a catch-at-age model.
+}
 \examples{
 \dontrun{
 # Prepare data for FIMS model

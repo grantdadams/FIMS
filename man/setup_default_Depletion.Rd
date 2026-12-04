@@ -29,12 +29,17 @@ Expected depletion (biomass divided by carrying capacity K) at the start of
 the next year is
 \deqn{P_{t+1} = P_t + \frac{r}{m - 1} P_t (1 - P_t^{m - 1}) - \frac{C_t}{K},}
 where r is the growth rate, m the shape and C the total catch of all
-fleets, which is known and taken after production. From the second year
-on, log depletion is a random effect with normal process error around the
-log of the expected depletion. Depletion in the first year is the
-initial depletion, without process error. Each index is q times biomass
-at the start of the year, where log q is the mean of log(index / biomass)
-weighted by 1 / sd^2, its maximum likelihood estimate given biomass.
+fleets, which is known and taken after production. Growth per unit
+biomass near 0 is r / (m - 1), so r is the intrinsic growth rate only for
+the Schaefer model (m = 2). From the second year on, log depletion is a
+random effect with normal process error around the log of the expected
+depletion. Depletion in the first year is the initial depletion, without
+process error. Each index is q times biomass at the start of the year,
+where log q is the mean of log(index / biomass) weighted by 1 / sd^2, its
+maximum likelihood estimate given biomass. q is not a parameter, so the
+standard error of \code{catchability} comes from biomass only and leaves out
+the variance of log q given biomass. \code{glance()} counts 1 q per index in
+the number of parameters.
 
 The defaults are a Schaefer model (shape of 2) that starts unfished
 (initial depletion of 1). The starting values are a growth rate of 0.2 and

@@ -57,7 +57,7 @@ model_predictions <- function(parameters, model_data) {
 #' hyperparameters (log_sd, logit_rho), looked up by flat name
 #'
 #' The mean is 0, a parameter (expected_mean), or a population quantity
-#' (log_expected_recruitment for log_r, the log of the stock-recruit curve,
+#' (log_expected_recruitment, the log of the stock-recruit curve, for log_r,
 #' and log_expected_depletion for log_depletion).
 #'
 #' @param density_entry 1 entry of `model_data$densities`.

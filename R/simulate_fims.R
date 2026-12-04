@@ -177,11 +177,9 @@ write_simulated_data <- function(input, simulated) {
 
 #' Simulation self-test: simulate, refit, and compare with the truth
 #'
-#' The self-test is for catch-at-age models.
-#'
-#' Each data set is drawn after a call to set.seed(), so the self-test
-#' changes the state of the random number generator for the rest of the
-#' session.
+#' The self-test is for catch-at-age models. Each data set is drawn after a
+#' call to set.seed(), so the self-test changes the state of the random
+#' number generator for the rest of the session.
 #'
 #' @param fit A FIMSFit from fit_fims().
 #' @param number_of_simulations Number of simulated data sets.
@@ -189,7 +187,8 @@ write_simulated_data <- function(input, simulated) {
 #' @param seed Seed for the data sets: data set i uses seed + i.
 #' @return A tibble with 1 row per data set: convergence (nlminb code 0
 #'   and maximum gradient at most 0.01), and relative errors in
-#'   terminal spawning biomass, terminal depletion, mean recruitment and the
+#'   terminal spawning biomass, the terminal spawning biomass ratio
+#'   (`relative_error_terminal_depletion`), mean recruitment and the
 #'   largest relative error in spawning biomass over all years.
 #' @keywords diagnostics
 #' @export

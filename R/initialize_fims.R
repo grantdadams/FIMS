@@ -10,6 +10,11 @@
 #' (initialize_model_data()), and priors and processes become densities
 #' (initialize_densities()).
 #'
+#' The model type comes from the modules in the tibble. A tibble with
+#' Depletion rows, as from
+#' `setup_default_parameters(model_type = "SurplusProduction")`, gives a
+#' surplus production model. Any other tibble gives a catch-at-age model.
+#'
 #' @param parameters A tibble of parameters, as from setup_default_parameters(),
 #'   add_process() and add_priors(). The rows of a parameter with more than 1
 #'   value are used in order of `timing`, then `age`, not in the order they
