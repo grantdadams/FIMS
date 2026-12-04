@@ -562,6 +562,36 @@ test_that("`FIMSFrame()` and `initialize_fims()` refuse inconsistent catch-at-le
     object = initialize_fims(estimated_discard_mortality, cal_frame),
     regexp = "discard_mortality.*must be.*constant"
   )
+  discard_mortality_above_1 <- cal_default_parameters |>
+    dplyr::mutate(
+      value = dplyr::if_else(label == "discard_mortality", 1.5, value)
+    )
+  #' @description Test that initialize_fims() errors when discard mortality is above 1.
+  expect_error(
+    object = initialize_fims(discard_mortality_above_1, cal_frame),
+    regexp = "discard_mortality.*between 0\\s+and 1"
+  )
+  no_estimation_type <- cal_default_parameters |>
+    dplyr::mutate(
+      estimation_type = dplyr::if_else(
+        label == "discard_mortality", NA_character_, estimation_type
+      )
+    )
+  #' @description Test that initialize_fims() reads discard mortality with no estimation type as a constant, as it does other parameters.
+  expect_no_error(
+    object = initialize_fims(no_estimation_type, cal_frame)
+  )
+
+  staged_catch_data <- cal_data
+  is_retained_comp <- grepl(
+    "lengthcomp_retained_proportion", staged_catch_data[["uncertainty"]]
+  )
+  staged_catch_data[["maturity"]][is_retained_comp] <- "mature"
+  #' @description Test that FIMSFrame() errors when a fleet with catch has length compositions by maturity stage.
+  expect_error(
+    object = FIMSFrame(staged_catch_data),
+    regexp = "pot_fleet.*has catch and length\\s+compositions by maturity stage"
+  )
 })
 
 test_that("`FIMSFrame()` refuses catch-at-length biology rows it cannot use", {
@@ -665,6 +695,28 @@ test_that("`initialize_fims()` refuses catch-at-length fleets whose data and mod
   #' @description Test that initialize_fims() errors for a fleet with retained and discarded catch but no Retention rows, whose expected discards would be 0.
   expect_error(
     object = initialize_fims(no_retention, cal_frame),
+    regexp = "no\\s+Retention\\s+rows"
+  )
+  # The pot fleet with total and discarded catch, and no retained length
+  # compositions.
+  total_and_discarded_frame <- cal_data |>
+    dplyr::filter(
+      !grepl("lengthcomp_retained_proportion", .data[["uncertainty"]])
+    ) |>
+    dplyr::mutate(
+      is_retained = .data[["type"]] == "catch_retained",
+      type = dplyr::if_else(.data[["is_retained"]], "catch", .data[["type"]]),
+      uncertainty = dplyr::if_else(
+        .data[["is_retained"]],
+        "~ dlnorm(meanlog = log_catch_expected, sdlog = 0.05)",
+        .data[["uncertainty"]]
+      )
+    ) |>
+    dplyr::select(-"is_retained") |>
+    FIMSFrame()
+  #' @description Test that initialize_fims() errors for a fleet with total and discarded catch but no Retention rows, which would read all of the catch as discarded.
+  expect_error(
+    object = initialize_fims(no_retention, total_and_discarded_frame),
     regexp = "no\\s+Retention\\s+rows"
   )
 })
