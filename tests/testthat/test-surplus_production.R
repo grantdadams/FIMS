@@ -203,6 +203,18 @@ test_that("`get_estimates()` labels the surplus production quantities", {
   expect_true("log_depletion_log_sd" %in% estimates[["label"]])
 })
 
+test_that("`glance()` counts q as a parameter of a surplus production fit", {
+  fit <- small_parameters |>
+    initialize_fims(data = small_frame) |>
+    fit_fims(optimize = FALSE)
+  # q is calculated from the 1 index, so it adds 1 parameter.
+  #' @description Test that `glance()` counts the fixed effects and 1 q for the 1 index of a surplus production fit.
+  expect_equal(
+    object = generics::glance(fit)[["npar_fixed"]],
+    expected = as.integer(get_number_of_parameters(fit)[["fixed_effects"]]) + 1L
+  )
+})
+
 ## Edge handling ----
 test_that("`surplus_production()` returns correct outputs for edge cases", {
   withr::local_options(rlib_message_verbosity = "default")
