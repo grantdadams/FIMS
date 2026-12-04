@@ -471,8 +471,8 @@ check_initialize_inputs <- function(parameters, data) {
 
 #' Check the linear gamma increment growth rows
 #'
-#' The recruit mean length and scale must be positive, because they are
-#' estimated on the log scale. The number of length bins recruits can enter
+#' The growth scale and the recruit mean length and scale must be positive,
+#' because they are parameters of gamma distributions. The number of length bins recruits can enter
 #' is data, so it must be a constant whole number from 1 to the number of
 #' population length bins.
 #'
@@ -495,7 +495,7 @@ validate_linear_gamma_increment_growth_inputs <- function(growth, n_lengths) {
       "i" = check_growth_rows
     ))
   }
-  for (label in c("recruit_mean_length", "recruit_scale")) {
+  for (label in c("growth_scale", "recruit_mean_length", "recruit_scale")) {
     value <- growth[["value"]][growth[["label"]] == label]
     if (!all(is.finite(value)) || any(value <= 0)) {
       cli::cli_abort(c(
