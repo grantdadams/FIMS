@@ -480,9 +480,10 @@ write_process <- function(parameters, process, estimation_type, sd, rho) {
 #' many years share the estimate. Constant values are scored too, which adds a
 #' constant to the objective but does not change the estimates.
 #'
-#' The mean and sd can use the target's `year`, `age` and `length`. Give 1
-#' value per row, or `NA` on every row but 1 to score only that value, e.g.,
-#' `mean = dplyr::if_else(year == 1982, 0.27, NA_real_)`. If that value
+#' The mean and sd can use the target's `year`, `age` and `length`. Give the
+#' mean 1 value per row, or `NA` on every row but 1 to score only that value,
+#' e.g., `mean = dplyr::if_else(year == 1982, 0.27, NA_real_)`. The sd is 1
+#' number, or 1 value per row with `NA` on the same rows. If that value
 #' shares 1 estimate with other values, the estimate is scored once.
 #' `initialize_fims()` stops when the year, age or length of a prior on 1
 #' value is not one of the target's.
@@ -570,6 +571,10 @@ add_priors <- function(parameters,
   prior_sd <- eval(
     prior_arguments[["sd"]], row_data, environment(formula)
   )
+  # 1 sd applies to every value the mean gives.
+  if (length(prior_mean) > 1 && is_single_number(prior_sd)) {
+    prior_sd <- dplyr::if_else(is.na(prior_mean), NA_real_, prior_sd)
+  }
   has_prior_row <- !is.na(prior_mean)
   is_vector_prior <- is.numeric(prior_mean) && is.numeric(prior_sd) &&
     length(prior_mean) > 1 &&
@@ -579,6 +584,18 @@ add_priors <- function(parameters,
     sum(has_prior_row) %in% c(1L, nrow(target_rows)) &&
     all(is.finite(prior_mean[has_prior_row])) &&
     all(is.finite(prior_sd[has_prior_row]) & prior_sd[has_prior_row] > 0)
+  if (length(prior_mean) > 1 && !is_vector_prior) {
+    n_rows <- nrow(target_rows)
+    cli::cli_abort(c(
+      "x" = "The prior mean and sd of {.val {target}} do not give 1 value
+      per row.",
+      "i" = "Give the mean 1 finite value for each of the {n_rows} rows of
+      {.val {target}}, or {.code NA} on every row but 1. Give the sd as 1
+      number > 0, or as 1 value per row with {.code NA} on the same rows.",
+      "i" = "Count the rows with {.code dplyr::filter(parameters, label ==
+      \"{target}\") |> dplyr::count(fleet, timing, age, length)}."
+    ))
+  }
   if (!is_vector_prior && !is_single_number(prior_mean)) {
     cli::cli_abort(c(
       "x" = "The prior mean of {.val {target}} is

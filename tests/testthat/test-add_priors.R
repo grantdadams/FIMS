@@ -108,6 +108,21 @@ test_that("`add_priors()` works with correct inputs", {
       dplyr::pull(value),
     expected = prior_rows[["value"]]
   )
+  #' @description Test that `add_priors()` applies 1 sd to a mean given for each of the 6 years of log_Fmort, as an sd given for each year does.
+  expect_equal(
+    object = add_priors(
+      small_parameters,
+      log_Fmort ~ normal(mean = rep(-1, 6), sd = 0.2),
+      module_name = "Fleet",
+      fleet = "fleet1"
+    ),
+    expected = add_priors(
+      small_parameters,
+      log_Fmort ~ normal(mean = rep(-1, 6), sd = rep(0.2, 6)),
+      module_name = "Fleet",
+      fleet = "fleet1"
+    )
+  )
 })
 
 test_that("`add_priors()` writes the transform on the left side of the formula", {
@@ -179,6 +194,25 @@ test_that("`add_priors()` scores a prior on 1 year once, through the estimate th
   expect_equal(
     object = prior[["positions"]],
     expected = 4L
+  )
+  single_sd <- small_parameters |>
+    add_process(
+      log_Fmort ~ cut(year, c(-Inf, 3, Inf)),
+      module_name = "Fleet",
+      fleet = "fleet1"
+    ) |>
+    add_priors(
+      log_Fmort ~ normal(
+        mean = dplyr::if_else(year == 5, -1, NA_real_),
+        sd = 0.5
+      ),
+      module_name = "Fleet",
+      fleet = "fleet1"
+    )
+  #' @description Test that `add_priors()` applies 1 sd to the value the mean gives, as an sd given by row does.
+  expect_equal(
+    object = single_sd,
+    expected = parameters
   )
 })
 
@@ -465,15 +499,15 @@ test_that("`add_priors()` returns correct error messages", {
     ),
     regexp = "prior\\s+mean\\s+must\\s+be\\s+1\\s+number"
   )
-  #' @description Test that `add_priors()` errors for more than 1 prior mean.
+  #' @description Test that `add_priors()` errors for more than 1 prior mean but not 1 per row (6 years of log_Fmort).
   expect_error(
     object = add_priors(
       small_parameters,
-      log_Fmort ~ normal(mean = rep(-1, 6), sd = 0.2),
+      log_Fmort ~ normal(mean = rep(-1, 5), sd = 0.2),
       module_name = "Fleet",
       fleet = "fleet1"
     ),
-    regexp = "prior\\s+mean\\s+must\\s+be\\s+1\\s+number"
+    regexp = "do\\s+not\\s+give\\s+1\\s+value\\s+per\\s+row"
   )
   #' @description Test that `add_priors()` errors for a prior with no sd.
   expect_error(
