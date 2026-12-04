@@ -38,6 +38,13 @@ many years share the estimate. Constant values are scored too, which adds a
 constant to the objective but does not change the estimates.
 }
 \details{
+The mean and sd can use the target's \code{year}, \code{age} and \code{length}. Give 1
+value per row, or \code{NA} on every row but 1 to score only that value, e.g.,
+\code{mean = dplyr::if_else(year == 1982, 0.27, NA_real_)}. If that value
+shares 1 estimate with other values, the estimate is scored once.
+\code{initialize_fims()} stops when the year, age or length of a prior on 1
+value is not one of the target's.
+
 Any parameter can take a prior, named as the model names it:
 \itemize{
 \item A module parameter by its tibble label, such as \code{logit_steep} or

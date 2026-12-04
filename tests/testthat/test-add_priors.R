@@ -133,6 +133,38 @@ test_that("`add_priors()` scores each shared value once", {
   )
 })
 
+test_that("`add_priors()` scores a prior on 1 year once, through the estimate that year shares", {
+  # Year 5 is in the second time block (years 4 to 6), so it shares 1
+  # estimate with years 4 and 6.
+  parameters <- small_parameters |>
+    add_process(
+      log_Fmort ~ cut(year, c(-Inf, 3, Inf)),
+      module_name = "Fleet",
+      fleet = "fleet1"
+    ) |>
+    add_priors(
+      log_Fmort ~ normal(
+        mean = dplyr::if_else(year == 5, -1, NA_real_),
+        sd = dplyr::if_else(year == 5, 0.5, NA_real_)
+      ),
+      module_name = "Fleet",
+      fleet = "fleet1"
+    )
+  prior_rows <- dplyr::filter(parameters, target_label %in% "log_Fmort")
+  #' @description Test that `add_priors()` writes the rows of a prior on 1 year that shares an estimate with an earlier year.
+  expect_equal(
+    object = prior_rows[["timing"]],
+    expected = c(5, 5)
+  )
+  parameter_table <- FIMS:::initialize_parameters(parameters)[["parameter_table"]]
+  prior <- FIMS:::prior_densities(parameter_table)[[1]]
+  #' @description Test that a prior on year 5 scores the estimate of its time block once, at the block's first year (position 4).
+  expect_equal(
+    object = prior[["positions"]],
+    expected = 4L
+  )
+})
+
 test_that("`add_priors()` works on any parameter, named as the model names it", {
   densities <- FIMS:::initialize_densities(
     FIMS:::initialize_parameters(parameters_with_priors)[["parameter_table"]]
@@ -364,6 +396,27 @@ test_that("`add_priors()` returns correct error messages", {
       module_name = "Recruitment"
     ),
     regexp = "There are no"
+  )
+  # A prior on year 5, moved by hand to year 10, which the model does not
+  # have.
+  moved_prior <- small_parameters |>
+    add_priors(
+      log_Fmort ~ normal(
+        mean = dplyr::if_else(year == 5, -1, NA_real_),
+        sd = dplyr::if_else(year == 5, 0.5, NA_real_)
+      ),
+      module_name = "Fleet",
+      fleet = "fleet1"
+    ) |>
+    dplyr::mutate(timing = dplyr::if_else(
+      target_label %in% "log_Fmort", 10, timing
+    ))
+  #' @description Test that `prior_densities()`, called by `initialize_fims()`, errors for a prior on 1 year that is not a model year, instead of dropping it.
+  expect_error(
+    object = FIMS:::prior_densities(
+      FIMS:::initialize_parameters(moved_prior)[["parameter_table"]]
+    ),
+    regexp = "is for year 10"
   )
   #' @description Test that `add_priors()` errors for a prior sd of 0, which has no log.
   expect_error(
