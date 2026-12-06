@@ -70,6 +70,26 @@ prior_densities <- function(parameter_table) {
     )
     name_of <- function(label) rows[["name"]][rows[["label"]] == label][1]
     check_density_parameter_rows(rows, target_rows, target)
+    # Values that share 1 estimate are scored once, at the first of them, so
+    # a prior with a mean or sd for each value needs the same mean and sd on
+    # each of them. Otherwise the other means would be left out with no error.
+    differs_in_estimate <- function(label) {
+      prior_values <- rows[["value"]][rows[["label"]] == label]
+      length(prior_values) == length(shared_key) &&
+        any(tapply(prior_values, shared_key, dplyr::n_distinct) > 1)
+    }
+    if (differs_in_estimate("expected_mean") || differs_in_estimate("log_sd")) {
+      cli::cli_abort(c(
+        "x" = "Some values of {.val {target}} share 1 estimate (such as a time
+        block, from {.var map_group}), but its prior gives them different
+        means or sds.",
+        "i" = "Give the values that share an estimate the same mean and sd, or
+        give a mean for 1 value only, with {.code NA} for the other values.",
+        "i" = "Count the rows in each shared estimate with
+        {.code dplyr::filter(parameters, label == \"{target_label}\") |>
+        dplyr::count(fleet, map_group)}."
+      ))
+    }
     # A prior mean on 1 row with a year, age or length scores only the value
     # it matches. If that value shares 1 estimate with other values, such as
     # a time block, the estimate is scored once, at its first position.

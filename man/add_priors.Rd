@@ -35,11 +35,11 @@ constant to the objective but does not change the estimates.
 The mean and sd can use the target's \code{year}, \code{age} and \code{length}. Give the
 mean 1 value per row, or \code{NA} on every row but 1 to score only that value,
 e.g., \code{mean = dplyr::if_else(year == 1982, 0.27, NA_real_)}. The sd is 1
-number, or 1 value per row with \code{NA} on the same rows. Rows that share 1
-estimate need the same mean and sd. If the 1 value with a mean shares 1
-estimate with other values, the estimate is scored once.
-\code{initialize_fims()} stops when the year, age or length of a prior on 1
-value is not one of the target's.
+number, or 1 value per row with \code{NA} on the same rows. If the 1 value with
+a mean shares 1 estimate with other values, the estimate is scored once.
+\code{initialize_fims()} stops when rows that share 1 estimate have different
+means or sds, or when the year, age or length of a prior on 1 value is not
+one of the target's.
 
 Any parameter can take a prior, named as the model names it:
 \itemize{

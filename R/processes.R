@@ -483,11 +483,11 @@ write_process <- function(parameters, process, estimation_type, sd, rho) {
 #' The mean and sd can use the target's `year`, `age` and `length`. Give the
 #' mean 1 value per row, or `NA` on every row but 1 to score only that value,
 #' e.g., `mean = dplyr::if_else(year == 1982, 0.27, NA_real_)`. The sd is 1
-#' number, or 1 value per row with `NA` on the same rows. Rows that share 1
-#' estimate need the same mean and sd. If the 1 value with a mean shares 1
-#' estimate with other values, the estimate is scored once.
-#' `initialize_fims()` stops when the year, age or length of a prior on 1
-#' value is not one of the target's.
+#' number, or 1 value per row with `NA` on the same rows. If the 1 value with
+#' a mean shares 1 estimate with other values, the estimate is scored once.
+#' `initialize_fims()` stops when rows that share 1 estimate have different
+#' means or sds, or when the year, age or length of a prior on 1 value is not
+#' one of the target's.
 #'
 #' Any parameter can take a prior, named as the model names it:
 #' - A module parameter by its tibble label, such as `logit_steep` or
@@ -622,31 +622,8 @@ add_priors <- function(parameters,
       "i" = "Use 1 call per target."
     ))
   }
-  # prior_densities() scores the values that share 1 estimate once, at the
-  # first of them, so the rows that share an estimate need the same mean and
-  # sd. Otherwise the means of the other rows would be ignored with no error.
-  shared_group <- target_rows[["map_group"]]
-  is_shared <- is_vector_prior & !is.na(shared_group) & has_prior_row
-  differs_in_group <- tapply(
-    prior_mean[is_shared], shared_group[is_shared], dplyr::n_distinct
-  ) > 1 | tapply(
-    prior_sd[is_shared], shared_group[is_shared], dplyr::n_distinct
-  ) > 1
-  if (any(differs_in_group)) {
-    cli::cli_abort(c(
-      "x" = "Some rows of {.val {target}} share 1 estimate (such as a time
-      block, from {.var map_group}), but the prior gives them different means
-      or sds.",
-      "i" = "Give the rows that share an estimate the same mean and sd, or
-      give a mean on 1 row only, with {.code NA} on the other rows.",
-      "i" = "Count the rows in each shared estimate with
-      {.code dplyr::filter(parameters, label == \"{target}\") |>
-      dplyr::count(fleet, map_group)}."
-    ))
-  }
   if (is_vector_prior) {
-    # A prior on every value keeps every row, and a prior on 1 value keeps
-    # its row. prior_densities() then scores each shared estimate once.
+    # Keep the rows with a mean.
     prior_mean <- prior_mean[has_prior_row]
     prior_sd <- prior_sd[has_prior_row]
     template <- dplyr::slice(target_rows, which(has_prior_row)) |>
