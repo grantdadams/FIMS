@@ -1442,6 +1442,7 @@ test_that("`initialize_fims()` errors when a selectivity or retention type does 
     object = initialize_fims(parameters = length_specific, data = data),
     regexp = "survey1.*LengthSpecific.*1\\s+value\\s+per\\s+length\\s+bin.*CatchAtAge"
   )
+
   # AgeSpecific rows written by hand for a catch-at-length model, 1 per
   # length bin. The counts match, so the model would run with values by age
   # applied to length bins.
@@ -1771,7 +1772,7 @@ test_that("`initialize_fims()` errors for a catch unit it cannot map", {
   )
 })
 
-test_that("`initialize_fims()` errors for rows of 1 sex in a catch-at-age model", {
+test_that("`initialize_fims()` errors for rows by sex and catch-at-length rows in a catch-at-age model", {
   female_log_m <- dplyr::bind_rows(
     default_parameters,
     dplyr::filter(default_parameters, label == "log_M")[1, ] |>
@@ -1789,6 +1790,30 @@ test_that("`initialize_fims()` errors for rows of 1 sex in a catch-at-age model"
       FIMSFrame(dplyr::mutate(data_big, sex = "female"))
     ),
     regexp = "does not read sex"
+  )
+  spawning_weight <- dplyr::bind_rows(
+    default_parameters,
+    tibble::tibble(
+      module_name = "Population", label = "spawning_biomass_weight",
+      value = 0.5, estimation_type = "constant"
+    )
+  )
+  #' @description Test that `initialize_fims()` errors for a catch-at-length spawning_biomass_weight row in a catch-at-age model, which would not read it.
+  expect_error(
+    object = initialize_fims(parameters = spawning_weight, data = data),
+    regexp = "spawning_biomass_weight.*catch-at-age model does not read"
+  )
+  logit_split <- dplyr::bind_rows(
+    default_parameters,
+    tibble::tibble(
+      module_name = "Population", label = "logit_proportion_female",
+      value = 0, estimation_type = "constant"
+    )
+  )
+  #' @description Test that `initialize_fims()` errors for a catch-at-length logit_proportion_female row in a catch-at-age model, which would not read it.
+  expect_error(
+    object = initialize_fims(parameters = logit_split, data = data),
+    regexp = "logit_proportion_female.*catch-at-age model does not read"
   )
 })
 

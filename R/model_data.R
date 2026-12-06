@@ -1035,12 +1035,14 @@ catch_at_length_sexes <- function(data) {
   sort(unique(stats::na.omit(rows[["sex"]])))
 }
 
-#' Stop when the inputs of a model with 2 sexes are not given by sex
+#' Stop when the inputs of a catch-at-length model do not fit its sexes
 #'
-#' Every parameter row of 1 sex must be read by the model. With 2 sexes,
-#' growth increments must say whose growth they measure, the recruits must
-#' be split by sex, and spawning biomass needs each sex's weight. FIMS
-#' assumes none of these.
+#' Every parameter row of 1 sex must be read by the model. A model with 1 sex
+#' does not split its recruits by sex, and its spawning_biomass_weight, if
+#' given, is a known proportion. With 2 sexes, each sex needs the Population
+#' labels the model reads, growth increments must say whose growth they
+#' measure, the recruits must be split by sex, and spawning biomass needs
+#' each sex's weight. FIMS assumes none of these.
 #' @noRd
 check_catch_at_length_sexes <- function(parameters, data, sexes) {
   rows <- get_data(data)
@@ -1069,8 +1071,52 @@ check_catch_at_length_sexes <- function(parameters, data, sexes) {
       label, sex)}."
     ))
   }
+  values <- dplyr::filter(parameters, is.na(.data[["target_label"]]))
+  is_population <- values[["module_name"]] == "Population"
+  spawning_weights <- dplyr::filter(
+    values,
+    is_population, .data[["label"]] == "spawning_biomass_weight"
+  )
+  spawning_weight_reason <- "It is the share of each sex's mature biomass
+    in spawning biomass, a known value."
   if (length(sexes) == 1) {
+    # A model with 1 sex does not split its recruits by sex.
+    split_rows <- dplyr::filter(
+      values,
+      is_population,
+      .data[["label"]] %in% c("proportion_female", "logit_proportion_female")
+    )
+    if (nrow(split_rows) > 0) {
+      cli::cli_abort(c(
+        "x" = "{.arg parameters} has {.val {unique(split_rows[['label']])}}
+        rows, but the model has 1 sex.",
+        "i" = "A model with 1 sex does not split its recruits by sex, so the
+        rows would not be read. Remove them, or give the data a {.var sex}
+        column with {.val female} and {.val male}.",
+        "i" = "Find the rows with {.code dplyr::filter(parameters,
+        module_name == \"Population\")}."
+      ))
+    }
+    check_constant_proportions(spawning_weights, spawning_weight_reason)
     return(invisible(TRUE))
+  }
+  # Each sex reads its own Population rows and the rows both sexes share
+  # (parameters_for_sex()).
+  for (sex in sexes) {
+    sex_labels <- values[["label"]][
+      is_population & values[["sex"]] %in% c(NA, sex)
+    ]
+    missing_labels <- setdiff(catch_at_length_population_labels, sex_labels)
+    if (length(missing_labels) > 0) {
+      cli::cli_abort(c(
+        "x" = "{.val {sex}} has no Population rows of
+        {.val {missing_labels}}.",
+        "i" = "Each sex reads its own rows and the rows with {.var sex} NA.
+        Give {.val {sex}} its own rows, or rows for both sexes.",
+        "i" = "Count the rows with {.code dplyr::filter(parameters,
+        module_name == \"Population\") |> dplyr::count(label, sex)}."
+      ))
+    }
   }
   if (any(rows[["type"]] == "growth_increment" & is.na(rows[["sex"]]))) {
     cli::cli_abort(c(
@@ -1082,7 +1128,6 @@ check_catch_at_length_sexes <- function(parameters, data, sexes) {
       type == \"growth_increment\", is.na(sex))}."
     ))
   }
-  values <- dplyr::filter(parameters, is.na(.data[["target_label"]]))
   # The model reads F and discard mortality of the fleet, and the recruits
   # and their split by sex, for both sexes together.
   shared_labels <- c(
@@ -1128,7 +1173,6 @@ check_catch_at_length_sexes <- function(parameters, data, sexes) {
   # The proportion of each year's recruits that are female is 1 Population
   # parameter shared by both sexes: proportion_female, an input on the
   # natural scale, or logit_proportion_female, which can be estimated.
-  is_population <- values[["module_name"]] == "Population"
   proportion_labels <- intersect(
     c("proportion_female", "logit_proportion_female"),
     values[["label"]][is_population]
@@ -1159,10 +1203,6 @@ check_catch_at_length_sexes <- function(parameters, data, sexes) {
     "It is an input on the natural scale. To estimate the proportion of
     recruits that are female, give {.val logit_proportion_female} instead."
   )
-  spawning_weights <- dplyr::filter(
-    values,
-    is_population, .data[["label"]] == "spawning_biomass_weight"
-  )
   if (!setequal(spawning_weights[["sex"]], sexes)) {
     found <- spawning_weights[["sex"]]
     cli::cli_abort(c(
@@ -1175,11 +1215,7 @@ check_catch_at_length_sexes <- function(parameters, data, sexes) {
       label == \"spawning_biomass_weight\")}."
     ))
   }
-  check_constant_proportions(
-    spawning_weights,
-    "It is the share of each sex's mature biomass in spawning biomass, a
-    known value."
-  )
+  check_constant_proportions(spawning_weights, spawning_weight_reason)
   invisible(TRUE)
 }
 

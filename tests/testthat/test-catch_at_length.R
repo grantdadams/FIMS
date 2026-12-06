@@ -418,6 +418,26 @@ test_that("`catch_at_length()` satisfies catch decomposition and spawning biomas
   )
 })
 
+test_that("`catch_at_length()` with 1 sex scales spawning biomass by spawning_biomass_weight", {
+  half_weight <- dplyr::bind_rows(
+    cal_default_parameters,
+    tibble::tibble(
+      module_name = "Population", label = "spawning_biomass_weight",
+      value = 0.5, estimation_type = "constant"
+    )
+  )
+  #' @description Test that a spawning_biomass_weight of 0.5 in a model with 1 sex halves spawning biomass.
+  expect_equal(
+    object = cal_predictions(half_weight, cal_data)[["population"]][[
+      "spawning_biomass"
+    ]],
+    expected = cal_predictions(cal_default_parameters, cal_data)[[
+      "population"
+    ]][["spawning_biomass"]] / 2,
+    tolerance = 1e-12
+  )
+})
+
 test_that("`catch_at_length()` with 2 identical sexes adds up to the model with 1 sex", {
   one_sex <- cal_predictions(cal_default_parameters, cal_data)
   two_sex <- cal_predictions(cal_two_sex_parameters, cal_two_sex_data)
@@ -1279,6 +1299,39 @@ test_that("`FIMSFrame()` and `initialize_fims()` refuse inconsistent inputs of 2
   expect_error(
     object = initialize_fims(unused_shared_m, two_sex_frame),
     regexp = "rows for both sexes and rows of\\s+each sex"
+  )
+  female_immature_numbers <- dplyr::filter(
+    cal_two_sex_parameters,
+    !(label == "log_init_nal_immature" & sex %in% "male")
+  )
+  #' @description Test that initialize_fims() errors when 1 sex has no rows, of its own or shared, of a Population label the model reads.
+  expect_error(
+    object = initialize_fims(female_immature_numbers, two_sex_frame),
+    regexp = "male.*has no Population rows of.*log_init_nal_immature"
+  )
+  one_sex_split <- dplyr::bind_rows(
+    cal_default_parameters,
+    tibble::tibble(
+      module_name = "Population", label = "proportion_female", value = 0.5,
+      estimation_type = "constant"
+    )
+  )
+  #' @description Test that initialize_fims() errors for a proportion_female row in a model with 1 sex, which does not split its recruits by sex.
+  expect_error(
+    object = initialize_fims(one_sex_split, cal_frame),
+    regexp = "the model has 1 sex"
+  )
+  one_sex_weight_above_1 <- dplyr::bind_rows(
+    cal_default_parameters,
+    tibble::tibble(
+      module_name = "Population", label = "spawning_biomass_weight",
+      value = 5, estimation_type = "constant"
+    )
+  )
+  #' @description Test that initialize_fims() errors for a spawning_biomass_weight above 1 in a model with 1 sex, as it does with 2 sexes.
+  expect_error(
+    object = initialize_fims(one_sex_weight_above_1, cal_frame),
+    regexp = "constant values\\s+between 0 and 1"
   )
   #' @description Test that initialize_fims() errors for an estimated spawning_biomass_weight, which is a known input.
   expect_error(

@@ -69,6 +69,8 @@ initialize_fims <- function(parameters, data) {
   if (parameters_model_type(parameters) == "CatchAtLength") {
     check_parameters_not_by_length(parameters)
     check_catch_at_length_population_labels(parameters)
+  } else if (parameters_model_type(parameters) == "CatchAtAge") {
+    check_catch_at_age_population_labels(parameters)
   }
   check_parameter_years(parameters, years)
   model_parameters <- initialize_parameters(parameters)
@@ -320,12 +322,20 @@ check_parameters_not_by_length <- function(parameters) {
   invisible(TRUE)
 }
 
+# The Population labels a catch-at-length model reads for each sex: M and
+# initial numbers of each maturity stage.
+catch_at_length_population_labels <- c(
+  "log_M", "log_M_immature", "log_init_nal_immature", "log_init_nal_mature"
+)
+
 #' Stop when the Population rows of a catch-at-length model do not have the
 #' labels the model reads
 #'
-#' The model reads M and initial numbers of each maturity stage. Without one
-#' of them it would stop with an error about a missing list element, and any
-#' other Population label would be left out with no error.
+#' The model reads catch_at_length_population_labels. It can also read the
+#' split of recruits by sex and each sex's share of spawning biomass
+#' (check_catch_at_length_sexes()). Without a label it reads, it would stop
+#' with an error about a missing list element, and any other Population
+#' label would be left out with no error.
 #'
 #' @inheritParams initialize_fims
 #' @noRd
@@ -338,15 +348,20 @@ check_catch_at_length_population_labels <- function(parameters) {
     ) |>
     dplyr::pull(.data[["label"]]) |>
     unique()
-  model_labels <- c(
-    "log_M", "log_M_immature", "log_init_nal_immature", "log_init_nal_mature"
+  optional_labels <- c(
+    "proportion_female", "logit_proportion_female", "spawning_biomass_weight"
   )
-  if (!setequal(population_labels, model_labels)) {
+  missing_labels <- setdiff(catch_at_length_population_labels, population_labels)
+  other_labels <- setdiff(
+    population_labels, c(catch_at_length_population_labels, optional_labels)
+  )
+  if (length(missing_labels) > 0 || length(other_labels) > 0) {
     cli::cli_abort(c(
       "x" = "A catch-at-length model reads the Population labels
-      {.val {model_labels}}, but {.var parameters} has
+      {.val {catch_at_length_population_labels}}, and can read
+      {.val {optional_labels}}, but {.var parameters} has
       {.val {population_labels}}.",
-      "i" = "Give rows for each of these labels, and no other Population
+      "i" = "Give rows for each label it reads, and no other Population
       labels. {.fn setup_default_parameters} with
       {.code model_type = \"CatchAtLength\"} writes them.",
       "i" = "Check the rows with {.code dplyr::filter(parameters,
@@ -403,6 +418,36 @@ check_model_type_matches_data <- function(parameters, data) {
       catch-at-age model, use another growth module, such as {.val EWAA}.",
       "i" = "Count the data types with
       {.code dplyr::count(get_data(data), type)}."
+    ))
+  }
+  invisible(TRUE)
+}
+
+#' Stop when a catch-at-age model has Population rows of the
+#' catch-at-length model
+#'
+#' The catch-at-age model has no sexes and weights spawning biomass by
+#' proportion_female, so it would not read spawning_biomass_weight or
+#' logit_proportion_female.
+#'
+#' @inheritParams initialize_fims
+#' @noRd
+check_catch_at_age_population_labels <- function(parameters) {
+  unread <- dplyr::filter(
+    parameters,
+    .data[["module_name"]] == "Population",
+    .data[["label"]] %in%
+      c("spawning_biomass_weight", "logit_proportion_female")
+  )
+  if (nrow(unread) > 0) {
+    cli::cli_abort(c(
+      "x" = "{.val {unique(unread[['label']])}} {?is a Population label/are
+      Population labels} of the catch-at-length model, which a catch-at-age
+      model does not read.",
+      "i" = "The catch-at-age model weights spawning biomass by
+      {.val proportion_female}. Remove the rows.",
+      "i" = "Find the rows with {.code dplyr::filter(parameters,
+      module_name == \"Population\", label == \"{unread[['label']][1]}\")}."
     ))
   }
   invisible(TRUE)
