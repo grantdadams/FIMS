@@ -187,6 +187,36 @@ test_that("`label_nll_components()` names each catch-at-length data set once", {
   )
 })
 
+test_that("a `Data` row with no fleet sets the sd of the growth increments", {
+  # The growth increments of cal_data have sdlog 0.05 in their uncertainty
+  # column. The Data row replaces it with 0.2.
+  with_data_row <- dplyr::bind_rows(
+    cal_default_parameters,
+    tibble::tibble(
+      module_name = "Data", label = "growth_increment_log_sd",
+      value = log(0.2), estimation_type = "fixed_effects"
+    )
+  )
+  init <- initialize_fims(with_data_row, cal_frame)
+  report <- get_report(fit_fims(init, optimize = FALSE))
+  nll <- stats::setNames(
+    report[["nll_components"]],
+    FIMS:::label_nll_components(init[["model_data"]])
+  )
+  growth_rows <- dplyr::filter(cal_data, type == "growth_increment")
+  #' @description Test that a Data row with no fleet sets the sdlog of the growth increment likelihood, -sum(dlnorm(observed, log expected, 0.2, log = TRUE)).
+  expect_equal(
+    object = nll[["growth_increment"]],
+    expected = -sum(stats::dlnorm(
+      growth_rows[["observed"]],
+      report[["log_growth_increment_expected"]][[1]],
+      0.2,
+      log = TRUE
+    )),
+    tolerance = 1e-12
+  )
+})
+
 ## Edge handling ----
 test_that("`linear_gamma_increment_growth()` gives the growth transition and recruit length distribution from a length edge of 0", {
   # The gamma CDF is 0 at 0, so each bin holds the gamma probability between

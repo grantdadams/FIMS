@@ -471,18 +471,20 @@ check_density_parameter_rows <- function(rows, target_rows, target) {
 #' A data likelihood's parameters (e.g., log_sd) come from the data's
 #' uncertainty column. A tibble row with module_name "Data", the fleet, and
 #' label "<data type>_<parameter>" (e.g., "index_log_sd") replaces it, so it
-#' can be estimated.
+#' can be estimated. Data with no fleet, such as growth increments, take a
+#' row with fleet NA, named as initialize_parameters() names it.
 #'
 #' @param component 1 entry of `model_data$likelihoods`.
 #' @param parameter_names The flat parameter names.
 #' @noRd
 link_estimated_family_parameters <- function(component, parameter_names) {
   for (name in names(component[["parameters"]])) {
-    flat_name <- paste(
-      "Data", component[["fleet"]],
-      paste(component[["data_type"]], name, sep = "_"),
-      sep = "."
-    )
+    label <- paste(component[["data_type"]], name, sep = "_")
+    flat_name <- if (is.na(component[["fleet"]])) {
+      paste("Data", label, sep = ".")
+    } else {
+      paste("Data", component[["fleet"]], label, sep = ".")
+    }
     if (flat_name %in% parameter_names) {
       component[["estimated_parameters"]][[name]] <- flat_name
     }
