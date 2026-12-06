@@ -226,9 +226,7 @@ test_that("`catch_at_length()` conserves total numbers when M = F = 0 and recrui
     dplyr::mutate(
       value = dplyr::case_when(
         .data[["module_name"]] == "Population" &
-          .data[["label"]] == "log_M" ~ -200,
-        .data[["module_name"]] == "Population" &
-          .data[["label"]] == "log_M_immature_offset" ~ 0,
+          .data[["label"]] %in% c("log_M", "log_M_immature") ~ -200,
         .data[["module_name"]] == "Fleet" &
           .data[["label"]] == "log_Fmort" ~ -200,
         .data[["module_name"]] == "Recruitment" &
@@ -264,6 +262,33 @@ test_that("`catch_at_length()` conserves total numbers when M = F = 0 and recrui
   #' @description Test that mature numbers at every length bin never decrease when M = F = 0 (mature crabs never return to immature).
   expect_true(
     object = all(diff(n_mature) >= -1e-10)
+  )
+})
+
+test_that("`catch_at_length()` gives each maturity stage its own M", {
+  mature_m_by_year <- c(0.2, 0.3, 0.4)
+  stage_m_parameters <- cal_default_parameters |>
+    dplyr::filter(label != "log_M") |>
+    dplyr::bind_rows(tibble::tibble(
+      module_name = "Population", label = "log_M", timing = cal_years,
+      value = log(mature_m_by_year), estimation_type = "constant"
+    )) |>
+    dplyr::mutate(
+      value = dplyr::if_else(label == "log_M_immature", log(0.5), value)
+    )
+  report <- stage_m_parameters |>
+    initialize_fims(data = cal_frame) |>
+    fit_fims(optimize = FALSE) |>
+    get_report()
+  #' @description Test that mature M is exp(log_M) in each year, in every length bin.
+  expect_equal(
+    object = report[["mortality_M_mature"]][[1]],
+    expected = rep(mature_m_by_year, each = length(cal_lengths))
+  )
+  #' @description Test that immature M is exp(log_M_immature), with no link to mature M in any year.
+  expect_equal(
+    object = report[["mortality_M_immature"]][[1]],
+    expected = rep(0.5, length(cal_years) * length(cal_lengths))
   )
 })
 
@@ -615,6 +640,17 @@ test_that("`FIMSFrame()` and `initialize_fims()` refuse inconsistent catch-at-le
   expect_error(
     object = initialize_fims(log_m_by_length, cal_frame),
     regexp = "Population.log_M.*does\\s+not\\s+read\\s+it\\s+by\\s+length"
+  )
+  immature_m_offset <- cal_default_parameters |>
+    dplyr::mutate(
+      label = dplyr::if_else(
+        label == "log_M_immature", "log_M_immature_offset", label
+      )
+    )
+  #' @description Test that initialize_fims() errors when the Population rows lack log_M_immature and have a label the model does not read.
+  expect_error(
+    object = initialize_fims(immature_m_offset, cal_frame),
+    regexp = "reads the Population labels"
   )
 
   staged_catch_data <- cal_data

@@ -240,7 +240,10 @@ gmacs_options <- function(...) {
     # FALSE drops dnorm(diff(recruitment deviations), 1)
     recruitment_first_difference = TRUE,
     # Or "logit": smooth logit selectivity
-    smoothing_scale = "log"
+    smoothing_scale = "log",
+    # A number: immature M is this base times exp(immature block), with no
+    # link to mature M, as when immature M has its own parameter in FIMS
+    immature_m_base = NULL
   )
   changes <- list(...)
   unknown <- setdiff(names(changes), names(defaults))
@@ -348,7 +351,7 @@ gmacs_objective <- function(parameters, model_data, constants,
 
   # Natural mortality (timevarparM, block_fn = 1) ---------------------------
   # Immature M is mature base M times exp(offset + immature block), not the
-  # mature block value.
+  # mature block value. With immature_m_base, the base is fixed instead.
   block_value <- function(block_offsets) {
     out <- rep(0, n_years)
     in_block <- which(model_data[["m_block"]] > 0)
@@ -357,10 +360,15 @@ gmacs_objective <- function(parameters, model_data, constants,
   }
   m_mature <- parameters[["m_mature"]] *
     exp(block_value(parameters[["m_mature_block"]]))
-  m_immature <- parameters[["m_mature"]] * exp(
-    parameters[["m_immature_offset"]] +
-      block_value(parameters[["m_immature_block"]])
-  )
+  m_immature <- if (is.null(options[["immature_m_base"]])) {
+    parameters[["m_mature"]] * exp(
+      parameters[["m_immature_offset"]] +
+        block_value(parameters[["m_immature_block"]])
+    )
+  } else {
+    options[["immature_m_base"]] *
+      exp(block_value(parameters[["m_immature_block"]]))
+  }
   m_by_group <- list(m_mature, m_immature)
 
   # Total mortality by group, season, year and class (calc_total_mortality).

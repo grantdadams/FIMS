@@ -739,10 +739,10 @@ test_that("each depletion type's surplus production tape is valid away from the 
 })
 
 test_that("the catch-at-length tape is valid away from the start", {
-  # The size distribution of recruits and the offset of immature M are
-  # constant by default. Here they are estimated with the other parameters
-  # of the catch-at-length model. Its retained catch, discarded catch,
-  # survey index and length compositions all depend on them. Recruits enter
+  # The size distribution of recruits is constant by default. Here it is
+  # estimated with the other parameters of the catch-at-length model. Its
+  # retained catch, discarded catch, survey index and length compositions
+  # all depend on it. Recruits enter
   # with a gamma size distribution whose shape is the mean length / scale.
   # With seed 4, log_recruit_mean_length and log_recruit_scale move in
   # opposite directions, so the shape changes at the perturbed point. With
@@ -751,9 +751,7 @@ test_that("the catch-at-length tape is valid away from the start", {
   retape <- cal_parameters |>
     dplyr::mutate(
       estimation_type = dplyr::if_else(
-        label %in% c(
-          "recruit_mean_length", "recruit_scale", "log_M_immature_offset"
-        ),
+        label %in% c("recruit_mean_length", "recruit_scale"),
         "fixed_effects", estimation_type
       )
     ) |>
@@ -771,7 +769,7 @@ test_that("the catch-at-length tape is valid away from the start", {
     nonzero_gradient = c(
       "Recruitment.log_r", "Growth.log_recruit_mean_length",
       "Growth.log_recruit_scale", "Population.log_M",
-      "Population.log_M_immature_offset", "Population.log_init_nal_immature",
+      "Population.log_M_immature", "Population.log_init_nal_immature",
       "Population.log_init_nal_mature", "Retention.pot_fleet.slope",
       "Fleet.pot_fleet.log_Fmort", "Fleet.survey_fleet.log_q"
     ),

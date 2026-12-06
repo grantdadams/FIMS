@@ -53,19 +53,14 @@ catch_at_length_biology <- function(module_parameters, model_data,
   module_types <- population_data[["module_types"]]
   population_parameters <- module_parameters[["Population"]]
 
-  log_m_mature <- per_year(c(population_parameters[["log_M"]]), n_years)
-  mortality_m_mature <- exp(log_m_mature)
-  # As in GMACS, immature M is the first-year mature M times
-  # exp(log_M_immature_offset), so blocks on mature M do not carry over to
-  # immature M.
-  mortality_m_immature <- if (utils::hasName(population_parameters, "log_M_immature_offset")) {
-    exp(
-      c(population_parameters[["log_M"]])[1] +
-        per_year(c(population_parameters[["log_M_immature_offset"]]), n_years)
-    )
-  } else {
-    mortality_m_mature
-  }
+  # Each maturity stage has its own M, by year or as 1 value: log_M for
+  # mature and log_M_immature for immature.
+  mortality_m_mature <- exp(
+    per_year(c(population_parameters[["log_M"]]), n_years)
+  )
+  mortality_m_immature <- exp(
+    per_year(c(population_parameters[["log_M_immature"]]), n_years)
+  )
   mortality_M <- list(
     immature = RTMB::matrix(mortality_m_immature, n_years, n_lengths),
     mature = RTMB::matrix(mortality_m_mature, n_years, n_lengths)

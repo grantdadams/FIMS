@@ -44,9 +44,6 @@ gmacs_par <- read_gmacs_par(file.path(gmacs_dir, "gmacs.par"))
 model_data <- gmacs_model_data(gmacs_data, gmacs_control)
 gmacs_values <- gmacs_parameters(gmacs_par[["values"]], model_data)
 gmacs_fixed_values <- gmacs_constants(gmacs_par[["values"]])
-# The GMACS estimate of the immature M offset sits on its lower bound of -1,
-# and parameters_snow_crab fixes it there.
-gmacs_values[["m_immature_offset"]] <- -1
 
 years <- model_data[["years"]]
 n_lengths <- model_data[["n_lengths"]]
@@ -337,15 +334,17 @@ gmacs_growth_values <- c(
 growth_rows <- FIMS::setup_default_Growth(frame, "LinearGammaIncrement") |>
   dplyr::mutate(value = unname(gmacs_growth_values[.data[["label"]]]))
 
-# Mature M has its own value in 2018 and in 2019 (map_group). The immature M
-# offset is log(immature M / first-year mature M).
+# Mature M has its own value in 2018 and in 2019 (map_group). GMACS immature
+# M is base mature M times exp(offset + block). Its offset estimate sits on
+# its lower bound of -1, so log_M_immature is fixed at log(base mature M) - 1,
+# and only its 2019 block is estimated.
 log_m <- rep(log(gmacs_values[["m_mature"]]), length(years))
 log_m[years == 2018] <- log_m[years == 2018] +
   gmacs_values[["m_mature_block"]][1]
 log_m[years == 2019] <- log_m[years == 2019] +
   gmacs_values[["m_mature_block"]][2]
-immature_offset <- rep(gmacs_values[["m_immature_offset"]], length(years))
-immature_offset[years == 2019] <- immature_offset[years == 2019] +
+log_m_immature <- rep(log(gmacs_values[["m_mature"]]) - 1, length(years))
+log_m_immature[years == 2019] <- log_m_immature[years == 2019] +
   gmacs_values[["m_immature_block"]][2]
 population_rows <- dplyr::bind_rows(
   FIMS:::setup_default_parameters_template(n_parameters = length(years)) |>
@@ -364,9 +363,9 @@ population_rows <- dplyr::bind_rows(
   FIMS:::setup_default_parameters_template(n_parameters = length(years)) |>
     dplyr::mutate(
       module_name = "Population",
-      label = "log_M_immature_offset",
+      label = "log_M_immature",
       timing = years,
-      value = immature_offset,
+      value = log_m_immature,
       estimation_type = dplyr::if_else(
         years == 2019, "fixed_effects", "constant"
       )

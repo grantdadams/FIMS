@@ -65,7 +65,7 @@ data_snow_crab |>
 
 `setup_default_parameters(data, model_type = "CatchAtLength")` builds a default parameter tibble with these modules:
 
-- `Population`: `log_M` (1 value by default), `log_M_immature_offset` (log of immature M over mature M in the first model year, constant at 0 by default and at -1, its GMACS lower bound, in `parameters_snow_crab`), and `log_init_nal_immature` and `log_init_nal_mature` (1 per length bin).
+- `Population`: `log_M` and `log_M_immature`, the log of M for mature and immature individuals (1 value each by default), and `log_init_nal_immature` and `log_init_nal_mature` (1 per length bin).
 - `Growth`: `LinearGammaIncrement` with `growth_intercept`, `growth_slope`, and `growth_scale` (gamma scale, mm) for molting, and `recruit_mean_length` (mean length of recruits, mm), `recruit_scale` (gamma scale, mm), and `max_recruit_length_bin` (the number of smallest length bins recruits enter, which is data) for the size of recruits. The model estimates the 2 gamma scales and the recruit mean length on the log scale.
 - `Recruitment`: `MeanRecruitment` with `log_r` by year.
 - `Selectivity` and `Retention`: `Logistic`, `DoubleLogistic`, or `LengthSpecific` (`logit_sel_at_length`, 1 per length bin).
@@ -120,7 +120,7 @@ get_max_gradient(fit)
 - Logistic selectivity is not divided by its value in the last length bin.
 - Catch compositions come from Baranov catch with each stage's own Z, and there are none in the 2 years with no pot fishery.
 - Survey selectivity is smoothed on the logit scale instead of the log scale.
-- The base immature M offset is fixed at its GMACS lower bound of -1, and its 2019 block is still estimated.
+- Immature M has its own parameter, so it does not move with mature M. Outside its 2019 block it is fixed at its GMACS value, base mature M times exp(-1), where -1 is the GMACS estimate of the immature M offset at its lower bound. The 2019 block is estimated.
 
 ```{r comparison}
 years <- get_start_year(snow_crab_frame):get_end_year(snow_crab_frame)

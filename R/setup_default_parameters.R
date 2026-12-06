@@ -31,16 +31,21 @@
 #' from `setup_default_Population()` and `setup_default_Recruitment()`, which
 #' are passed to `setup_default_init_naa()` to calculate initial numbers at age.
 #'
-#' The catch-at-length defaults are starting values taken from snow crab, so
-#' check each one for another stock: Logistic selectivity and retention with
-#' an inflection point at the median length bin and a slope of 0.1,
-#' `LinearGammaIncrement` growth with an intercept of 15, a slope of -0.05
-#' and a constant gamma scale of 0.75, recruits in the 3 smallest length bins
-#' with a constant gamma size distribution (mean length at the midpoint of
-#' the 2nd bin and a scale of 1 mm), log recruitment of log(1e5) in every
-#' year with an iid process (constant sd of 0.4) around 1 mean, natural
-#' mortality of 0.25, a constant immature M offset of 0 (immature M equals
-#' mature M), and log initial numbers of 10 in every length bin.
+#' The catch-at-length defaults are starting values from snow crab. Check each
+#' one for another stock:
+#' * Logistic selectivity and retention, with the inflection point at the
+#'   median length bin and a slope of 0.1.
+#' * `LinearGammaIncrement` growth, with an intercept of 15, a slope of -0.05
+#'   and a constant gamma scale of 0.75.
+#' * Recruits in the 3 smallest length bins, with a constant gamma size
+#'   distribution: a mean length at the midpoint of the 2nd bin and a scale of
+#'   1 mm.
+#' * Log recruitment of log(1e5) in every year, with an iid process around 1
+#'   mean and a constant sd of 0.4.
+#' * Natural mortality of 0.25 for each maturity stage, estimated as 1 value
+#'   for mature individuals (`log_M`) and 1 for immature individuals
+#'   (`log_M_immature`).
+#' * Log initial numbers of 10 in every length bin.
 #'
 #' @param data A `FIMSFrame` object returned from running [FIMSFrame()] on
 #'   your long input data.
@@ -1487,9 +1492,9 @@ setup_default_catch_at_length_parameters <- function(data) {
   population_mortality <- setup_default_parameters_template(n_parameters = 2) |>
     dplyr::mutate(
       module_name = "Population",
-      label = c("log_M", "log_M_immature_offset"),
-      value = c(log(0.25), 0),
-      estimation_type = c("fixed_effects", "constant")
+      label = c("log_M", "log_M_immature"),
+      value = log(0.25),
+      estimation_type = "fixed_effects"
     )
   population_initial_numbers <- setup_default_parameters_template(
     n_parameters = 2 * length(lengths)

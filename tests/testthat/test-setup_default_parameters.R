@@ -98,11 +98,14 @@ test_that("`setup_default_parameters()` writes the catch-at-length defaults", {
     object = unique(dplyr::filter(result, module_name == "Retention")[["fleet"]]),
     expected = "pot_fleet"
   )
-  immature_offset <- dplyr::filter(result, label == "log_M_immature_offset")
-  #' @description Test that the catch-at-length defaults hold the immature M offset at 0, so immature M equals mature M.
+  mortality <- dplyr::filter(result, module_name == "Population", grepl("log_M", label))
+  #' @description Test that the catch-at-length defaults give each maturity stage its own estimated M of 0.25.
   expect_equal(
-    object = list(immature_offset[["value"]], immature_offset[["estimation_type"]]),
-    expected = list(0, "constant")
+    object = mortality[c("label", "value", "estimation_type")],
+    expected = tibble::tibble(
+      label = c("log_M", "log_M_immature"), value = log(0.25),
+      estimation_type = "fixed_effects"
+    )
   )
 
   clear()

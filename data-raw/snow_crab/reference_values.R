@@ -18,8 +18,10 @@
 # * Catch compositions come from Baranov catch with F and the Z of each
 #   maturity stage, and there are none in years with no catch.
 # * Survey selectivity is smoothed on the logit scale.
-# * The base immature M offset is fixed at its lower bound of -1, and its
-#   2019 block is still estimated.
+# * Immature M has its own parameter, so it does not move with mature M.
+#   Outside its 2019 block it is fixed at its GMACS value, base mature M
+#   times exp(-1), where -1 is the GMACS estimate of the immature M offset
+#   at its lower bound. The 2019 block is estimated.
 # The R version of GMACS in its FIMS form still gives the first recruitment
 # deviation sd sigma R, where FIMS gives it the stationary AR1 sd,
 # sigma R / sqrt(1 - rho^2). With rho = 0.01 the difference is negligible.
@@ -32,8 +34,8 @@
 # update-data workflow does not run this script. It runs only the scripts at
 # the top of data-raw. Run this script from the package root after a change
 # to the files in data-raw/snow_crab, then run data-raw/data_snow_crab.R to
-# save the values it writes. It stops if the R version of GMACS no longer
-# gives the objective in gmacs.par, or if the refit does not converge.
+# save the values it writes. It stops if the R version of GMACS does not
+# give the objective in gmacs.par, or if the refit does not converge.
 
 source(file.path("data-raw", "snow_crab", "read_gmacs.R"))
 source(file.path("data-raw", "snow_crab", "gmacs_male_only.R"))
@@ -60,10 +62,6 @@ if (abs(objective_difference) > 1e-6) {
       commit."
   ))
 }
-# The GMACS estimate of the immature M offset sits on its lower bound of -1,
-# and the FIMS form fixes it there.
-gmacs_values[["m_immature_offset"]] <- -1
-
 years <- model_data[["years"]]
 index <- model_data[["index"]]
 
@@ -76,14 +74,16 @@ fims_form <- gmacs_options(
   gmacs_catch_compositions = FALSE,
   mean_f_deviation_penalty = FALSE,
   recruitment_first_difference = FALSE,
-  smoothing_scale = "logit"
+  smoothing_scale = "logit",
+  immature_m_base = gmacs_values[["m_mature"]] * exp(-1)
 )
 fims_form_at_gmacs_par <- gmacs_objective(
   gmacs_values, model_data, gmacs_fixed_values, fims_form
 )
 # FIMS has no mean log F, so log mean F is fixed at its GMACS value and the
 # deviations carry log F. Without that, log mean F and the deviations have a
-# flat direction and the Hessian is singular.
+# flat direction and the Hessian is singular. The immature M offset is not
+# used with immature_m_base.
 fims_form_fit <- fit_gmacs(
   gmacs_values, model_data, gmacs_fixed_values, fims_form,
   extra_map = list(

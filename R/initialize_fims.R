@@ -65,6 +65,7 @@ initialize_fims <- function(parameters, data) {
   check_parameters_not_by_year(parameters)
   if (parameters_model_type(parameters) == "CatchAtLength") {
     check_parameters_not_by_length(parameters)
+    check_catch_at_length_population_labels(parameters)
   }
   check_parameter_years(parameters, years)
   model_parameters <- initialize_parameters(parameters)
@@ -266,6 +267,42 @@ check_parameters_not_by_length <- function(parameters) {
       {.var age} of {.code NA}.",
       "i" = "Find the rows with {.code dplyr::filter(parameters,
       label == \"{by_length[['label']][1]}\", !is.na(length) | !is.na(age))}."
+    ))
+  }
+  invisible(TRUE)
+}
+
+#' Stop when the Population rows of a catch-at-length model do not have the
+#' labels the model reads
+#'
+#' The model reads M and initial numbers of each maturity stage. Without one
+#' of them it would stop with an error about a missing list element, and any
+#' other Population label would be left out with no error.
+#'
+#' @inheritParams initialize_fims
+#' @noRd
+check_catch_at_length_population_labels <- function(parameters) {
+  parameters <- add_process_columns(parameters)
+  population_labels <- parameters |>
+    dplyr::filter(
+      .data[["module_name"]] == "Population",
+      is.na(.data[["target_label"]])
+    ) |>
+    dplyr::pull(.data[["label"]]) |>
+    unique()
+  model_labels <- c(
+    "log_M", "log_M_immature", "log_init_nal_immature", "log_init_nal_mature"
+  )
+  if (!setequal(population_labels, model_labels)) {
+    cli::cli_abort(c(
+      "x" = "A catch-at-length model reads the Population labels
+      {.val {model_labels}}, but the parameter tibble gives
+      {.val {population_labels}}.",
+      "i" = "Give rows for each of these labels, and no other Population
+      labels. {.fn setup_default_parameters} with
+      {.code model_type = \"CatchAtLength\"} writes them.",
+      "i" = "Check the rows with {.code dplyr::filter(parameters,
+      module_name == \"Population\")}."
     ))
   }
   invisible(TRUE)
