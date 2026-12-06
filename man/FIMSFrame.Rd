@@ -13,8 +13,11 @@ type, fleet, age, length, timing, observed, unit, and uncertainty.
 See the \code{data_big} object in FIMS, e.g., \code{data(data_big, package = "FIMS")}.
 A catch-at-length model also takes an optional \code{maturity} column and the
 types \code{catch_retained}, \code{catch_discarded}, \code{weight_at_length},
-\code{terminal_molt_probability_at_length} and \code{growth_increment}. See
-\link{data_snow_crab} and \code{vignette("fims-demo-snow-crab")}.}
+\code{terminal_molt_probability_at_length} and \code{growth_increment}, and an
+optional \code{sex} column (\code{"female"}, \code{"male"}, or \code{NA} for both sexes
+together). Data with \code{"female"} and \code{"male"} rows give a model with 2
+sexes. See \link{data_snow_crab}, \link{data_snow_crab_two_sex} and
+\code{vignette("fims-demo-snow-crab")}.}
 }
 \value{
 An object of the S4 class \code{FIMSFrame} class, or one of its child classes, is

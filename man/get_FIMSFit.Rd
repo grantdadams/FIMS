@@ -84,7 +84,13 @@ get_version(x)
 is the returned object from \code{\link[=setup_default_parameters]{setup_default_parameters()}}.
 
 \code{\link[=get_report]{get_report()}} returns the model report, with every quantity the model
-passes to \code{REPORT()}.
+passes to \code{REPORT()}. A catch-at-length model with 2 sexes adds each sex's
+quantities, named \code{"<quantity>@<sex>"}. Its mortality, selectivity and
+growth increments (\code{mortality_F}, \code{mortality_M_immature},
+\code{mortality_M_mature}, \code{mortality_Z_immature}, \code{mortality_Z_mature},
+\code{sum_selectivity}, \code{growth_increment_expected} and
+\code{log_growth_increment_expected}) are values of 1 sex, so they are reported
+by sex only.
 
 \code{\link[=get_obj]{get_obj()}} returns the output from \code{\link[RTMB:MakeADFun]{RTMB::MakeADFun()}}. The object holds
 its own data, so its methods use the model that made the fit, also after

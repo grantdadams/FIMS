@@ -168,7 +168,13 @@ methods::setMethod("get_input", "FIMSFit", function(x) x@input)
 
 #' @return
 #' [get_report()] returns the model report, with every quantity the model
-#' passes to `REPORT()`.
+#' passes to `REPORT()`. A catch-at-length model with 2 sexes adds each sex's
+#' quantities, named `"<quantity>@<sex>"`. Its mortality, selectivity and
+#' growth increments (`mortality_F`, `mortality_M_immature`,
+#' `mortality_M_mature`, `mortality_Z_immature`, `mortality_Z_mature`,
+#' `sum_selectivity`, `growth_increment_expected` and
+#' `log_growth_increment_expected`) are values of 1 sex, so they are reported
+#' by sex only.
 #' @export
 #' @rdname get_FIMSFit
 #' @keywords fit_fims

@@ -115,7 +115,8 @@
 #' 0. The proportion of each year's recruits that are female is
 #' estimated as `logit_proportion_female`, with the GMACS normal penalty
 #' (mean 0, sd 2) as an iid process. GMACS also holds the mean of these
-#' logits at 0, and FIMS does not. `spawning_biomass_weight` is 1 for males
+#' logits at 0 and penalizes the ratio of total female to total male
+#' recruits, and FIMS does neither. `spawning_biomass_weight` is 1 for males
 #' and 0 for females, so spawning biomass is mature male biomass. Log
 #' recruitment is of both sexes, so it is `log(2)` larger than the GMACS log
 #' mean recruitment of each sex. Units, processes and priors are otherwise as

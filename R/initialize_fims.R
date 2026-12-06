@@ -21,7 +21,10 @@
 #'   add_process() and add_priors(). The rows of a parameter with more than 1
 #'   value are used in order of `timing`, then `age` or `length`, not in the
 #'   order they appear in the tibble. So each row needs its own combination
-#'   of `timing`, `age` and `length`.
+#'   of `timing`, `age` and `length`. A catch-at-length model with 2 sexes
+#'   also reads a `sex` column. A row with a sex is for that sex only, in
+#'   place of the shared rows of the same label, and a row with `sex` NA is
+#'   shared by both sexes.
 #' @param data A FIMSFrame, or a data frame that FIMSFrame() accepts.
 #' @return A list with `parameters`, `map` and `random` for
 #'   RTMB::MakeADFun(), the model data (`model_data`, a list of class

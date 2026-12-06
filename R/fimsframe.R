@@ -2602,8 +2602,11 @@ validate_population_length_bins <- function(data, fleet_length_bins) {
 #'   See the `data_big` object in FIMS, e.g., `data(data_big, package = "FIMS")`.
 #'   A catch-at-length model also takes an optional `maturity` column and the
 #'   types `catch_retained`, `catch_discarded`, `weight_at_length`,
-#'   `terminal_molt_probability_at_length` and `growth_increment`. See
-#'   [data_snow_crab] and `vignette("fims-demo-snow-crab")`.
+#'   `terminal_molt_probability_at_length` and `growth_increment`, and an
+#'   optional `sex` column (`"female"`, `"male"`, or `NA` for both sexes
+#'   together). Data with `"female"` and `"male"` rows give a model with 2
+#'   sexes. See [data_snow_crab], [data_snow_crab_two_sex] and
+#'   `vignette("fims-demo-snow-crab")`.
 #'
 #' @return
 #' An object of the S4 class `FIMSFrame` class, or one of its child classes, is
