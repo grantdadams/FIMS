@@ -2651,6 +2651,23 @@ FIMSFrame <- function(data) {
         last_year = max(timing), .by = type)}."
       ))
     }
+    # The model has numbers through the start of the year after the last
+    # model year, so a later survey would be fit to that year.
+    survey_timings <- data |>
+      dplyr::filter(.data$type %in% c("index", "length_comp")) |>
+      dplyr::pull(.data$timing)
+    if (any(survey_timings > end_year + 1L, na.rm = TRUE)) {
+      cli::cli_abort(c(
+        "x" = "{.var data} has index or length composition rows in
+        {.val {max(survey_timings)}}, more than 1 year after the last model
+        year, {.val {end_year}}.",
+        "i" = "The last model year is the year before the last
+        {.var terminal_molt_probability_at_length} year. Give terminal molt
+        rows through {.val {max(survey_timings)}}.",
+        "i" = "Compare the last years with {.code dplyr::summarize(data,
+        last_year = max(timing), .by = type)}."
+      ))
+    }
   }
   n_years <- as.integer(end_year - start_year + 1)
   years <- start_year:end_year

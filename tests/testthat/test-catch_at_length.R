@@ -548,6 +548,17 @@ test_that("`FIMSFrame()` and `initialize_fims()` refuse inconsistent catch-at-le
     object = FIMSFrame(molt_missing_year),
     regexp = "terminal_molt_probability_at_length.*has rows for years"
   )
+  late_survey <- dplyr::bind_rows(
+    cal_data,
+    dplyr::filter(cal_data, type == "index") |>
+      dplyr::slice(1) |>
+      dplyr::mutate(timing = max(cal_years) + 2)
+  )
+  #' @description Test that FIMSFrame() errors for a survey row more than 1 year after the last model year, rather than fitting it to the year after.
+  expect_error(
+    object = FIMSFrame(late_survey),
+    regexp = "more than 1 year after"
+  )
 
   stage_weights <- cal_data
   is_immature_weight <- stage_weights[["type"]] == "weight_at_length" &
