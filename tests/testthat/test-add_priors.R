@@ -225,12 +225,26 @@ test_that("`add_priors()` scores a prior on 1 year once, through the estimate th
       module_name = "Fleet",
       fleet = "fleet1"
     )
-  #' @description Test that a mean for each year that is the same within each time block gives 1 prior row per block.
+  #' @description Test that a mean for each year that is the same within each time block gives 1 prior row per year.
   expect_equal(
     object = dplyr::filter(
       same_mean_by_year,
       target_label %in% "log_Fmort", label == "expected_mean"
     )[["value"]],
+    expected = c(-1, -1, -1, -2, -2, -2)
+  )
+  #' @description Test that `initialize_fims()` takes the prior rows of a mean for each year as rows for each year.
+  expect_no_error(
+    object = FIMS:::check_parameter_years(same_mean_by_year, 1:6)
+  )
+  by_year <- FIMS:::initialize_parameters(same_mean_by_year)
+  by_year_prior <- FIMS:::prior_densities(by_year[["parameter_table"]])[[1]]
+  #' @description Test that a mean for each year scores each time block once, with the block's mean (-1 for years 1 to 3, -2 for years 4 to 6).
+  expect_equal(
+    object = FIMS:::density_inputs(
+      by_year_prior, by_year[["parameters"]],
+      population = NULL
+    )[["mean"]],
     expected = c(-1, -2)
   )
 })
