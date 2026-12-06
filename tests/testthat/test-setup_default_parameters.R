@@ -112,7 +112,10 @@ test_that("`setup_default_parameters()` writes the catch-at-length defaults", {
   expect_no_error(
     object = initialize_fims(total_catch, total_catch_frame)
   )
-  mortality <- dplyr::filter(result, module_name == "Population", grepl("log_M", label))
+  mortality <- dplyr::filter(
+    result,
+    module_name == "Population", grepl("log_M", label)
+  )
   #' @description Test that the catch-at-length defaults give each maturity stage its own estimated M of 0.25.
   expect_equal(
     object = mortality[c("label", "value", "estimation_type")],
