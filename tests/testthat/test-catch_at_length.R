@@ -225,6 +225,31 @@ test_that("`label_nll_components()` names each catch-at-length data set once", {
       "survey_fleet_lengthcomp_mature_proportion", "growth_increment"
     )
   )
+
+  two_sex_input <- initialize_fims(
+    cal_two_sex_parameters,
+    FIMSFrame(cal_two_sex_data)
+  )
+  #' @description Test that each data set of 1 sex has its sex after its fleet in the label, so the female and male data sets of a fleet and type differ.
+  expect_equal(
+    object = FIMS:::label_nll_components(two_sex_input[["model_data"]]),
+    expected = c(
+      "Recruitment.log_r", "pot_fleet_female_catch_retained",
+      "pot_fleet_female_catch_discarded",
+      "pot_fleet_female_lengthcomp_retained_proportion",
+      "pot_fleet_female_lengthcomp_discarded_proportion",
+      "pot_fleet_male_catch_retained", "pot_fleet_male_catch_discarded",
+      "pot_fleet_male_lengthcomp_retained_proportion",
+      "pot_fleet_male_lengthcomp_discarded_proportion",
+      "survey_fleet_female_index",
+      "survey_fleet_female_lengthcomp_immature_proportion",
+      "survey_fleet_female_lengthcomp_mature_proportion",
+      "survey_fleet_male_index",
+      "survey_fleet_male_lengthcomp_immature_proportion",
+      "survey_fleet_male_lengthcomp_mature_proportion",
+      "female_growth_increment", "male_growth_increment"
+    )
+  )
 })
 
 test_that("a `Data` row with no fleet sets the sd of the growth increments", {

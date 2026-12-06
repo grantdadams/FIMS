@@ -632,7 +632,9 @@ check_sdreport_convergence <- function(
 #' than 1 data set of a type, such as retained and discarded length
 #' compositions, has each named by its fleet and link instead, such as
 #' `"pot_fleet_lengthcomp_retained_proportion"`, so each label names 1 data
-#' set.
+#' set. A data set of 1 sex has its sex after the fleet in either label, such
+#' as `"pot_fleet_male_catch_retained"`, so the link is used only where 1 sex
+#' has more than 1 data set of a type.
 #'
 #' @param model_data The `model_data` element of the list from
 #'   [initialize_fims()].
@@ -653,12 +655,14 @@ label_nll_components <- function(model_data) {
   likelihood_labels <- purrr::map_chr(
     model_data[["likelihoods"]],
     function(likelihood) {
-      type_label <- data_type_labels[[likelihood[["data_type"]]]]
-      if (is.na(likelihood[["fleet"]])) {
-        type_label
-      } else {
-        paste(likelihood[["fleet"]], type_label, sep = "_")
-      }
+      sex <- if (utils::hasName(likelihood, "sex")) likelihood[["sex"]] else NA
+      paste(
+        stats::na.omit(c(
+          likelihood[["fleet"]], sex,
+          data_type_labels[[likelihood[["data_type"]]]]
+        )),
+        collapse = "_"
+      )
     }
   )
   is_repeated <- likelihood_labels %in%
