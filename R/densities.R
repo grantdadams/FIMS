@@ -475,21 +475,25 @@ check_density_parameter_rows <- function(rows, target_rows, target) {
 #' uncertainty column. A tibble row with module_name "Data", the fleet, and
 #' label "<data type>_<parameter>" (e.g., "index_log_sd") replaces it, so it
 #' can be estimated. Data with no fleet, such as growth increments, take a
-#' row with fleet NA, named as initialize_parameters() names it.
+#' row with fleet NA. A data set of 1 sex reads the row of its sex, or else
+#' the row with `sex` NA, as module parameters do (parameters_for_sex()).
 #'
 #' @param component 1 entry of `model_data$likelihoods`.
 #' @param parameter_names The flat parameter names.
 #' @noRd
 link_estimated_family_parameters <- function(component, parameter_names) {
+  sex <- if (utils::hasName(component, "sex")) component[["sex"]] else NA
   for (name in names(component[["parameters"]])) {
-    label <- paste(component[["data_type"]], name, sep = "_")
-    flat_name <- if (is.na(component[["fleet"]])) {
-      paste("Data", label, sep = ".")
-    } else {
-      paste("Data", component[["fleet"]], label, sep = ".")
-    }
-    if (flat_name %in% parameter_names) {
-      component[["estimated_parameters"]][[name]] <- flat_name
+    # The row of the data's sex, then the row with sex NA, named as
+    # initialize_parameters() names them.
+    candidate_names <- parameter_name(tibble::tibble(
+      module_name = "Data", fleet = component[["fleet"]],
+      flat_label = paste(component[["data_type"]], name, sep = "_"),
+      sex = c(sex, NA_character_)
+    ))
+    found_names <- intersect(candidate_names, parameter_names)
+    if (length(found_names) > 0) {
+      component[["estimated_parameters"]][[name]] <- found_names[1]
     }
   }
   component

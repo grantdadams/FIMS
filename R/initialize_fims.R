@@ -129,7 +129,9 @@ initialize_fims <- function(parameters, data) {
 #' Stop when no data set reads a Data row
 #'
 #' A Data row replaces a likelihood parameter of the data set with its fleet
-#' and data type (link_estimated_family_parameters()). A row that matches no
+#' and data type (link_estimated_family_parameters()). A row with a sex is
+#' read only by data of that sex. A row with sex NA is read by data of both
+#' sexes together and by a sex with no row of its own. A row that matches no
 #' data set, such as a misspelled label or a fleet with no data of that type,
 #' would be left out of the model with no error. If estimated, it would have
 #' a gradient of 0 and a singular Hessian.
@@ -151,7 +153,10 @@ check_data_rows_read <- function(parameter_table, likelihoods) {
       "x" = "No data set reads the Data row{?s} {.val {unread_names}}.",
       "i" = "A Data row sets a likelihood parameter of the data with its
       fleet and data type. Its label is the data type and the parameter, such
-      as {.val index_log_sd}, and data with no fleet take fleet {.code NA}.",
+      as {.val index_log_sd}, and data with no fleet take fleet {.code NA}.
+      A row with a {.var sex} is read only by data of that sex. A row with
+      {.var sex} {.code NA} is read by data of both sexes together and by a
+      sex with no row of its own.",
       "i" = "Compare the rows with the data types of each fleet:
       {.code dplyr::distinct(get_data(data), fleet, type)}."
     ))

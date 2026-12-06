@@ -48,6 +48,11 @@ cal_two_sex_parameters <- cal_default_parameters |>
       sex = c("female", "male"), value = 1, estimation_type = "constant"
     )
   )
+# The same 2 sexes with survey index data of both sexes together, and none of
+# each sex.
+cal_both_sex_index_data <- cal_two_sex_data |>
+  dplyr::filter(!(type == "index" & sex %in% "male")) |>
+  dplyr::mutate(sex = dplyr::if_else(type == "index", NA_character_, sex))
 cal_predictions <- function(parameters, data) {
   input <- initialize_fims(parameters, FIMSFrame(data))
   FIMS:::model_predictions(input[["parameters"]], input[["model_data"]])
@@ -784,6 +789,77 @@ test_that("`simulate_fims()` draws each sex's data from that sex's predictions",
   )
 })
 
+test_that("a `Data` row of 1 sex sets the sd of that sex's data only", {
+  index_sd_rows <- function(sex) {
+    tibble::tibble(
+      module_name = "Data", fleet = "survey_fleet", label = "index_log_sd",
+      sex = sex, value = log(0.2), estimation_type = "fixed_effects"
+    )
+  }
+  # The estimated sd each survey index reads, named by the sex of the index
+  # ("both" for both sexes together), or NA for the sd in the data's
+  # uncertainty column.
+  index_sd_names <- function(sd_rows, data = cal_two_sex_data) {
+    input <- initialize_fims(
+      dplyr::bind_rows(cal_two_sex_parameters, sd_rows),
+      FIMSFrame(data)
+    )
+    index_likelihoods <- purrr::keep(
+      input[["model_data"]][["likelihoods"]],
+      function(likelihood) likelihood[["data_type"]] == "index"
+    )
+    sd_names <- purrr::map_chr(index_likelihoods, function(likelihood) {
+      estimated <- likelihood[["estimated_parameters"]]
+      if (utils::hasName(estimated, "log_sd")) {
+        estimated[["log_sd"]]
+      } else {
+        NA_character_
+      }
+    })
+    index_sexes <- purrr::map_chr(index_likelihoods, function(likelihood) {
+      if (is.na(likelihood[["sex"]])) "both" else likelihood[["sex"]]
+    })
+    stats::setNames(sd_names, index_sexes)
+  }
+  #' @description Test that a female `Data` row sets the sd of the female survey index only.
+  expect_equal(
+    object = index_sd_names(index_sd_rows("female"))[c("female", "male")],
+    expected = c(
+      female = "Data.survey_fleet.index_log_sd@female", male = NA_character_
+    )
+  )
+  #' @description Test that a `Data` row with sex NA sets the sd of the survey index of both sexes.
+  expect_equal(
+    object = index_sd_names(index_sd_rows(NA_character_))[c("female", "male")],
+    expected = c(
+      female = "Data.survey_fleet.index_log_sd",
+      male = "Data.survey_fleet.index_log_sd"
+    )
+  )
+  # An index of both sexes together as well as an index of each sex.
+  three_index_data <- dplyr::bind_rows(
+    cal_two_sex_data,
+    cal_two_sex_data |>
+      dplyr::filter(type == "index", sex == "female") |>
+      dplyr::mutate(sex = NA_character_)
+  )
+  #' @description Test that `Data` rows of each sex and of both sexes set the sd of the survey index of each sex and of both sexes together.
+  expect_equal(
+    object = index_sd_names(
+      dplyr::bind_rows(
+        index_sd_rows("female"), index_sd_rows("male"),
+        index_sd_rows(NA_character_)
+      ),
+      three_index_data
+    )[c("female", "male", "both")],
+    expected = c(
+      female = "Data.survey_fleet.index_log_sd@female",
+      male = "Data.survey_fleet.index_log_sd@male",
+      both = "Data.survey_fleet.index_log_sd"
+    )
+  )
+})
+
 test_that("`add_process()` and `add_priors()` with a sex score only that sex's values", {
   female_values <- c(-1.5, -0.5, 0.5, 1.5)
   male_values <- c(-1, 0, 1, 2)
@@ -1429,6 +1505,27 @@ test_that("`FIMSFrame()` and `initialize_fims()` refuse inconsistent inputs of 2
   expect_error(
     object = initialize_fims(spawning_weight_by_year, two_sex_frame),
     regexp = "spawning_biomass_weight.*timing"
+  )
+  index_sd_rows <- tibble::tibble(
+    module_name = "Data", fleet = "survey_fleet", label = "index_log_sd",
+    sex = c("female", "male", NA), value = log(0.2),
+    estimation_type = "fixed_effects"
+  )
+  #' @description Test that initialize_fims() errors for a female index sd when the index data are of both sexes together, as no data set would read it.
+  expect_error(
+    object = initialize_fims(
+      dplyr::bind_rows(cal_two_sex_parameters, index_sd_rows[1, ]),
+      FIMSFrame(cal_both_sex_index_data)
+    ),
+    regexp = "No data set reads the Data\\s+row.*index_log_sd@female"
+  )
+  #' @description Test that initialize_fims() errors for an index sd with sex NA when each sex's index has its own sd and there is no index of both sexes together, as no data set would read it.
+  expect_error(
+    object = initialize_fims(
+      dplyr::bind_rows(cal_two_sex_parameters, index_sd_rows),
+      two_sex_frame
+    ),
+    regexp = "No data set reads the Data\\s+row.*index_log_sd\""
   )
 })
 

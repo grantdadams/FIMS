@@ -1151,8 +1151,11 @@ check_catch_at_length_sexes <- function(parameters, data, sexes) {
   }
   # A sex's own rows take the place of the shared rows of the same label
   # (parameters_for_sex()), so shared rows that each sex replaces are not
-  # read.
+  # read. A Data row with sex NA is also read by data of both sexes
+  # together, so Data rows are checked by data set instead
+  # (check_data_rows_read()).
   unused_shared <- values |>
+    dplyr::filter(.data[["module_name"]] != "Data") |>
     dplyr::group_by(dplyr::across(dplyr::all_of(
       c("module_name", "fleet", "label")
     ))) |>
