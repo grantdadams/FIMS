@@ -621,6 +621,27 @@ add_priors <- function(parameters,
       "i" = "Use 1 call per target."
     ))
   }
+  # A prior on every value keeps 1 row per shared estimate (below), so the
+  # rows that share an estimate need the same mean and sd. Otherwise all but
+  # 1 would be dropped with no error.
+  shared_group <- target_rows[["map_group"]]
+  is_shared <- is_vector_prior & !is.na(shared_group) & has_prior_row
+  differs_in_group <- tapply(
+    prior_mean[is_shared], shared_group[is_shared], dplyr::n_distinct
+  ) > 1 | tapply(
+    prior_sd[is_shared], shared_group[is_shared], dplyr::n_distinct
+  ) > 1
+  if (any(differs_in_group)) {
+    cli::cli_abort(c(
+      "x" = "Some rows of {.val {target}} share 1 estimate (a time block,
+      from {.var map_group}), but the prior gives them different means or
+      sds.",
+      "i" = "Give the rows that share an estimate the same mean and sd, or
+      give a mean on 1 row only, with {.code NA} on the other rows.",
+      "i" = "Find the shared rows with {.code dplyr::filter(parameters,
+      label == \"{target}\") |> dplyr::count(fleet, map_group)}."
+    ))
+  }
   if (is_vector_prior) {
     # A prior on every value keeps 1 row per shared estimate. A prior on 1
     # value keeps its row, even when that value shares an estimate with an

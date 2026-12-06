@@ -214,6 +214,25 @@ test_that("`add_priors()` scores a prior on 1 year once, through the estimate th
     object = single_sd,
     expected = parameters
   )
+  same_mean_by_year <- small_parameters |>
+    add_process(
+      log_Fmort ~ cut(year, c(-Inf, 3, Inf)),
+      module_name = "Fleet",
+      fleet = "fleet1"
+    ) |>
+    add_priors(
+      log_Fmort ~ normal(mean = dplyr::if_else(year <= 3, -1, -2), sd = 0.5),
+      module_name = "Fleet",
+      fleet = "fleet1"
+    )
+  #' @description Test that a mean for each year that is the same within each time block gives 1 prior row per block.
+  expect_equal(
+    object = dplyr::filter(
+      same_mean_by_year,
+      target_label %in% "log_Fmort", label == "expected_mean"
+    )[["value"]],
+    expected = c(-1, -2)
+  )
 })
 
 test_that("`add_priors()` works on any parameter, named as the model names it", {
@@ -401,6 +420,21 @@ test_that("`add_priors()` returns correct error messages", {
       fleet = "survey1"
     ),
     regexp = "already has a prior"
+  )
+  #' @description Test that `add_priors()` errors for different means on years that share 1 estimate, rather than dropping all but 1.
+  expect_error(
+    object = small_parameters |>
+      add_process(
+        log_Fmort ~ cut(year, c(-Inf, 3, Inf)),
+        module_name = "Fleet",
+        fleet = "fleet1"
+      ) |>
+      add_priors(
+        log_Fmort ~ normal(mean = -seq_along(year), sd = 0.5),
+        module_name = "Fleet",
+        fleet = "fleet1"
+      ),
+    regexp = "share 1 estimate"
   )
   #' @description Test that `add_priors()` errors for a growth label without its estimation scale, so the scale is never guessed.
   expect_error(
