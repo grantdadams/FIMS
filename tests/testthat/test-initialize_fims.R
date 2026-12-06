@@ -898,7 +898,10 @@ test_that("`initialize_fims()` takes the model type from the growth module", {
   )
   #' @description Test that a catch-at-age tibble with a stray initial numbers at length row is still a catch-at-age model, as the model type comes from the growth module.
   expect_equal(
-    object = FIMS:::parameters_model_type(stray_length_row),
+    object = initialize_fims(
+      parameters = stray_length_row,
+      data = data
+    )[["model_data"]][["model_type"]],
     expected = "CatchAtAge"
   )
 })
@@ -1472,21 +1475,54 @@ test_that("`initialize_fims()` errors when a selectivity or retention type does 
 test_that("`initialize_fims()` errors when the parameters and the data are for different model types", {
   cal_frame <- FIMSFrame(cal_data)
   no_length_growth <- setup_default_parameters(
-    cal_frame,
+    data = cal_frame,
     model_type = "CatchAtLength"
   ) |>
     dplyr::filter(module_name != "Growth")
   #' @description Test that `initialize_fims()` errors for catch-at-length data with a tibble that has no LinearGammaIncrement growth.
   expect_error(
-    object = initialize_fims(no_length_growth, cal_frame),
+    object = initialize_fims(parameters = no_length_growth, data = cal_frame),
     regexp = "terminal_molt_probability_at_length.*only a catch-at-length.*CatchAtAge"
+  )
+  # LengthSpecific selectivity would stop first with a message about the
+  # selectivity type if the model type were not checked first.
+  length_specific <- no_length_growth |>
+    dplyr::filter(!(module_name == "Selectivity" & fleet == "survey_fleet")) |>
+    dplyr::bind_rows(
+      setup_default_Selectivity(
+        data = cal_frame,
+        fleet = "survey_fleet",
+        module_type = "LengthSpecific"
+      )
+    )
+  #' @description Test that `initialize_fims()` gives the model type error, not a selectivity type error, for catch-at-length data with LengthSpecific selectivity and no LinearGammaIncrement growth.
+  expect_error(
+    object = initialize_fims(parameters = length_specific, data = cal_frame),
+    regexp = "only a catch-at-length.*CatchAtAge"
+  )
+  retained_catch <- get_data(data) |>
+    dplyr::mutate(
+      type = dplyr::if_else(type == "catch", "catch_retained", type)
+    )
+  #' @description Test that `initialize_fims()` errors for catch_retained data in a catch-at-age model, which would leave the fleet with no catch.
+  expect_error(
+    object = initialize_fims(
+      parameters = default_parameters,
+      data = retained_catch
+    ),
+    regexp = "catch_retained.*only a catch-at-length.*CatchAtAge"
   )
   length_growth <- default_parameters |>
     dplyr::filter(module_name != "Growth") |>
-    dplyr::bind_rows(setup_default_Growth(cal_frame, "LinearGammaIncrement"))
+    dplyr::bind_rows(
+      setup_default_Growth(
+        data = cal_frame,
+        module_type = "LinearGammaIncrement"
+      )
+    )
   #' @description Test that `initialize_fims()` errors for LinearGammaIncrement growth with data that have no terminal molt rows.
   expect_error(
-    object = initialize_fims(length_growth, data),
+    object = initialize_fims(parameters = length_growth, data = data),
     regexp = "LinearGammaIncrement.*no.*terminal_molt_probability_at_length"
   )
 })

@@ -58,8 +58,8 @@ initialize_fims <- function(parameters, data) {
   if (!methods::is(data, "FIMSFrame")) {
     data <- FIMSFrame(data)
   }
-  check_initialize_inputs(parameters, data)
   check_model_type_matches_data(parameters, data)
+  check_initialize_inputs(parameters, data)
   years <- get_start_year(data):get_end_year(data)
   # A surplus production model has no log_q or log_Fmort.
   if (parameters_model_type(parameters) %in% c("CatchAtAge", "CatchAtLength")) {
@@ -316,25 +316,30 @@ check_catch_at_length_population_labels <- function(parameters) {
 #' Stop when the parameter tibble and the data are for different model types
 #'
 #' The model type comes from the modules (parameters_model_type()). Only the
-#' catch-at-length model reads terminal molt rows, and it needs them. Without
-#' this check, a mismatch stops later with a message about a parameter or a
-#' data type that does not give the cause.
+#' catch-at-length model reads the catch-at-length data types (?FIMSFrame),
+#' and it needs the terminal molt rows. Another model would leave those rows
+#' out with no error, and FIMSFrame() takes the last model year from the
+#' terminal molt rows. This runs before the other checks, as some of them
+#' depend on the model type and would stop with a message that does not give
+#' the cause.
 #'
 #' @inheritParams initialize_fims
 #' @noRd
 check_model_type_matches_data <- function(parameters, data) {
   model_type <- parameters_model_type(parameters)
-  has_molt_rows <- "terminal_molt_probability_at_length" %in%
-    get_data(data)[["type"]]
-  if (model_type == "SurplusProduction" ||
-    has_molt_rows == (model_type == "CatchAtLength")) {
-    return(invisible(TRUE))
-  }
-  if (has_molt_rows) {
+  data_types <- unique(get_data(data)[["type"]])
+  length_types <- intersect(
+    c(
+      "catch_retained", "catch_discarded", "weight_at_length",
+      "growth_increment", "terminal_molt_probability_at_length"
+    ),
+    data_types
+  )
+  if (model_type != "CatchAtLength" && length(length_types) > 0) {
     cli::cli_abort(c(
-      "x" = "The data have {.val terminal_molt_probability_at_length} rows,
-      which only a catch-at-length model reads, but {.var parameters} is for
-      a {.val {model_type}} model.",
+      "x" = "The data have {.var {length_types}} rows, which only a
+      catch-at-length model reads, but {.var parameters} is for a
+      {.val {model_type}} model.",
       "i" = "The model type comes from the modules. A catch-at-length model
       has {.val LinearGammaIncrement} growth, which
       {.fn setup_default_parameters} with
@@ -343,15 +348,20 @@ check_model_type_matches_data <- function(parameters, data) {
       module_name == \"Growth\")}."
     ))
   }
-  cli::cli_abort(c(
-    "x" = "{.var parameters} has {.val LinearGammaIncrement} growth, which
-    makes a catch-at-length model, but the data have no
-    {.val terminal_molt_probability_at_length} rows.",
-    "i" = "A catch-at-length model needs the probability of the terminal molt
-    at length. A catch-at-age model needs another growth module.",
-    "i" = "Count the data types with
-    {.code dplyr::count(get_data(data), type)}."
-  ))
+  if (model_type == "CatchAtLength" &&
+    !"terminal_molt_probability_at_length" %in% data_types) {
+    cli::cli_abort(c(
+      "x" = "{.var parameters} has {.val LinearGammaIncrement} growth, which
+      makes a catch-at-length model, but the data have no
+      {.var terminal_molt_probability_at_length} rows.",
+      "i" = "For a catch-at-length model, add
+      {.var terminal_molt_probability_at_length} rows to {.var data}. For a
+      catch-at-age model, use another growth module, such as {.val EWAA}.",
+      "i" = "Count the data types with
+      {.code dplyr::count(get_data(data), type)}."
+    ))
+  }
+  invisible(TRUE)
 }
 
 #' Check that a parameter given by year has a row for each model year

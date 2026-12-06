@@ -335,6 +335,11 @@ test_that("`surplus_production()` returns correct outputs for edge cases", {
 
 ## Error handling ----
 test_that("`initialize_fims()` returns correct error messages for surplus production data", {
+  #' @description Test that `initialize_fims()` errors for catch-at-length data in a surplus production model, which would leave the catch-at-length data types out.
+  expect_error(
+    object = initialize_fims(small_parameters, FIMSFrame(cal_data)),
+    regexp = "catch_discarded.*only a catch-at-length.*SurplusProduction"
+  )
   missing_catch_data <- dplyr::filter(
     small_data,
     !(type == "catch" & timing == 2002)
