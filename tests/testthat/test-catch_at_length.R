@@ -1390,12 +1390,15 @@ test_that("`FIMSFrame()` and `initialize_fims()` refuse inconsistent inputs of 2
     ),
     regexp = "growth_increment.*sex"
   )
-  female_stage_weights <- cal_two_sex_data
-  is_female_immature_weight <- female_stage_weights[["type"]] ==
-    "weight_at_length" & female_stage_weights[["sex"]] == "female" &
-    female_stage_weights[["maturity"]] %in% "immature"
-  female_stage_weights[["observed"]][is_female_immature_weight] <-
-    0.5 * female_stage_weights[["observed"]][is_female_immature_weight]
+  female_stage_weights <- cal_two_sex_data |>
+    dplyr::mutate(
+      observed = dplyr::if_else(
+        type == "weight_at_length" & sex %in% "female" &
+          maturity %in% "immature",
+        0.5 * observed,
+        observed
+      )
+    )
   #' @description Test that initialize_fims() errors when 1 sex of a model with 2 sexes has different immature and mature weight at length.
   expect_error(
     object = initialize_fims(cal_two_sex_parameters, female_stage_weights),
@@ -1475,16 +1478,6 @@ test_that("`FIMSFrame()` and `initialize_fims()` refuse inconsistent inputs of 2
     object = initialize_fims(misspelled_sex, two_sex_frame),
     regexp = "no rows of\\s+that sex"
   )
-  one_sex_with_female_row <- dplyr::bind_rows(
-    cal_default_parameters,
-    dplyr::filter(cal_default_parameters, label == "slope")[1, ] |>
-      dplyr::mutate(sex = "female")
-  )
-  #' @description Test that initialize_fims() errors for a parameter row of 1 sex in a model with 1 sex.
-  expect_error(
-    object = initialize_fims(one_sex_with_female_row, cal_frame),
-    regexp = "no rows of\\s+that sex"
-  )
   female_fmort <- dplyr::bind_rows(
     cal_two_sex_parameters,
     dplyr::filter(cal_two_sex_parameters, label == "log_Fmort") |>
@@ -1522,31 +1515,7 @@ test_that("`FIMSFrame()` and `initialize_fims()` refuse inconsistent inputs of 2
   #' @description Test that initialize_fims() errors when 1 sex has no rows, of its own or shared, of a Population label the model reads.
   expect_error(
     object = initialize_fims(female_immature_numbers, two_sex_frame),
-    regexp = "male.*has no Population rows of.*log_init_nal_immature"
-  )
-  one_sex_split <- dplyr::bind_rows(
-    cal_default_parameters,
-    tibble::tibble(
-      module_name = "Population", label = "proportion_female", value = 0.5,
-      estimation_type = "constant"
-    )
-  )
-  #' @description Test that initialize_fims() errors for a proportion_female row in a model with 1 sex, which does not split its recruits by sex.
-  expect_error(
-    object = initialize_fims(one_sex_split, cal_frame),
-    regexp = "the model has 1 sex"
-  )
-  one_sex_weight_above_1 <- dplyr::bind_rows(
-    cal_default_parameters,
-    tibble::tibble(
-      module_name = "Population", label = "spawning_biomass_weight",
-      value = 5, estimation_type = "constant"
-    )
-  )
-  #' @description Test that initialize_fims() errors for a spawning_biomass_weight above 1 in a model with 1 sex, as it does with 2 sexes.
-  expect_error(
-    object = initialize_fims(one_sex_weight_above_1, cal_frame),
-    regexp = "constant values\\s+between 0 and 1"
+    regexp = "\"male\" has no Population rows of.*log_init_nal_immature"
   )
   #' @description Test that initialize_fims() errors for an estimated spawning_biomass_weight, which is a known input.
   expect_error(
@@ -1594,6 +1563,43 @@ test_that("`FIMSFrame()` and `initialize_fims()` refuse inconsistent inputs of 2
       two_sex_frame
     ),
     regexp = "No data set reads the Data\\s+row.*index_log_sd\""
+  )
+})
+
+test_that("`initialize_fims()` refuses rows of 1 sex, a split of recruits and a spawning_biomass_weight outside 0 to 1 in a model with 1 sex", {
+  one_sex_with_female_row <- dplyr::bind_rows(
+    cal_default_parameters,
+    dplyr::filter(cal_default_parameters, label == "slope")[1, ] |>
+      dplyr::mutate(sex = "female")
+  )
+  #' @description Test that initialize_fims() errors for a parameter row of 1 sex in a model with 1 sex.
+  expect_error(
+    object = initialize_fims(one_sex_with_female_row, cal_frame),
+    regexp = "no rows of\\s+that sex"
+  )
+  one_sex_split <- dplyr::bind_rows(
+    cal_default_parameters,
+    tibble::tibble(
+      module_name = "Population", label = "proportion_female", value = 0.5,
+      estimation_type = "constant"
+    )
+  )
+  #' @description Test that initialize_fims() errors for a proportion_female row in a model with 1 sex, which does not split its recruits by sex.
+  expect_error(
+    object = initialize_fims(one_sex_split, cal_frame),
+    regexp = "the model has 1 sex"
+  )
+  one_sex_weight_above_1 <- dplyr::bind_rows(
+    cal_default_parameters,
+    tibble::tibble(
+      module_name = "Population", label = "spawning_biomass_weight",
+      value = 5, estimation_type = "constant"
+    )
+  )
+  #' @description Test that initialize_fims() errors for a spawning_biomass_weight above 1 in a model with 1 sex, as it does with 2 sexes.
+  expect_error(
+    object = initialize_fims(one_sex_weight_above_1, cal_frame),
+    regexp = "constant values\\s+between 0 and 1"
   )
 })
 
