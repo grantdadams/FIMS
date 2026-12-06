@@ -1447,10 +1447,17 @@ setup_default_catch_at_length_parameters <- function(data) {
       )
   })
 
+  # Retention splits a fleet's catch into retained and discarded catch. A
+  # fleet with retained catch, or with total and discarded catch, needs it
+  # (initialize_catch_at_length_fleet()).
   retention_fleets <- get_data(data) |>
-    dplyr::filter(.data[["type"]] == "catch_retained") |>
-    dplyr::pull(.data[["fleet"]]) |>
-    unique()
+    dplyr::summarize(
+      needs_retention = "catch_retained" %in% .data[["type"]] |
+        all(c("catch", "catch_discarded") %in% .data[["type"]]),
+      .by = "fleet"
+    ) |>
+    dplyr::filter(.data[["needs_retention"]]) |>
+    dplyr::pull(.data[["fleet"]])
   retention_defaults <- purrr::map_df(retention_fleets, function(fleet_i) {
     setup_default_Retention(
       data = data, fleet = fleet_i, module_type = "Logistic"

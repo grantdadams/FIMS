@@ -98,6 +98,20 @@ test_that("`setup_default_parameters()` writes the catch-at-length defaults", {
     object = unique(dplyr::filter(result, module_name == "Retention")[["fleet"]]),
     expected = "pot_fleet"
   )
+  total_catch_frame <- cal_data |>
+    dplyr::mutate(
+      type = dplyr::if_else(type == "catch_retained", "catch", type),
+      uncertainty = sub("_retained", "", uncertainty)
+    ) |>
+    FIMSFrame()
+  total_catch <- setup_default_parameters(
+    data = total_catch_frame,
+    model_type = "CatchAtLength"
+  )
+  #' @description Test that the catch-at-length defaults give Retention rows to a fleet with total and discarded catch, so the defaults run.
+  expect_no_error(
+    object = initialize_fims(total_catch, total_catch_frame)
+  )
   mortality <- dplyr::filter(result, module_name == "Population", grepl("log_M", label))
   #' @description Test that the catch-at-length defaults give each maturity stage its own estimated M of 0.25.
   expect_equal(
