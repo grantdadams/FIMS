@@ -197,6 +197,20 @@ test_that("each selectivity type's tape is valid away from the start", {
       label = selectivity_type
     )
   }
+  # The Logistic asymptote is optional, so the defaults do not have it.
+  retape <- default_parameters |>
+    dplyr::bind_rows(tibble::tibble(
+      module_name = "Selectivity", fleet = "fleet1", module_type = "Logistic",
+      label = "logit_asymptote", value = stats::qlogis(0.8),
+      estimation_type = "fixed_effects"
+    )) |>
+    retape_difference(data_4_model)
+  #' @description Test that the tape with an estimated Logistic asymptote equals a new tape at a perturbed point.
+  expect_retape_matches(
+    retape,
+    nonzero_gradient = "Selectivity.fleet1.logit_asymptote",
+    label = "Logistic with an asymptote"
+  )
 })
 
 test_that("each maturity type's tape is valid away from the start", {

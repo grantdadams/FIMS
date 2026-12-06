@@ -1365,6 +1365,27 @@ test_that("`FIMSFrame()` and `initialize_fims()` refuse inconsistent inputs of 2
     ),
     regexp = "growth_increment.*sex"
   )
+  female_stage_weights <- cal_two_sex_data
+  is_female_immature_weight <- female_stage_weights[["type"]] ==
+    "weight_at_length" & female_stage_weights[["sex"]] == "female" &
+    female_stage_weights[["maturity"]] %in% "immature"
+  female_stage_weights[["observed"]][is_female_immature_weight] <-
+    0.5 * female_stage_weights[["observed"]][is_female_immature_weight]
+  #' @description Test that initialize_fims() errors when 1 sex of a model with 2 sexes has different immature and mature weight at length.
+  expect_error(
+    object = initialize_fims(cal_two_sex_parameters, female_stage_weights),
+    regexp = "different.*weight_at_length"
+  )
+  female_molt_gap <- dplyr::filter(
+    cal_two_sex_data,
+    !(type == "terminal_molt_probability_at_length" & sex == "female" &
+      timing == cal_years[2])
+  )
+  #' @description Test that FIMSFrame() errors when the terminal molt rows of 1 sex skip a year the other sex has.
+  expect_error(
+    object = FIMSFrame(female_molt_gap),
+    regexp = "terminal_molt_probability_at_length.*has rows for years"
+  )
   two_sex_frame <- FIMSFrame(cal_two_sex_data)
   #' @description Test that initialize_fims() errors when a model with 2 sexes has no spawning_biomass_weight for each sex.
   expect_error(
