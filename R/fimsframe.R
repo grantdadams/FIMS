@@ -2636,35 +2636,43 @@ FIMSFrame <- function(data) {
     stats::na.omit()
   if (length(molt_timings) > 0) {
     end_year <- as.integer(floor(max(molt_timings))) - 1L
+    # The length compositions of a fleet with catch come from its catch, so
+    # they share the rule for catch.
+    catch_types <- c("catch", "catch_retained", "catch_discarded")
+    catch_fleets <- unique(data$fleet[data$type %in% catch_types])
     catch_timings <- data |>
       dplyr::filter(
-        .data$type %in% c("catch", "catch_retained", "catch_discarded")
+        .data$type %in% catch_types |
+          (.data$type == "length_comp" & .data$fleet %in% catch_fleets)
       ) |>
       dplyr::pull(.data$timing)
     if (any(catch_timings > end_year, na.rm = TRUE)) {
+      last_catch_year <- max(catch_timings, na.rm = TRUE)
       cli::cli_abort(c(
-        "x" = "{.var data} has catch in {.val {max(catch_timings)}}, after
-        the last model year, {.val {end_year}}.",
+        "x" = "{.var data} has catch or fishery length composition rows in
+        {.val {last_catch_year}}, after the last model year,
+        {.val {end_year}}.",
         "i" = "The last model year is the year before the last
         {.var terminal_molt_probability_at_length} year. Give terminal molt
-        rows through {.val {max(catch_timings) + 1}}.",
+        rows through {.val {last_catch_year + 1}}.",
         "i" = "Compare the last years with {.code dplyr::summarize(data,
         last_year = max(timing), .by = type)}."
       ))
     }
     # The model has numbers through the start of the year after the last
-    # model year, so a later survey would be fit to that year.
+    # model year. A survey in any later year would be fit to those numbers.
     survey_timings <- data |>
       dplyr::filter(.data$type %in% c("index", "length_comp")) |>
       dplyr::pull(.data$timing)
     if (any(survey_timings > end_year + 1L, na.rm = TRUE)) {
+      last_survey_year <- max(survey_timings, na.rm = TRUE)
       cli::cli_abort(c(
         "x" = "{.var data} has index or length composition rows in
-        {.val {max(survey_timings)}}, more than 1 year after the last model
+        {.val {last_survey_year}}, more than 1 year after the last model
         year, {.val {end_year}}.",
         "i" = "The last model year is the year before the last
         {.var terminal_molt_probability_at_length} year. Give terminal molt
-        rows through {.val {max(survey_timings)}}.",
+        rows through {.val {last_survey_year}}.",
         "i" = "Compare the last years with {.code dplyr::summarize(data,
         last_year = max(timing), .by = type)}."
       ))

@@ -560,7 +560,20 @@ test_that("`FIMSFrame()` and `initialize_fims()` refuse inconsistent catch-at-le
   #' @description Test that FIMSFrame() errors, rather than dropping the last catch year, when terminal molt rows stop at the last catch year.
   expect_error(
     object = FIMSFrame(molt_model_years),
-    regexp = "has catch in.*after.*the last model year"
+    regexp = "has catch or fishery length composition rows.*after.*last model"
+  )
+  late_fishery_composition <- dplyr::bind_rows(
+    cal_data,
+    dplyr::filter(
+      cal_data,
+      type == "length_comp", fleet == "pot_fleet", timing == max(cal_years)
+    ) |>
+      dplyr::mutate(timing = max(cal_years) + 1)
+  )
+  #' @description Test that FIMSFrame() errors for fishery length compositions in the year after the last model year, which has no catch.
+  expect_error(
+    object = FIMSFrame(late_fishery_composition),
+    regexp = "fishery length composition rows in.*after.*last model year"
   )
 
   molt_missing_year <- dplyr::filter(
