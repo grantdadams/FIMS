@@ -722,6 +722,68 @@ test_that("`add_process()` by length and `add_priors()` with a transform work in
   )
 })
 
+test_that("`simulate_fims()` draws each sex's data from that sex's predictions", {
+  # With 20% of the recruits female, female predictions are far from the
+  # predictions of both sexes together.
+  parameters <- cal_two_sex_parameters |>
+    dplyr::mutate(
+      value = dplyr::if_else(label == "proportion_female", 0.2, value)
+    )
+  fit <- initialize_fims(parameters, FIMSFrame(cal_two_sex_data)) |>
+    fit_fims(optimize = FALSE)
+  simulations <- withr::with_seed(
+    1,
+    simulate_fims(fit, number_of_simulations = 50)
+  )
+  # Each draw is lognormal, so (log(simulated) - log(expected)) / sdlog is
+  # standard normal. Its mean over 150 index draws, or 100 growth increment
+  # draws, has an sd of at most 0.1.
+  standardized <- function(sex, type, expected_of, sdlog) {
+    unlist(lapply(simulations, function(simulation) {
+      simulated <- dplyr::filter(
+        simulation[["data"]],
+        .data[["type"]] == .env[["type"]], .data[["sex"]] == .env[["sex"]]
+      )
+      (log(simulated[["observed"]]) - expected_of(simulation[["truth"]], sex)) /
+        sdlog
+    }))
+  }
+  log_index <- function(truth, sex) {
+    truth[["fleets"]][["survey_fleet"]][["by_sex"]][[sex]][[
+      "log_index_expected"
+    ]]
+  }
+  log_increment <- function(truth, sex) {
+    truth[["population"]][["by_sex"]][[sex]][["log_growth_increment_expected"]]
+  }
+  for (sex in c("female", "male")) {
+    #' @description Test that each sex's simulated survey index is centered on that sex's expected index.
+    expect_lt(
+      object = abs(mean(standardized(sex, "index", log_index, 0.1))),
+      expected = 0.3,
+      label = sex
+    )
+    #' @description Test that each sex's simulated growth increments are centered on that sex's expected increments.
+    expect_lt(
+      object = abs(mean(
+        standardized(sex, "growth_increment", log_increment, 0.05)
+      )),
+      expected = 0.3,
+      label = sex
+    )
+  }
+  # The refit may warn about its gradient. The test checks only that the
+  # refit runs.
+  self_test <- suppressWarnings(
+    run_fims_self_test(fit, number_of_simulations = 1)
+  )
+  #' @description Test that `run_fims_self_test()` refits a model with 2 sexes to its simulated data.
+  expect_equal(
+    object = self_test[["note"]],
+    expected = ""
+  )
+})
+
 test_that("`add_process()` and `add_priors()` with a sex score only that sex's values", {
   female_values <- c(-1.5, -0.5, 0.5, 1.5)
   male_values <- c(-1, 0, 1, 2)
