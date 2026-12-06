@@ -77,10 +77,10 @@ catch_at_length_biology <- function(module_parameters, model_data,
   transition_size <- c(NROW(growth_transition), NCOL(growth_transition))
   if (any(transition_size != n_lengths)) {
     growth_type <- module_types[["growth"]]
-    found_size <- paste(transition_size, collapse = " x ")
     cli::cli_abort(c(
       "x" = "Growth module type {.val {growth_type}} returned
-      {.code growth_transition} of size {.val {found_size}}.",
+      {.code growth_transition} of size {.val {transition_size[1]}} x
+      {.val {transition_size[2]}}.",
       "i" = "It needs 1 row and 1 column per population length bin
       ({.val {n_lengths}} x {.val {n_lengths}}).",
       "i" = "Check what its {.code evaluate} function in

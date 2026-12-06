@@ -246,11 +246,12 @@ process_densities <- function(parameter_table) {
 #' Steps from each estimated value of an AR1 process or random walk to the
 #' next
 #'
-#' The differences of their years or ages, from the 1 index column that
-#' varies. A gap of constant values, or years 2 apart, counts as more than 1
-#' step.
+#' The differences of their years, ages or lengths, from the 1 index column
+#' that varies. A gap of constant values, or years 2 apart, counts as more
+#' than 1 step.
 #'
-#' @param target_rows Every row of the target, sorted by year and age.
+#' @param target_rows Every row of the target, sorted by year, age and
+#'   length.
 #' @param is_estimated Which rows are not constant.
 #' @param target The target's name, for messages.
 #' @return The steps, or NULL when every step is 1.
@@ -394,7 +395,7 @@ check_estimated_process <- function(rows, hyperparameter_rows, target) {
 #'
 #' A mean or sd with more than 1 value is read value by value with the
 #' target's values, so it needs the target's rows: the same timing and, for a
-#' target by age or length, the same age or length. Rows of any other length
+#' target by age or length, the same age or length. Any other number of rows
 #' would be recycled and read with the value of another year, age or length.
 #'
 #' @param rows The density's own rows (expected_mean, log_sd, logit_rho), in

@@ -768,12 +768,11 @@ test_that("the catch-at-length tape is valid away from the start", {
   # The size distribution of recruits is constant by default. Here it is
   # estimated with the other parameters of the catch-at-length model. Its
   # retained catch, discarded catch, survey index and length compositions
-  # all depend on it. Recruits enter
-  # with a gamma size distribution whose shape is the mean length / scale.
-  # With seed 4, log_recruit_mean_length and log_recruit_scale move in
-  # opposite directions, so the shape changes at the perturbed point. With
-  # seed 1 they move together, and a shape frozen on the tape would not
-  # be found.
+  # all depend on it. Recruits enter with a gamma size distribution whose
+  # shape is the mean length / scale. With seed 4, log_recruit_mean_length
+  # and log_recruit_scale move in opposite directions, so the shape changes
+  # at the perturbed point. With seed 1 they move together, and a shape
+  # frozen on the tape would not be found.
   retape <- cal_parameters |>
     dplyr::mutate(
       estimation_type = dplyr::if_else(

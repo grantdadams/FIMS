@@ -238,9 +238,10 @@ check_parameters_not_by_year <- function(parameters) {
 #' Stop when a catch-at-length parameter the model does not read by length
 #' has a length or an age
 #'
-#' The model reads selectivity at length and initial numbers by length. It
-#' reads M, F, q and recruitment by year or as 1 value (per_year()), so values
-#' by length or age would be recycled over the years, with no error.
+#' The model reads selectivity and retention at length and initial numbers by
+#' length. It reads M, F, q and recruitment by year or as 1 value
+#' (per_year()), so values by length or age would be recycled over the years,
+#' with no error.
 #'
 #' @inheritParams initialize_fims
 #' @noRd
@@ -266,9 +267,10 @@ check_parameters_not_by_length <- function(parameters) {
       {.var age}, but the catch-at-length model does not read {?it/them} by
       length.",
       "i" = "It reads {.val {by_length_labels}} by length, and the other
-      parameters by year or as 1 value. Give their rows a {.var length} and
-      {.var age} of {.code NA}.",
+      parameters by year or as 1 value. Give each 1 row, or 1 row per year,
+      with a {.var length} and {.var age} of {.code NA}.",
       "i" = "Find the rows with {.code dplyr::filter(parameters,
+      module_name == \"{by_length[['module_name']][1]}\",
       label == \"{by_length[['label']][1]}\", !is.na(length) | !is.na(age))}."
     ))
   }
@@ -299,7 +301,7 @@ check_catch_at_length_population_labels <- function(parameters) {
   if (!setequal(population_labels, model_labels)) {
     cli::cli_abort(c(
       "x" = "A catch-at-length model reads the Population labels
-      {.val {model_labels}}, but the parameter tibble gives
+      {.val {model_labels}}, but {.var parameters} has
       {.val {population_labels}}.",
       "i" = "Give rows for each of these labels, and no other Population
       labels. {.fn setup_default_parameters} with

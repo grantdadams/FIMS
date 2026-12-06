@@ -72,8 +72,8 @@ initialize_parameters <- function(parameters) {
       )
     )
   check_unique_rows(parameter_table)
-  # Each value goes with its own year and age, whatever the row order of the
-  # tibble.
+  # Each value goes with its own year, age and length, whatever the row order
+  # of the tibble.
   parameter_table <- parameter_table |>
     dplyr::arrange(
       factor(.data[["name"]], levels = unique(.data[["name"]])),

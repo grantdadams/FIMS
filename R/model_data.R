@@ -162,11 +162,10 @@ recruitment_process_type <- function(recruitment_labels) {
 
 #' The model type of a parameter tibble
 #'
-#' A tibble with Depletion rows, as from
-#' `setup_default_parameters(model_type = "SurplusProduction")`, is a surplus
-#' production model. A tibble with `LinearGammaIncrement` growth is a
-#' catch-at-length model. Any other is a catch-at-age model. The type comes
-#' from the modules, not from a label.
+#' The model type comes from the modules. A tibble with Depletion rows, as
+#' from `setup_default_parameters(model_type = "SurplusProduction")`, is a
+#' surplus production model. A tibble with `LinearGammaIncrement` growth is a
+#' catch-at-length model. Any other is a catch-at-age model.
 #'
 #' @param parameters The parameter tibble.
 #' @return `"SurplusProduction"`, `"CatchAtLength"`, or `"CatchAtAge"`, the
