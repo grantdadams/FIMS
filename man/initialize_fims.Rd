@@ -9,9 +9,9 @@ initialize_fims(parameters, data)
 \arguments{
 \item{parameters}{A tibble of parameters, as from setup_default_parameters(),
 add_process() and add_priors(). The rows of a parameter with more than 1
-value are used in order of \code{timing}, then \code{age}, not in the order they
-appear in the tibble. So each row needs its own combination of \code{timing}
-and \code{age}.}
+value are used in order of \code{timing}, then \code{age} or \code{length}, not in the
+order they appear in the tibble. So each row needs its own combination
+of \code{timing}, \code{age} and \code{length}.}
 
 \item{data}{A FIMSFrame, or a data frame that FIMSFrame() accepts.}
 }
@@ -35,7 +35,9 @@ the tibble becomes the RTMB parameters, map and random effects
 The model type comes from the modules in the tibble. A tibble with
 Depletion rows, as from
 \code{setup_default_parameters(model_type = "SurplusProduction")}, gives a
-surplus production model. Any other tibble gives a catch-at-age model.
+surplus production model. A tibble with \code{LinearGammaIncrement} growth, as
+from \code{setup_default_parameters(model_type = "CatchAtLength")}, gives a
+catch-at-length model. Any other tibble gives a catch-at-age model.
 }
 \examples{
 \dontrun{

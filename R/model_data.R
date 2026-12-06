@@ -164,9 +164,9 @@ recruitment_process_type <- function(recruitment_labels) {
 #'
 #' A tibble with Depletion rows, as from
 #' `setup_default_parameters(model_type = "SurplusProduction")`, is a surplus
-#' production model. A tibble with `LinearGammaIncrement` growth or initial
-#' numbers at length (`log_init_nal_immature`, `log_init_nal_mature`) is a
-#' catch-at-length model. Any other is a catch-at-age model.
+#' production model. A tibble with `LinearGammaIncrement` growth is a
+#' catch-at-length model. Any other is a catch-at-age model. The type comes
+#' from the modules, not from a label.
 #'
 #' @param parameters The parameter tibble.
 #' @return `"SurplusProduction"`, `"CatchAtLength"`, or `"CatchAtAge"`, the
@@ -175,11 +175,7 @@ recruitment_process_type <- function(recruitment_labels) {
 parameters_model_type <- function(parameters) {
   if ("Depletion" %in% parameters[["module_name"]]) {
     "SurplusProduction"
-  } else if ("LinearGammaIncrement" %in% parameters[["module_type"]] ||
-    any(
-      c("log_init_nal_immature", "log_init_nal_mature") %in%
-        parameters[["label"]]
-    )) {
+  } else if ("LinearGammaIncrement" %in% parameters[["module_type"]]) {
     "CatchAtLength"
   } else {
     "CatchAtAge"

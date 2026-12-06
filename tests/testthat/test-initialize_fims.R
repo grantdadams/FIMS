@@ -1411,6 +1411,18 @@ test_that("`initialize_fims()` errors when a selectivity or retention type does 
     object = initialize_fims(parameters = length_specific, data = data),
     regexp = "survey1.*LengthSpecific.*1\\s+value\\s+per\\s+length\\s+bin.*CatchAtAge"
   )
+  stray_length_row <- dplyr::bind_rows(
+    default_parameters,
+    tibble::tibble(
+      module_name = "Population", label = "log_init_nal_immature",
+      length = 10, value = 1, estimation_type = "constant"
+    )
+  )
+  #' @description Test that a catch-at-age tibble with a stray initial numbers at length row is still a catch-at-age model, as the model type comes from the growth module.
+  expect_equal(
+    object = FIMS:::parameters_model_type(stray_length_row),
+    expected = "CatchAtAge"
+  )
 
   # AgeSpecific rows written by hand for a catch-at-length model, 1 per
   # length bin. The counts match, so the model would run with values by age
