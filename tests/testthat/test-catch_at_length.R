@@ -594,6 +594,17 @@ test_that("`FIMSFrame()` and `initialize_fims()` refuse inconsistent catch-at-le
   expect_no_error(
     object = initialize_fims(no_estimation_type, cal_frame)
   )
+  log_m_by_length <- cal_default_parameters |>
+    dplyr::filter(label != "log_M") |>
+    dplyr::bind_rows(tibble::tibble(
+      module_name = "Population", label = "log_M", length = cal_lengths,
+      value = log(c(0.1, 0.2, 0.3, 0.4)), estimation_type = "constant"
+    ))
+  #' @description Test that initialize_fims() errors for log_M by length, which the model reads by year and would recycle over the years.
+  expect_error(
+    object = initialize_fims(log_m_by_length, cal_frame),
+    regexp = "Population.log_M.*does\\s+not\\s+read\\s+it\\s+by\\s+length"
+  )
 
   staged_catch_data <- cal_data
   is_retained_comp <- grepl(

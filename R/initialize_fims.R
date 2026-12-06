@@ -63,6 +63,9 @@ initialize_fims <- function(parameters, data) {
     check_fleet_parameter_sizes(parameters, length(years))
   }
   check_parameters_not_by_year(parameters)
+  if (parameters_model_type(parameters) == "CatchAtLength") {
+    check_parameters_not_by_length(parameters)
+  }
   check_parameter_years(parameters, years)
   model_parameters <- initialize_parameters(parameters)
   parameter_table <- model_parameters[["parameter_table"]]
@@ -223,6 +226,46 @@ check_parameters_not_by_year <- function(parameters) {
       "i" = "Find the rows with {.code dplyr::filter(parameters,
       module_name == \"{by_year[['module_name']][1]}\",
       label == \"{by_year[['label']][1]}\", !is.na(timing))}."
+    ))
+  }
+  invisible(TRUE)
+}
+
+#' Stop when a catch-at-length parameter the model does not read by length
+#' has a length or an age
+#'
+#' The model reads selectivity at length and initial numbers by length. It
+#' reads M, F, q and recruitment by year or as 1 value (per_year()), so values
+#' by length or age would be recycled over the years, with no error.
+#'
+#' @inheritParams initialize_fims
+#' @noRd
+check_parameters_not_by_length <- function(parameters) {
+  parameters <- add_process_columns(parameters)
+  by_length_labels <- c(
+    "logit_sel_at_length", "log_init_nal_immature", "log_init_nal_mature"
+  )
+  # A process's or prior's own rows (with a target_label) are checked
+  # against their target in initialize_densities().
+  by_length <- dplyr::filter(
+    parameters,
+    is.na(.data[["target_label"]]),
+    !is.na(.data[["length"]]) | !is.na(.data[["age"]]),
+    !.data[["label"]] %in% by_length_labels
+  )
+  if (nrow(by_length) > 0) {
+    labels <- unique(paste(by_length[["module_name"]], by_length[["label"]],
+      sep = "."
+    ))
+    cli::cli_abort(c(
+      "x" = "{.val {labels}} {?has/have} rows with a {.var length} or
+      {.var age}, but the catch-at-length model does not read {?it/them} by
+      length.",
+      "i" = "It reads {.val {by_length_labels}} by length, and the other
+      parameters by year or as 1 value. Give their rows a {.var length} and
+      {.var age} of {.code NA}.",
+      "i" = "Find the rows with {.code dplyr::filter(parameters,
+      label == \"{by_length[['label']][1]}\", !is.na(length) | !is.na(age))}."
     ))
   }
   invisible(TRUE)
