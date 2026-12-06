@@ -1373,8 +1373,8 @@ module_type_for_sex <- function(parameters, module_name, fleet, sex) {
 #' 1 fleet's data and settings for the catch-at-length model
 #'
 #' `series` has 1 element per sex in the fleet's data, with `sex` NA for both
-#' sexes together. Each has the maturity stage of its index and its observed
-#' length compositions.
+#' sexes together. Each has its observed length compositions. `index_maturity`
+#' is the maturity stage of every index of the fleet.
 #' @noRd
 initialize_catch_at_length_fleet <- function(data, parameters, fleet, lengths,
                                              length_midpoints, sexes) {
@@ -1439,6 +1439,14 @@ initialize_catch_at_length_fleet <- function(data, parameters, fleet, lengths,
     n_years
   }
   n_composition_years <- if (has_catch) n_years else n_index_years
+  # FIMSFrame() allows 1 maturity value for the index rows of a fleet, so
+  # every index of the fleet, of 1 sex or of both, is of that stage, and the
+  # sexes' indices add to the fleet's index.
+  index_maturity <- if ("index" %in% data_types) {
+    unique(fleet_rows[["maturity"]][fleet_rows[["type"]] == "index"])[1]
+  } else {
+    NA_character_
+  }
 
   series_sexes <- if ("sex" %in% colnames(fleet_rows)) {
     unique(fleet_rows[["sex"]])
@@ -1462,11 +1470,6 @@ initialize_catch_at_length_fleet <- function(data, parameters, fleet, lengths,
     }
     list(
       sex = sex,
-      index_maturity = if ("index" %in% sex_rows[["type"]]) {
-        unique(sex_rows[["maturity"]][sex_rows[["type"]] == "index"])[1]
-      } else {
-        NA_character_
-      },
       length_comp = read_catch_at_length_comps(
         sex_rows, fleet, lengths, n_composition_years
       )
@@ -1491,6 +1494,7 @@ initialize_catch_at_length_fleet <- function(data, parameters, fleet, lengths,
     observed_catch_discarded_units = fleet_units(fleet_rows, "catch_discarded"),
     observed_index_units = fleet_units(fleet_rows, "index"),
     n_index_years = n_index_years,
+    index_maturity = index_maturity,
     series = series,
     length_bins = lengths,
     length_bin_midpoints = length_midpoints

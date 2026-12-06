@@ -356,9 +356,9 @@ fleet_quantity_lists <- function(fleets) {
 #' quantities as returned by population_quantities(), and fleet quantities
 #' with 1 element per fleet. Spawning biomass by sex is each sex's mature
 #' biomass times its spawning_biomass_weight, so the sexes add to the total.
-#' A fleet's index for 1 sex is of the maturity stage in that sex's data.
-#' The index of both sexes together is of the stage in their data, or of all
-#' stages. So the sexes' indices need not add to the total.
+#' Every index of a fleet, of 1 sex or of both, is of the 1 maturity stage
+#' of the fleet's index data, so the sexes' indices add to the fleet's
+#' index.
 #'
 #' @param model Output of model_predictions().
 #' @return A list with the `population` and `fleets` quantities of each sex,

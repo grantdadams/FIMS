@@ -477,6 +477,28 @@ test_that("`catch_at_length()` with 2 identical sexes adds up to the model with 
       label = name
     )
   }
+  #' @description Test that, with a mature survey index of each sex and none of both sexes, the survey index of both sexes together is the mature index of the model with 1 sex.
+  expect_equal(
+    object = two_sex[["fleets"]][["survey_fleet"]][["index_expected"]],
+    expected = one_sex[["fleets"]][["survey_fleet"]][["index_expected"]],
+    tolerance = 1e-12
+  )
+  both_sex_survey <- cal_predictions(
+    cal_two_sex_parameters, cal_both_sex_index_data
+  )[["fleets"]][["survey_fleet"]]
+  #' @description Test that the female and male survey indices add to the index of both sexes together when the index data are of both sexes, as every index of a fleet is of its 1 maturity stage.
+  expect_equal(
+    object = both_sex_survey[["by_sex"]][["female"]][["index_expected"]] +
+      both_sex_survey[["by_sex"]][["male"]][["index_expected"]],
+    expected = both_sex_survey[["index_expected"]],
+    tolerance = 1e-12
+  )
+  #' @description Test that the survey index of both sexes together, with index data of both sexes only, is the mature index of the model with 1 sex.
+  expect_equal(
+    object = both_sex_survey[["index_expected"]],
+    expected = one_sex[["fleets"]][["survey_fleet"]][["index_expected"]],
+    tolerance = 1e-12
+  )
   survey_by_sex <- two_sex[["fleets"]][["survey_fleet"]][["by_sex"]]
   #' @description Test that the male survey index of 2 identical sexes is half the index of the model with 1 sex.
   expect_equal(

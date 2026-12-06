@@ -478,7 +478,7 @@ catch_at_length_fleet_predictions <- function(module_parameters, model_data,
       if (utils::hasName(series_by_sex, sex_name)) {
         series_by_sex[[sex_name]]
       } else {
-        list(index_maturity = NA_character_, length_comp = list())
+        list(length_comp = list())
       }
     }
     fleet_predictions <- catch_at_length_series_predictions(
@@ -554,7 +554,9 @@ catch_at_length_fleet_at_length <- function(biology, population, fleet,
 #' @param at_length The fleet's numbers and weights at length of each sex in
 #'   the series (catch_at_length_fleet_at_length()). With 1 sex, the sum is
 #'   that sex's values.
-#' @param series The series' `index_maturity` and observed `length_comp`.
+#' @param series The series' observed `length_comp`.
+#' @param fleet_data The fleet's model data: its units, whether it has catch,
+#'   and `index_maturity`, the stage of every index of the fleet.
 #' @noRd
 catch_at_length_series_predictions <- function(at_length, series, fleet_data) {
   sum_over_sexes <- function(name) Reduce(`+`, lapply(at_length, `[[`, name))
@@ -592,7 +594,7 @@ catch_at_length_series_predictions <- function(at_length, series, fleet_data) {
     catch_discarded_weight
   }
 
-  index_maturity <- series[["index_maturity"]]
+  index_maturity <- fleet_data[["index_maturity"]]
   index_numbers_by_sex <- lapply(at_length, function(sex_at_length) {
     if (identical(index_maturity, "mature")) {
       sex_at_length[["index_numbers_mature"]]

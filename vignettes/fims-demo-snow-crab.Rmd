@@ -178,6 +178,7 @@ With a `sex` column in the data (`"female"`, `"male"`, or `NA` for both sexes to
 The data of a model with 2 sexes follow these rules:
 
 - A catch, index or length composition row with `sex = NA` is a series of both sexes together, fit to the sum of the 2 sexes.
+- A fleet's index rows, of each sex or of both, have 1 `maturity` value. Every index of the fleet is of that stage, so the female and male indices add to the fleet's index.
 - Weight at length and terminal molt rows with `sex = NA` are used by a sex that has none of its own.
 - Each `growth_increment` row needs the sex it was measured on.
 

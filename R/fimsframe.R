@@ -1912,8 +1912,8 @@ validate_maturity_column <- function(data) {
       "i" = "Count the values with {.code dplyr::count(data, type, maturity)}."
     ))
   }
-  # A fleet's index is 1 series, predicted for 1 maturity stage or for both
-  # (NA), so its rows cannot mix stages.
+  # A fleet's index rows, of any sex, are predicted for 1 maturity stage or
+  # for both (NA), so they cannot mix stages.
   mixed_index_fleets <- data |>
     dplyr::filter(.data[["type"]] == "index") |>
     dplyr::select(dplyr::all_of(c("fleet", "maturity"))) |>
