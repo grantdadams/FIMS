@@ -446,10 +446,31 @@ test_that("`add_priors()` returns correct error messages", {
       module_name = "Fleet",
       fleet = "fleet1"
     )
-  #' @description Test that a prior with different means on years that share 1 estimate errors when its densities are made, rather than dropping all but 1 mean.
+  #' @description Test that `prior_densities()`, called by `initialize_fims()`, errors for different means on years that share 1 estimate, instead of dropping all but 1.
   expect_error(
     object = FIMS:::prior_densities(
       FIMS:::initialize_parameters(mean_by_year)[["parameter_table"]]
+    ),
+    regexp = "share 1 estimate"
+  )
+  sd_by_year <- small_parameters |>
+    add_process(
+      log_Fmort ~ cut(year, c(-Inf, 3, Inf)),
+      module_name = "Fleet",
+      fleet = "fleet1"
+    ) |>
+    add_priors(
+      log_Fmort ~ normal(
+        mean = dplyr::if_else(year <= 3, -1, -2),
+        sd = 0.1 * year
+      ),
+      module_name = "Fleet",
+      fleet = "fleet1"
+    )
+  #' @description Test that `prior_densities()`, called by `initialize_fims()`, errors for different sds on years that share 1 estimate, instead of dropping all but 1.
+  expect_error(
+    object = FIMS:::prior_densities(
+      FIMS:::initialize_parameters(sd_by_year)[["parameter_table"]]
     ),
     regexp = "share 1 estimate"
   )
@@ -467,7 +488,7 @@ test_that("`add_priors()` returns correct error messages", {
         map_group
       )
     )
-  #' @description Test that a prior with different means on years put in 1 time block by hand after `add_priors()` errors, rather than dropping all but 1 mean.
+  #' @description Test that `prior_densities()`, called by `initialize_fims()`, errors for different means on years that share a time block set by hand after `add_priors()`.
   expect_error(
     object = FIMS:::prior_densities(
       FIMS:::initialize_parameters(blocks_by_hand)[["parameter_table"]]
