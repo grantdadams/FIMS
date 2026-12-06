@@ -267,9 +267,8 @@ check_parameters_not_by_length <- function(parameters) {
       {.var age}, but the catch-at-length model does not read {?it/them} by
       length.",
       "i" = "It reads {.val {by_length_labels}} by length, and the other
-      parameters by year or as 1 value. Give each of these parameters 1 row,
-      or 1 row per year, with a {.var length} and {.var age} of
-      {.code NA}.",
+      parameters by year or as 1 value. Give {.val {labels}} 1 row, or 1 row
+      per year, with a {.var length} and {.var age} of {.code NA}.",
       "i" = "Find the rows with {.code dplyr::filter(parameters,
       module_name == \"{by_length[['module_name']][1]}\",
       label == \"{by_length[['label']][1]}\", !is.na(length) | !is.na(age))}."
@@ -329,24 +328,25 @@ check_catch_at_length_population_labels <- function(parameters) {
 check_model_type_matches_data <- function(parameters, data) {
   model_type <- parameters_model_type(parameters)
   data_types <- unique(get_data(data)[["type"]])
-  length_types <- intersect(
+  catch_at_length_types <- intersect(
     c(
       "catch_retained", "catch_discarded", "weight_at_length",
       "growth_increment", "terminal_molt_probability_at_length"
     ),
     data_types
   )
-  if (model_type != "CatchAtLength" && length(length_types) > 0) {
+  if (model_type != "CatchAtLength" && length(catch_at_length_types) > 0) {
     cli::cli_abort(c(
-      "x" = "The data have {.var {length_types}} rows, which only a
+      "x" = "The data have {.var {catch_at_length_types}} rows, which only a
       catch-at-length model reads, but {.var parameters} is for a
       {.val {model_type}} model.",
-      "i" = "The model type comes from the modules. A catch-at-length model
-      has {.val LinearGammaIncrement} growth, which
-      {.fn setup_default_parameters} with
-      {.code model_type = \"CatchAtLength\"} writes.",
-      "i" = "Check the growth rows with {.code dplyr::filter(parameters,
-      module_name == \"Growth\")}."
+      "i" = "The model type comes from the modules. {.val Depletion} rows make
+      a surplus production model, and {.val LinearGammaIncrement} growth makes
+      a catch-at-length model, which {.fn setup_default_parameters} with
+      {.code model_type = \"CatchAtLength\"} writes. For another model, leave
+      these rows out of {.var data}.",
+      "i" = "Count the data types with
+      {.code dplyr::count(get_data(data), type)}."
     ))
   }
   if (model_type == "CatchAtLength" &&

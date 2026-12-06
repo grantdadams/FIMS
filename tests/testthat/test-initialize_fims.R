@@ -1484,8 +1484,8 @@ test_that("`initialize_fims()` errors when the parameters and the data are for d
     object = initialize_fims(parameters = no_length_growth, data = cal_frame),
     regexp = "terminal_molt_probability_at_length.*only a catch-at-length.*CatchAtAge"
   )
-  # LengthSpecific selectivity would stop first with a message about the
-  # selectivity type if the model type were not checked first.
+  # Without the model type check first, LengthSpecific selectivity would stop
+  # with a message about the selectivity type.
   length_specific <- no_length_growth |>
     dplyr::filter(!(module_name == "Selectivity" & fleet == "survey_fleet")) |>
     dplyr::bind_rows(
@@ -1504,7 +1504,7 @@ test_that("`initialize_fims()` errors when the parameters and the data are for d
     dplyr::mutate(
       type = dplyr::if_else(type == "catch", "catch_retained", type)
     )
-  #' @description Test that `initialize_fims()` errors for catch_retained data in a catch-at-age model, which would leave the fleet with no catch.
+  #' @description Test that `initialize_fims()` errors for catch_retained data in a catch-at-age model, which would leave the fleet with no catch data.
   expect_error(
     object = initialize_fims(
       parameters = default_parameters,

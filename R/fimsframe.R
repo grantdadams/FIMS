@@ -2657,8 +2657,9 @@ FIMSFrame <- function(data) {
         "i" = "The last model year is the year before the last
         {.var terminal_molt_probability_at_length} year. Give terminal molt
         rows through {.val {last_catch_year + 1}}.",
-        "i" = "Compare the last years with {.code dplyr::summarize(data,
-        last_year = max(timing, na.rm = TRUE), .by = c(type, fleet))}."
+        "i" = "Compare the last years with {.code dplyr::filter(data,
+        !is.na(timing)) |> dplyr::summarize(last_year = max(timing),
+        .by = c(type, fleet))}."
       ))
     }
     # The model has numbers through the start of the year after the last
@@ -2675,8 +2676,9 @@ FIMSFrame <- function(data) {
         "i" = "The last model year is the year before the last
         {.var terminal_molt_probability_at_length} year. Give terminal molt
         rows through {.val {last_survey_year}}.",
-        "i" = "Compare the last years with {.code dplyr::summarize(data,
-        last_year = max(timing, na.rm = TRUE), .by = c(type, fleet))}."
+        "i" = "Compare the last years with {.code dplyr::filter(data,
+        !is.na(timing)) |> dplyr::summarize(last_year = max(timing),
+        .by = c(type, fleet))}."
       ))
     }
   }
