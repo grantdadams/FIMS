@@ -2634,12 +2634,14 @@ FIMSFrame <- function(data) {
     dplyr::filter(.data$type == "terminal_molt_probability_at_length") |>
     dplyr::pull(.data$timing) |>
     stats::na.omit()
+  catch_types <- c("catch", "catch_discarded", "catch_retained")
+  catch_fleets <- unique(stats::na.omit(
+    data[["fleet"]][data[["type"]] %in% catch_types]
+  ))
   if (length(molt_timings) > 0) {
     end_year <- as.integer(floor(max(molt_timings))) - 1L
     # The length compositions of a fleet with catch come from its catch, so
     # they share the rule for catch.
-    catch_types <- c("catch", "catch_retained", "catch_discarded")
-    catch_fleets <- unique(data$fleet[data$type %in% catch_types])
     catch_timings <- data |>
       dplyr::filter(
         .data$type %in% catch_types |
@@ -2656,7 +2658,7 @@ FIMSFrame <- function(data) {
         {.var terminal_molt_probability_at_length} year. Give terminal molt
         rows through {.val {last_catch_year + 1}}.",
         "i" = "Compare the last years with {.code dplyr::summarize(data,
-        last_year = max(timing), .by = type)}."
+        last_year = max(timing, na.rm = TRUE), .by = c(type, fleet))}."
       ))
     }
     # The model has numbers through the start of the year after the last
@@ -2674,7 +2676,7 @@ FIMSFrame <- function(data) {
         {.var terminal_molt_probability_at_length} year. Give terminal molt
         rows through {.val {last_survey_year}}.",
         "i" = "Compare the last years with {.code dplyr::summarize(data,
-        last_year = max(timing), .by = type)}."
+        last_year = max(timing, na.rm = TRUE), .by = c(type, fleet))}."
       ))
     }
   }
@@ -2820,10 +2822,6 @@ FIMSFrame <- function(data) {
       .data$timing >= start_year | is.na(.data$timing)
     ) |>
     tibble::as_tibble()
-  catch_types <- c("catch", "catch_discarded", "catch_retained")
-  catch_fleets <- unique(stats::na.omit(
-    formatted_data[["fleet"]][formatted_data[["type"]] %in% catch_types]
-  ))
   has_projection_survey <- "weight_at_length" %in% formatted_data[["type"]] &&
     any(
       formatted_data[["type"]] %in% c("index", "length_comp") &
