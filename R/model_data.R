@@ -1128,11 +1128,12 @@ check_catch_at_length_sexes <- function(parameters, data, sexes) {
       type == \"growth_increment\", is.na(sex))}."
     ))
   }
-  # The model reads F and discard mortality of the fleet, and the recruits
-  # and their split by sex, for both sexes together.
+  # The model reads these once for both sexes: F and discard mortality of
+  # each fleet, the recruits and their split by sex, and
+  # max_recruit_length_bin, which is data.
   shared_labels <- c(
     "log_Fmort", "discard_mortality", "log_r", "proportion_female",
-    "logit_proportion_female"
+    "logit_proportion_female", "max_recruit_length_bin"
   )
   shared_by_sex <- dplyr::filter(
     values,

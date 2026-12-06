@@ -1289,6 +1289,15 @@ test_that("`FIMSFrame()` and `initialize_fims()` refuse inconsistent inputs of 2
     object = initialize_fims(female_fmort, two_sex_frame),
     regexp = "log_Fmort.*rows of 1 sex"
   )
+  female_max_recruit_bin <- cal_two_sex_parameters |>
+    dplyr::mutate(
+      sex = dplyr::if_else(label == "max_recruit_length_bin", "female", sex)
+    )
+  #' @description Test that initialize_fims() errors for a max_recruit_length_bin of 1 sex, as it is data read once for both sexes.
+  expect_error(
+    object = initialize_fims(female_max_recruit_bin, two_sex_frame),
+    regexp = "max_recruit_length_bin.*rows of 1 sex"
+  )
   log_m <- dplyr::filter(cal_two_sex_parameters, label == "log_M")
   unused_shared_m <- dplyr::bind_rows(
     cal_two_sex_parameters,
