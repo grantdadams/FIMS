@@ -393,6 +393,22 @@ test_that("the tape with priors matches plain R", {
       module_name = "Growth"
     ) |>
     expect_tape_matches_plain_r(data_von_bertalanffy, "priors")
+  #' @description Test that the catch-at-length tape with priors on exp(log_M) and on inv_logit(logit_sel_at_length) matches plain R near its starting values.
+  cal_parameters |>
+    dplyr::filter(!(module_name == "Selectivity" & fleet %in% "survey_fleet")) |>
+    dplyr::bind_rows(
+      setup_default_Selectivity(cal_frame, "survey_fleet", "LengthSpecific")
+    ) |>
+    add_priors(
+      exp(log_M) ~ normal(mean = 0.3, sd = 0.05),
+      module_name = "Population"
+    ) |>
+    add_priors(
+      inv_logit(logit_sel_at_length) ~ normal(mean = 0.5, sd = 0.2),
+      module_name = "Selectivity",
+      fleet = "survey_fleet"
+    ) |>
+    expect_tape_matches_plain_r(cal_frame, "priors on a transform")
 })
 
 test_that("each likelihood family's tape matches plain R", {

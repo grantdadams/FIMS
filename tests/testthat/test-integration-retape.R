@@ -615,6 +615,32 @@ test_that("the tape with priors is valid away from the start", {
     ),
     label = "priors"
   )
+
+  # Priors on a transform of the target: natural M and survey selectivity at
+  # length in the catch-at-length model.
+  transform_retape <- cal_parameters |>
+    dplyr::filter(!(module_name == "Selectivity" & fleet %in% "survey_fleet")) |>
+    dplyr::bind_rows(
+      setup_default_Selectivity(cal_frame, "survey_fleet", "LengthSpecific")
+    ) |>
+    add_priors(
+      exp(log_M) ~ normal(mean = 0.3, sd = 0.05),
+      module_name = "Population"
+    ) |>
+    add_priors(
+      inv_logit(logit_sel_at_length) ~ normal(mean = 0.5, sd = 0.2),
+      module_name = "Selectivity",
+      fleet = "survey_fleet"
+    ) |>
+    retape_difference(cal_frame)
+  #' @description Test that the catch-at-length tape with priors on exp(log_M) and on inv_logit(logit_sel_at_length) equals a new tape at a perturbed point.
+  expect_retape_matches(
+    transform_retape,
+    nonzero_gradient = c(
+      "Population.log_M", "Selectivity.survey_fleet.logit_sel_at_length"
+    ),
+    label = "priors on a transform"
+  )
 })
 
 test_that("each likelihood family's tape is valid away from the start", {
