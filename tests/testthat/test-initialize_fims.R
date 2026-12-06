@@ -1467,6 +1467,28 @@ test_that("`initialize_fims()` errors when a selectivity or retention type does 
   )
 })
 
+test_that("`initialize_fims()` errors when the parameters and the data are for different model types", {
+  cal_frame <- FIMSFrame(cal_data)
+  no_length_growth <- setup_default_parameters(
+    cal_frame,
+    model_type = "CatchAtLength"
+  ) |>
+    dplyr::filter(module_name != "Growth")
+  #' @description Test that `initialize_fims()` errors for catch-at-length data with a tibble that has no LinearGammaIncrement growth.
+  expect_error(
+    object = initialize_fims(no_length_growth, cal_frame),
+    regexp = "terminal_molt_probability_at_length.*only a catch-at-length.*CatchAtAge"
+  )
+  length_growth <- default_parameters |>
+    dplyr::filter(module_name != "Growth") |>
+    dplyr::bind_rows(setup_default_Growth(cal_frame, "LinearGammaIncrement"))
+  #' @description Test that `initialize_fims()` errors for LinearGammaIncrement growth with data that have no terminal molt rows.
+  expect_error(
+    object = initialize_fims(length_growth, data),
+    regexp = "LinearGammaIncrement.*no.*terminal_molt_probability_at_length"
+  )
+})
+
 test_that("`initialize_fims()` returns correct error messages for the recruitment process", {
   missing_recruitment_distribution <- default_parameters |>
     dplyr::filter(module_name != "Recruitment") |>
