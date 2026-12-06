@@ -267,8 +267,9 @@ check_parameters_not_by_length <- function(parameters) {
       {.var age}, but the catch-at-length model does not read {?it/them} by
       length.",
       "i" = "It reads {.val {by_length_labels}} by length, and the other
-      parameters by year or as 1 value. Give each 1 row, or 1 row per year,
-      with a {.var length} and {.var age} of {.code NA}.",
+      parameters by year or as 1 value. Give each of these parameters 1 row,
+      or 1 row per year, with a {.var length} and {.var age} of
+      {.code NA}.",
       "i" = "Find the rows with {.code dplyr::filter(parameters,
       module_name == \"{by_length[['module_name']][1]}\",
       label == \"{by_length[['label']][1]}\", !is.na(length) | !is.na(age))}."

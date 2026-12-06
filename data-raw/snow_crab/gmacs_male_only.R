@@ -351,8 +351,8 @@ gmacs_objective <- function(parameters, model_data, constants,
 
   # Natural mortality (timevarparM, block_fn = 1) ---------------------------
   # Immature M is mature base M times exp(offset + immature block), not the
-  # mature block value. With immature_m_base, that value replaces mature base
-  # M times exp(offset).
+  # mature block value. With immature_m_base, immature M is immature_m_base
+  # times exp(immature block).
   block_value <- function(block_offsets) {
     out <- rep(0, n_years)
     in_block <- which(model_data[["m_block"]] > 0)
