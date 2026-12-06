@@ -554,9 +554,9 @@ check_initialize_inputs <- function(parameters, data) {
 #' Check the linear gamma increment growth rows
 #'
 #' The growth scale and the recruit mean length and scale must be positive,
-#' because they are parameters of gamma distributions. The number of length bins recruits can enter
-#' is data, so it must be a constant whole number from 1 to the number of
-#' population length bins.
+#' because they are parameters of gamma distributions. The number of length
+#' bins recruits can enter is data, so it must be a constant whole number from
+#' 1 to the number of population length bins.
 #'
 #' @param growth The Growth rows of the parameter tibble.
 #' @param n_lengths The number of population length bins.

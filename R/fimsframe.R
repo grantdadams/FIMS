@@ -1008,8 +1008,9 @@ validate_data_colnames <- function(data) {
 
 # The uncertainty column is optional. For catch (total, retained and
 # discarded), index, age-composition, length-composition and growth increment
-# rows it must hold the distribution formula that the data are fit to. A numeric column is easy to create by accident and would
-# otherwise only fail when the model is initialized.
+# rows it must hold the distribution formula that the data are fit to. A
+# numeric column is easy to create by accident and would otherwise only fail
+# when the model is initialized.
 validate_uncertainty <- function(data) {
   if (!"uncertainty" %in% colnames(data)) {
     return(invisible(TRUE))

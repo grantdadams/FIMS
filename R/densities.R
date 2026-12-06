@@ -394,11 +394,11 @@ check_estimated_process <- function(rows, hyperparameter_rows, target) {
 #'
 #' A mean or sd with more than 1 value is read value by value with the
 #' target's values, so it needs the target's rows: the same timing and, for a
-#' target by age and year, the same age. Rows of any other length would be
-#' recycled and read with the value of another year or age.
+#' target by age or length, the same age or length. Rows of any other length
+#' would be recycled and read with the value of another year, age or length.
 #'
 #' @param rows The density's own rows (expected_mean, log_sd, logit_rho), in
-#'   the parameter table's order (by timing, then age).
+#'   the parameter table's order (by timing, then age or length).
 #' @param target_rows Every row of the target, in the same order.
 #' @param target The target's flat name.
 #' @noRd

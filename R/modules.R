@@ -5,7 +5,7 @@
 # `module_type` in the parameter tibble to the R function for it. The
 # function's arguments are named after the parameter labels, so the model can
 # call it with that module's parameters. The helpers here call a module, and
-# evaluate an at-age module in every year.
+# evaluate an at-age or at-length module in every year.
 
 #' Call a module function with its parameters
 #'

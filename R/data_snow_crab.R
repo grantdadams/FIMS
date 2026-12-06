@@ -6,9 +6,9 @@
 #' and a `maturity` column (`"immature"`, `"mature"`, or `NA` for both).
 #' Length is the lower edge of 22 carapace width bins from 25 to 135 mm, and
 #' `length_bin` rows with `fleet = NA` set them as the population length
-#' bins. The fleets are the directed pot fishery (`Pot_Fishery`, retained and discarded
-#' catch), groundfish trawl bycatch (`Trawl_Bycatch`), and the NMFS bottom
-#' trawl survey before and after its 1989 change (`NMFS_Trawl_1982`,
+#' bins. The fleets are the directed pot fishery (`Pot_Fishery`, retained and
+#' discarded catch), groundfish trawl bycatch (`Trawl_Bycatch`), and the NMFS
+#' bottom trawl survey before and after its 1989 change (`NMFS_Trawl_1982`,
 #' `NMFS_Trawl_1989`). Catch and the survey index are in metric tons, and
 #' weight at length in metric tons per crab. It also has molt increments (mm)
 #' by premolt length (`growth_increment`) and the terminal molt probability

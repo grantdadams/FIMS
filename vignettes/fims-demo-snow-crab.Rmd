@@ -20,6 +20,8 @@ withr::local_options(list(
 
 The catch-at-length model (`model_type = "CatchAtLength"`) tracks numbers at length in 2 maturity stages (`"immature"` and `"mature"`) with no age dimension. It is meant for crab and other size-structured stocks that grow by molting and stop growing after a terminal molt to maturity. This vignette fits the male-only model of eastern Bering Sea (EBS) snow crab (*Chionoecetes opilio*) and compares it with the model it was converted from in GMACS, the size-structured assessment framework used for Alaska crab.
 
+An R version of that GMACS model, in `data-raw/snow_crab/gmacs_male_only.R`, gives the GMACS objective at the GMACS estimates. Its FIMS form makes the changes listed under Comparison with GMACS, so it can be compared with the FIMS fit.
+
 Each model year $y$ has 3 seasons, with fractions $m_1 = 0.62$, $m_2 = 0.01$, and $m_3 = 0.37$ of natural mortality $M_{s,y}$ for stage $s$. These fractions are fixed in the model.
 
 1. **Season 1 (start of the year)**: the survey index and survey length compositions are predicted, then natural mortality $M_{s,y} m_1$ acts.
@@ -43,7 +45,7 @@ A catch-at-length model uses the usual long data frame with `age = NA` and lengt
 - `"terminal_molt_probability_at_length"`: probability of the terminal molt to maturity after molting into each length bin, by year, with `fleet = NA`.
 - `"growth_increment"`: molt increments by premolt length (`fleet = NA`, `timing = NA`), fit with `dlnorm` to `log_growth_increment_expected`.
 
-Give `terminal_molt_probability_at_length` rows through the year after the last model year. The last model year is the year before the last terminal molt year.
+The last model year is the year before the last `terminal_molt_probability_at_length` year. A survey in the year after it is fit to the numbers after the last molt.
 
 Length compositions link to their prediction through `prob` in the `uncertainty` formula:
 
@@ -110,7 +112,13 @@ get_max_gradient(fit)
 
 ## Comparison with GMACS
 
-`data_snow_crab_results` holds results from the R version of GMACS in its GMACS form at the GMACS estimates (`"gmacs"`), which reproduces the GMACS fit, and in the FIMS form at the GMACS estimates (`"gmacs_par"`) and refit (`"fit"`). The FIMS form of the model differs from GMACS in these ways:
+`data_snow_crab_results` holds 3 sets of results from the R version of GMACS:
+
+- `"gmacs"`: its GMACS form at the GMACS estimates, which reproduces the GMACS fit.
+- `"gmacs_par"`: its FIMS form at the GMACS estimates.
+- `"fit"`: its FIMS form, refit.
+
+The FIMS form differs from GMACS in these ways:
 
 - The index likelihood keeps its full constant.
 - There is no additional survey CV.

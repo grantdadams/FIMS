@@ -503,12 +503,12 @@ write_process <- function(parameters, process, estimation_type, sd, rho) {
 #'
 #' @inheritParams add_process
 #' @param formula `target ~ normal(mean = , sd = )`, with the mean and sd on
-#'   the scale of the target. `exp(target) ~ normal(...)` puts the prior on
-#'   `exp(target)`, e.g., on M for `log_M`, and
-#'   `inv_logit(target) ~ normal(...)` puts it on `inv_logit(0, 1, target)`,
-#'   e.g., on selectivity for `logit_sel_at_length`. The transform is written
+#'   the scale of the left side. `exp(target) ~ normal(...)` puts the prior
+#'   on `exp(target)`, such as M for `log_M`. `inv_logit(target) ~
+#'   normal(...)` puts it on the inverse logit of the target, between 0 and 1,
+#'   such as selectivity for `logit_sel_at_length`. The transform is written
 #'   to the `prior_transformation` column. The prior has no Jacobian term, so
-#'   it is a penalty on the transformed value, and not a prior density on the
+#'   it is a penalty on the transformed value, not a prior density on the
 #'   target.
 #' @return The parameter tibble with the prior's rows added.
 #' @keywords setup_default_parameters
@@ -928,7 +928,8 @@ all_years <- function(parameters) {
   seq(min(timing), max(timing))
 }
 
-#' 1 row per year (and per age or length, when the formula uses them), keeping values
+#' 1 row per year (and per age or length, when the formula uses them),
+#' keeping values
 #' @noRd
 expand_by_year <- function(rows, years, keep_age, keep_length) {
   if (all(!is.na(rows[["timing"]]))) {

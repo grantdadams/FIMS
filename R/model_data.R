@@ -1205,6 +1205,7 @@ check_zero_catch_compositions <- function(fleet_rows, fleet) {
     dplyr::pull(.data[["timing"]]) |>
     unique()
   if (length(zero_catch_composition_years) > 0) {
+    years_code <- paste(zero_catch_composition_years, collapse = ", ")
     cli::cli_abort(c(
       "x" = "Fleet {.val {fleet}} has observed {.val length_comp} data in
       year{?s} {.val {zero_catch_composition_years}}, when catch is 0.",
@@ -1214,7 +1215,7 @@ check_zero_catch_compositions <- function(fleet_rows, fleet) {
       with 0 catch.",
       "i" = "Find the rows with {.code dplyr::filter(get_data(data),
       fleet == \"{fleet}\", type == \"length_comp\", timing %in%
-      c({paste(zero_catch_composition_years, collapse = ', ')}))}."
+      c({years_code}))}."
     ))
   }
   invisible(TRUE)

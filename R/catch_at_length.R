@@ -80,7 +80,7 @@ catch_at_length_biology <- function(module_parameters, model_data,
     found_size <- paste(transition_size, collapse = " x ")
     cli::cli_abort(c(
       "x" = "Growth module type {.val {growth_type}} returned
-      {.code growth_transition} of size {found_size}.",
+      {.code growth_transition} of size {.val {found_size}}.",
       "i" = "It needs 1 row and 1 column per population length bin
       ({.val {n_lengths}} x {.val {n_lengths}}).",
       "i" = "Check what its {.code evaluate} function in
@@ -92,7 +92,7 @@ catch_at_length_biology <- function(module_parameters, model_data,
   if (n_recruit_bins != n_lengths) {
     cli::cli_abort(c(
       "x" = "Growth module type {.val {module_types[['growth']]}} returned
-      {.code recruit_length_distribution} of length {n_recruit_bins}.",
+      {.code recruit_length_distribution} of length {.val {n_recruit_bins}}.",
       "i" = "It needs 1 value per population length bin
       ({.val {n_lengths}}).",
       "i" = "Check what its {.code evaluate} function in
@@ -152,7 +152,7 @@ catch_at_length_biology <- function(module_parameters, model_data,
     fleet_annual_f <- per_year(exp(c(fleet_parameters[["log_Fmort"]])), n_years)
     annual_f[[fleet]] <- fleet_annual_f
     # Retained crabs all die, and discarded crabs die at the discard
-    # mortality rate, so only those count toward fishing mortality.
+    # mortality rate. Only the crabs that die count toward fishing mortality.
     vulnerability <- selectivity_fleet * (
       retention[[fleet]] +
         (1 - retention[[fleet]]) * fleet_discard_mortality
@@ -281,7 +281,7 @@ catch_at_length_dynamics <- function(module_parameters, model_data,
     spawning_biomass = spawning_biomass,
     biomass = RTMB::rowSums(total_numbers_at_length * weight_at_length)
   )
-  if (!is.null(biology[["growth"]][["growth_increment_expected"]])) {
+  if (utils::hasName(biology[["growth"]], "growth_increment_expected")) {
     population[["growth_increment_expected"]] <-
       biology[["growth"]][["growth_increment_expected"]]
     population[["log_growth_increment_expected"]] <-

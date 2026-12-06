@@ -10,12 +10,11 @@ add_priors(parameters, formula, module_name, fleet = NA_character_)
 \item{parameters}{The parameter tibble.}
 
 \item{formula}{\code{target ~ normal(mean = , sd = )}, with the mean and sd on
-the scale of the target. \code{exp(target) ~ normal(...)} puts the prior on
-\code{exp(target)}, e.g., on M for \code{log_M}, and
-\code{inv_logit(target) ~ normal(...)} puts it on \code{inv_logit(0, 1, target)},
-e.g., on selectivity for \code{logit_sel_at_length}. The transform is written
+the scale of the left side. \code{exp(target) ~ normal(...)} puts the prior
+on \code{exp(target)}, such as M for \code{log_M}. \code{inv_logit(target) ~ normal(...)} puts it on the inverse logit of the target, between 0 and 1,
+such as selectivity for \code{logit_sel_at_length}. The transform is written
 to the \code{prior_transformation} column. The prior has no Jacobian term, so
-it is a penalty on the transformed value, and not a prior density on the
+it is a penalty on the transformed value, not a prior density on the
 target.}
 
 \item{module_name, fleet}{Which module the target belongs to.}

@@ -873,7 +873,7 @@ test_that("`catch_at_length()` stops when growth returns a growth transition of 
     object = cal_default_parameters |>
       initialize_fims(data = cal_frame) |>
       fit_fims(optimize = FALSE),
-    regexp = "growth_transition.*of size 4 x 3"
+    regexp = "growth_transition.*of size \"4 x 3\""
   )
 })
 

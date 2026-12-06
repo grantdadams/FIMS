@@ -409,10 +409,8 @@ gamma_length_recruitment_distribution <- function(length_edges,
   "[<-" <- RTMB::ADoverload("[<-")
   n_lengths <- length(length_edges) - 1L
   shape <- recruit_mean_length / recruit_scale
-  # The gamma CDF is 0 at an edge of 0. RTMB::pgamma() gives that value, but
-  # its derivative with respect to the shape is NaN there, which makes every
-  # gradient NaN. So it is called only at positive edges. The edges are data,
-  # so the tape is the same for any parameter values.
+  # As in linear_gamma_increment_growth(), pgamma() is called only at
+  # positive edges.
   is_positive_edge <- length_edges > 0
   cumulative <- numeric(n_lengths + 1L)
   cumulative[is_positive_edge] <- RTMB::pgamma(
@@ -599,7 +597,8 @@ growth_modules <- list(
       length_midpoints <- (length_edges[-1] +
         length_edges[-length(length_edges)]) / 2
       # Missing increments (-999) keep their rows, so the expected
-      # increments line up with the likelihood rows, which score them as NA.
+      # increments line up with the likelihood rows, which skip missing
+      # increments.
       growth_rows <- dplyr::filter(
         get_data(data),
         .data[["type"]] == "growth_increment"

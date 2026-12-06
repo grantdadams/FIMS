@@ -15,8 +15,10 @@
 # every value with its year, age and length bin. Matrices are flattened by
 # year (flatten_by_year()).
 # - "year": 1 value per year.
-# - "year_age": years by ages.
-# - "year_length": years by the fleet's length bins.
+# - "year_age": years by ages, or years by the population length bins in a
+#   catch-at-length model (value_dimensions()).
+# - "year_length": years by the fleet's length bins, or the population length
+#   bins for a population quantity.
 # - "conditional_age_at_length": 1 row per year and length bin with
 #   conditional age-at-length data, by ages.
 # - "growth_increment": 1 value per observed molt increment row, by premolt
