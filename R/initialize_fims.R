@@ -83,6 +83,7 @@ initialize_fims <- function(parameters, data) {
     model_data[["likelihoods"]], link_estimated_family_parameters,
     parameter_names = unique(parameter_table[["name"]])
   )
+  check_data_rows_read(parameter_table, model_data[["likelihoods"]])
   # Density and likelihood parameters are read by flat name, not by module.
   # as.character() gives character(0) for a model with no density
   # parameters. Assigning NULL would drop the name from the model data.
@@ -121,6 +122,39 @@ initialize_fims <- function(parameters, data) {
     tibble = parameters,
     frame = data
   )
+}
+
+#' Stop when no data set reads a Data row
+#'
+#' A Data row replaces a likelihood parameter of the data set with its fleet
+#' and data type (link_estimated_family_parameters()). A row that matches no
+#' data set, such as a misspelled label or a fleet with no data of that type,
+#' would be left out of the model with no error. If estimated, it would have
+#' a gradient of 0 and a singular Hessian.
+#'
+#' @param parameter_table The parameter table from initialize_parameters().
+#' @param likelihoods The data likelihoods, linked to their Data rows.
+#' @noRd
+check_data_rows_read <- function(parameter_table, likelihoods) {
+  read_names <- unlist(lapply(likelihoods, `[[`, "estimated_parameters"))
+  # Rows with a target_label are a prior's or process's own rows.
+  is_data_row <- parameter_table[["module_name"]] == "Data" &
+    is.na(parameter_table[["target_label"]])
+  unread_names <- setdiff(
+    unique(parameter_table[["name"]][is_data_row]),
+    read_names
+  )
+  if (length(unread_names) > 0) {
+    cli::cli_abort(c(
+      "x" = "No data set reads the Data row{?s} {.val {unread_names}}.",
+      "i" = "A Data row sets a likelihood parameter of the data with its
+      fleet and data type. Its label is the data type and the parameter, such
+      as {.val index_log_sd}, and data with no fleet take fleet {.code NA}.",
+      "i" = "Compare the rows with the data types of each fleet:
+      {.code dplyr::distinct(get_data(data), fleet, type)}."
+    ))
+  }
+  invisible(TRUE)
 }
 
 #' Hold a process's own parameters constant when no process uses them

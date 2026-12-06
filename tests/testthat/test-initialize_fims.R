@@ -1414,6 +1414,19 @@ test_that("`initialize_fims()` returns correct error messages", {
     ),
     "random effect with no process or prior"
   )
+
+  unread_data_row <- dplyr::bind_rows(
+    default_parameters,
+    tibble::tibble(
+      module_name = "Data", fleet = "fleet1", label = "index_log_sd",
+      value = log(0.1), estimation_type = "fixed_effects"
+    )
+  )
+  #' @description Test that `initialize_fims()` errors for a Data row that no data set reads, an index sd for a fleet with no index, rather than estimating a value with a gradient of 0.
+  expect_error(
+    initialize_fims(parameters = unread_data_row, data = data),
+    "No data set reads the Data\\s+row.*Data.fleet1.index_log_sd"
+  )
 })
 
 test_that("`initialize_fims()` errors when a selectivity or retention type does not match the model type", {
