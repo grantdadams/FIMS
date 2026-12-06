@@ -623,7 +623,8 @@ add_priors <- function(parameters,
     ))
   }
   if (is_vector_prior) {
-    # Keep the rows with a mean.
+    # A prior on 1 value keeps only its row, which prior_densities() matches
+    # by year, age or length.
     prior_mean <- prior_mean[has_prior_row]
     prior_sd <- prior_sd[has_prior_row]
     template <- dplyr::slice(target_rows, which(has_prior_row)) |>

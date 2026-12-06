@@ -70,12 +70,11 @@ prior_densities <- function(parameter_table) {
     )
     name_of <- function(label) rows[["name"]][rows[["label"]] == label][1]
     check_density_parameter_rows(rows, target_rows, target)
-    # Values that share 1 estimate are scored once, at the first of them, so
-    # a prior with a mean or sd for each value needs the same mean and sd on
-    # each of them. Otherwise the other means would be left out with no error.
+    # A prior with a mean or sd for each value needs the same mean and sd on
+    # the values that share 1 estimate, as only the first of them is scored.
     differs_in_estimate <- function(label) {
       prior_values <- rows[["value"]][rows[["label"]] == label]
-      length(prior_values) == length(shared_key) &&
+      length(prior_values) == nrow(target_rows) &&
         any(tapply(prior_values, shared_key, dplyr::n_distinct) > 1)
     }
     if (differs_in_estimate("expected_mean") || differs_in_estimate("log_sd")) {

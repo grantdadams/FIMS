@@ -1448,10 +1448,11 @@ setup_default_catch_at_length_parameters <- function(data) {
   })
 
   # Retention splits a fleet's catch into retained and discarded catch.
-  # Without it, a fleet keeps all of its catch. Retained catch data imply
-  # that some catch is discarded, so a fleet with retained catch gets it by
-  # default. A fleet with total and discarded catch needs it
-  # (initialize_catch_at_length_fleet()).
+  # Without Retention rows, a fleet keeps all of its catch, or discards all
+  # of it if it has only discarded catch (initialize_catch_at_length_fleet()).
+  # Retained catch data imply that some catch is discarded, so a fleet with
+  # retained catch gets Retention rows by default. A fleet with total and
+  # discarded catch needs them.
   retention_fleets <- get_data(data) |>
     dplyr::summarize(
       needs_retention = "catch_retained" %in% .data[["type"]] |
