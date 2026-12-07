@@ -56,11 +56,18 @@ n_ages <- length(ages)
 # a move of 0.1 can set a slope to 0, where its inflection point has no
 # gradient. Here they start at 0.5.
 cal_frame <- FIMSFrame(cal_data)
+# M is constant by default. It is estimated here, so the tapes are checked
+# through natural mortality.
 cal_parameters <- setup_default_parameters(
   cal_frame,
   model_type = "CatchAtLength"
 ) |>
-  dplyr::mutate(value = dplyr::if_else(label == "slope", 0.5, value))
+  dplyr::mutate(
+    value = dplyr::if_else(label == "slope", 0.5, value),
+    estimation_type = dplyr::if_else(
+      label %in% c("log_M", "log_M_immature"), "fixed_effects", estimation_type
+    )
+  )
 
 #' Largest relative difference between a tape and a new tape at a perturbed
 #' point

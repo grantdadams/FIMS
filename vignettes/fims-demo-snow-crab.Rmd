@@ -67,7 +67,7 @@ data_snow_crab |>
 
 `setup_default_parameters(data, model_type = "CatchAtLength")` builds a default parameter tibble with these modules:
 
-- `Population`: `log_M` and `log_M_immature`, the log of M for mature and immature individuals (1 value each by default), and `log_init_nal_immature` and `log_init_nal_mature` (1 per length bin).
+- `Population`: `log_M` and `log_M_immature`, the log of M for mature and immature individuals (1 constant value each by default), and `log_init_nal_immature` and `log_init_nal_mature` (1 per length bin).
 - `Growth`: `LinearGammaIncrement` with `growth_intercept`, `growth_slope`, and `growth_scale` (gamma scale, mm) for molting, and `recruit_mean_length` (mean length of recruits, mm), `recruit_scale` (gamma scale, mm), and `max_recruit_length_bin` (the number of smallest length bins recruits enter, which is data) for the size of recruits. The model estimates the 2 gamma scales and the recruit mean length on the log scale.
 - `Recruitment`: `MeanRecruitment` with `log_r` by year.
 - `Selectivity` and `Retention`: `Logistic`, `DoubleLogistic`, or `LengthSpecific` (`logit_sel_at_length`, 1 per length bin).

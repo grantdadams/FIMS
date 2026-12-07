@@ -56,9 +56,9 @@ distribution: a mean length at the midpoint of the 2nd bin and a scale of
 1 mm.
 \item Log recruitment of log(1e5) in every year, with an iid process around 1
 mean and a constant sd of 0.4.
-\item Natural mortality of 0.25 for each maturity stage, estimated as 1 value
-for mature individuals (\code{log_M}) and 1 for immature individuals
-(\code{log_M_immature}).
+\item Natural mortality of 0.25 for each maturity stage, held constant as 1
+value for mature individuals (\code{log_M}) and 1 for immature individuals
+(\code{log_M_immature}), as \code{log_M} is in the catch-at-age defaults.
 \item Log initial numbers of 10 in every length bin.
 }
 }

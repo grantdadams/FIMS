@@ -42,9 +42,9 @@
 #'   1 mm.
 #' * Log recruitment of log(1e5) in every year, with an iid process around 1
 #'   mean and a constant sd of 0.4.
-#' * Natural mortality of 0.25 for each maturity stage, estimated as 1 value
-#'   for mature individuals (`log_M`) and 1 for immature individuals
-#'   (`log_M_immature`).
+#' * Natural mortality of 0.25 for each maturity stage, held constant as 1
+#'   value for mature individuals (`log_M`) and 1 for immature individuals
+#'   (`log_M_immature`), as `log_M` is in the catch-at-age defaults.
 #' * Log initial numbers of 10 in every length bin.
 #'
 #' @param data A `FIMSFrame` object returned from running [FIMSFrame()] on
@@ -1504,7 +1504,7 @@ setup_default_catch_at_length_parameters <- function(data) {
       module_name = "Population",
       label = c("log_M", "log_M_immature"),
       value = log(0.25),
-      estimation_type = "fixed_effects"
+      estimation_type = "constant"
     )
   population_initial_numbers <- setup_default_parameters_template(
     n_parameters = 2 * length(lengths)
