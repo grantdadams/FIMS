@@ -2018,7 +2018,7 @@ validate_weight_at_length <- function(data, lengths) {
   ]
   if (length(invalid_weights) > 0) {
     cli::cli_abort(c(
-      "x" = "{.var weight_at_length} has values that are missing or not
+      "x" = "{.val weight_at_length} has values that are missing or not
       positive: {.val {unique(invalid_weights)}}.",
       "i" = "Weight at length is used to calculate biomass and catch weight, so
       every row needs a positive weight.",
@@ -2040,9 +2040,9 @@ validate_weight_at_length <- function(data, lengths) {
     if (nrow(stage_rows) != length(lengths) ||
       !setequal(stage_rows[["length"]], lengths)) {
       cli::cli_abort(c(
-        "x" = "{.var weight_at_length} does not have 1 row for each model
+        "x" = "{.val weight_at_length} does not have 1 row for each model
         length bin ({.val {length(lengths)}} bins).",
-        "i" = "Give 1 {.var weight_at_length} row per length bin for each
+        "i" = "Give 1 {.val weight_at_length} row per length bin for each
         maturity stage.",
         "i" = "Count the rows with {.code dplyr::count(dplyr::filter(data,
         type == \"weight_at_length\"), maturity)}."
@@ -2071,7 +2071,7 @@ validate_terminal_molt_probability_at_length <- function(data, lengths, years) {
   ]
   if (length(invalid_values) > 0) {
     cli::cli_abort(c(
-      "x" = "{.var terminal_molt_probability_at_length} has values outside
+      "x" = "{.val terminal_molt_probability_at_length} has values outside
       [0, 1]: {.val {unique(invalid_values)}}.",
       "i" = "Each value is the probability that a molting immature individual
       molts to maturity, so it must be between 0 and 1.",
@@ -2082,9 +2082,9 @@ validate_terminal_molt_probability_at_length <- function(data, lengths, years) {
   }
   if (!setequal(molt_data[["length"]], lengths)) {
     cli::cli_abort(c(
-      "x" = "{.var terminal_molt_probability_at_length} does not cover all
+      "x" = "{.val terminal_molt_probability_at_length} does not cover all
       model length bins ({.val {length(lengths)}} bins).",
-      "i" = "Give 1 {.var terminal_molt_probability_at_length} row per model
+      "i" = "Give 1 {.val terminal_molt_probability_at_length} row per model
       length bin for each year.",
       "i" = "Check the length bins with {.code dplyr::count(dplyr::filter(data,
       type == \"terminal_molt_probability_at_length\"), length)}."
@@ -2097,7 +2097,7 @@ validate_terminal_molt_probability_at_length <- function(data, lengths, years) {
   if (!(all(is.na(molt_years)) || setequal(molt_years, years)) ||
     any(rows_per_year != length(lengths))) {
     cli::cli_abort(c(
-      "x" = "{.var terminal_molt_probability_at_length} has rows for years
+      "x" = "{.val terminal_molt_probability_at_length} has rows for years
       {.val {molt_years}}.",
       "i" = "Give 1 row per length bin, either with {.var timing} NA for all
       years or for each year from {.val {min(years)}} to
@@ -2655,7 +2655,7 @@ FIMSFrame <- function(data) {
         {.val {last_catch_year}}, after the last model year,
         {.val {end_year}}.",
         "i" = "The last model year is the year before the last
-        {.var terminal_molt_probability_at_length} year. Give terminal molt
+        {.val terminal_molt_probability_at_length} year. Give terminal molt
         rows through {.val {last_catch_year + 1}}.",
         "i" = "Compare the last years with {.code dplyr::filter(data,
         !is.na(timing)) |> dplyr::summarize(last_year = max(timing),
@@ -2674,7 +2674,7 @@ FIMSFrame <- function(data) {
         {.val {last_survey_year}}, more than 1 year after the last model
         year, {.val {end_year}}.",
         "i" = "The last model year is the year before the last
-        {.var terminal_molt_probability_at_length} year. Give terminal molt
+        {.val terminal_molt_probability_at_length} year. Give terminal molt
         rows through {.val {last_survey_year}}.",
         "i" = "Compare the last years with {.code dplyr::filter(data,
         !is.na(timing)) |> dplyr::summarize(last_year = max(timing),

@@ -955,7 +955,7 @@ initialize_catch_at_length_data <- function(parameters, data) {
   if (length(immature_weight_values) > 0 &&
     !isTRUE(all.equal(immature_weight_values, weight_values))) {
     cli::cli_abort(c(
-      "x" = "{.arg data} has different {.var weight_at_length} for immature
+      "x" = "{.arg data} has different {.val weight_at_length} for immature
       and mature individuals.",
       "i" = "A catch-at-length model uses 1 weight at length for both
       stages. Give the same values for both, or rows with {.var maturity}
@@ -969,7 +969,7 @@ initialize_catch_at_length_data <- function(parameters, data) {
   if (length(weight_values) != n_lengths) {
     cli::cli_abort(c(
       "x" = "{.arg data} has {.val {length(weight_values)}}
-      {.var weight_at_length} values for {.val {n_lengths}} length bins.",
+      {.val weight_at_length} values for {.val {n_lengths}} length bins.",
       "i" = "Give 1 row per length bin, used in every year.",
       "i" = "Count the rows with {.code dplyr::count(dplyr::filter(
       get_data(data), type == \"weight_at_length\"), maturity)}."
@@ -985,7 +985,7 @@ initialize_catch_at_length_data <- function(parameters, data) {
   if (!length(terminal_molt_values) %in% c(n_lengths, (n_years + 1) * n_lengths)) {
     cli::cli_abort(c(
       "x" = "{.arg data} has {.val {length(terminal_molt_values)}}
-      {.var terminal_molt_probability_at_length} values for
+      {.val terminal_molt_probability_at_length} values for
       {.val {n_lengths}} length bins and {.val {n_years + 1}} years.",
       "i" = "Give 1 row per length bin with {.var timing} NA, or 1 row per
       length bin for each year from the first model year to the year after
@@ -1091,8 +1091,8 @@ initialize_catch_at_length_fleet <- function(data, parameters, fleet, lengths,
   has_other_catch <- any(c("catch", "catch_retained") %in% data_types)
   if (has_catch_discarded && has_other_catch && !has_retention) {
     cli::cli_abort(c(
-      "x" = "{.val {fleet}} has {.var catch_discarded} data and
-      {.var catch} or {.var catch_retained} data but no Retention rows.",
+      "x" = "{.val {fleet}} has {.val catch_discarded} data and
+      {.val catch} or {.val catch_retained} data but no Retention rows.",
       "i" = "Retention splits the catch into retained and discarded catch.
       Add rows with {.code setup_default_Retention(data, fleet =
       \"{fleet}\")}.",

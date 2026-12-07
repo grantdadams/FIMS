@@ -371,7 +371,7 @@ check_model_type_matches_data <- function(parameters, data) {
   )
   if (model_type != "CatchAtLength" && length(catch_at_length_types) > 0) {
     cli::cli_abort(c(
-      "x" = "The data have {.var {catch_at_length_types}} rows, which only a
+      "x" = "The data have {.val {catch_at_length_types}} rows, which only a
       catch-at-length model reads, but {.var parameters} is for a
       {.val {model_type}} model.",
       "i" = "The model type comes from the modules. {.val Depletion} rows make
@@ -388,9 +388,9 @@ check_model_type_matches_data <- function(parameters, data) {
     cli::cli_abort(c(
       "x" = "{.var parameters} has {.val LinearGammaIncrement} growth, which
       makes a catch-at-length model, but the data have no
-      {.var terminal_molt_probability_at_length} rows.",
+      {.val terminal_molt_probability_at_length} rows.",
       "i" = "For a catch-at-length model, add
-      {.var terminal_molt_probability_at_length} rows to {.var data}. For a
+      {.val terminal_molt_probability_at_length} rows to {.var data}. For a
       catch-at-age model, use another growth module, such as {.val EWAA}.",
       "i" = "Count the data types with
       {.code dplyr::count(get_data(data), type)}."
