@@ -186,15 +186,15 @@ parameter_rows <- function(input, obj, gradient, sdreport, values) {
       }
     }
   ))
-  # Reference ages are data in the model. They are listed as constants, with
-  # the other growth inputs.
-  reference_ages <- input[["tibble"]] |>
+  # Growth rows that are data in the model, such as the reference ages, are
+  # listed as constants, with the other growth inputs.
+  growth_data <- input[["tibble"]] |>
     dplyr::filter(
       .data[["module_name"]] == "Growth",
-      grepl("^reference_age", .data[["label"]])
+      .data[["label"]] %in% growth_data_labels
     ) |>
     dplyr::mutate(estimated = .data[["value"]], estimation_type = "constant")
-  dplyr::bind_rows(parameter_table, reference_ages) |>
+  dplyr::bind_rows(parameter_table, growth_data) |>
     dplyr::mutate(
       type = "vector",
       year = .data[["timing"]],
@@ -210,14 +210,19 @@ parameter_rows <- function(input, obj, gradient, sdreport, values) {
 #' `likelihood` is each value's log density and `lpdf` the process total.
 #' Only random effects get them. A fixed-effect (penalized) process is in the
 #' objective, but its rows are left NA. Other process structures have no
-#' density for 1 value on its own, so their rows are left NA too.
+#' density for 1 value on its own, so their rows are left NA too. Constant
+#' rows are not part of the process (process_densities()), so they are left
+#' NA.
 #' @noRd
 fill_process_columns <- function(estimates, input, values, population) {
   for (density_entry in input[["model_data"]][["densities"]]) {
     target <- which(estimates[["name"]] %in% density_entry[["target"]])
+    estimation_type <- estimates[["estimation_type"]][target]
+    is_random <- all(
+      estimation_type[estimation_type != "constant"] == "random_effects"
+    )
     if (density_entry[["distribution_type"]] != "process" ||
-      density_entry[["structure"]] != "iid" ||
-      !all(estimates[["estimation_type"]][target] == "random_effects")) {
+      density_entry[["structure"]] != "iid" || !is_random) {
       next
     }
     inputs <- density_inputs(density_entry, values, population)
@@ -230,13 +235,23 @@ fill_process_columns <- function(estimates, input, values, population) {
     log_density <- purrr::map_dbl(seq_along(process_values), function(i) {
       iid_process_lpdf(process_values[i], process_mean[i], log_sd[i])
     })
-    # Each row's position in the parameter's own order (by column).
-    position <- value_position(estimates[target, ], inputs[["x"]])
-    estimates[["expected"]][target] <- process_mean[position]
-    estimates[["log_sd"]][target] <- log_sd[position]
-    estimates[["likelihood"]][target] <- log_density[position]
-    # lpdf is the process total, on every row of the process.
-    estimates[["lpdf"]][target] <- sum(log_density)
+    # Each row's position in the parameter's own order (by column), then its
+    # place among the scored values. A constant row has none, so it gets NA.
+    position <- value_position(
+      estimates[target, ], values[[density_entry[["target"]]]]
+    )
+    scored <- if (utils::hasName(density_entry, "positions")) {
+      match(position, density_entry[["positions"]])
+    } else {
+      position
+    }
+    estimates[["expected"]][target] <- process_mean[scored]
+    estimates[["log_sd"]][target] <- log_sd[scored]
+    estimates[["likelihood"]][target] <- log_density[scored]
+    # lpdf is the process total, on every scored row of the process.
+    estimates[["lpdf"]][target] <- dplyr::if_else(
+      is.na(scored), NA_real_, sum(log_density)
+    )
   }
   estimates
 }
@@ -344,7 +359,7 @@ weight_at_age_rows <- function(input) {
 #'
 #' @param name The quantity's name, for the error message.
 #' @param dimension The quantity's dimension: "year", "year_age",
-#'   "year_length", "conditional_age_at_length" or "na".
+#'   "year_length", "conditional_age_at_length", "growth_increment" or "na".
 #' @param n_values The number of values.
 #' @param model_data The `model_data` element of initialize_fims().
 #' @param fleet The fleet, for a quantity by length bin or conditional
@@ -357,8 +372,23 @@ value_dimensions <- function(name, dimension, n_values, model_data,
                              fleet = NA) {
   # A surplus production model has no ages.
   ages <- if (utils::hasName(model_data, "ages")) model_data[["ages"]]
+  # Rates by age in a catch-at-age model, such as mortality_F and
+  # sum_selectivity, are by length bin in a catch-at-length model, which has
+  # no ages. The report declares 1 dimension for both models.
+  if (identical(model_data[["model_type"]], "CatchAtLength") &&
+    dimension == "year_age") {
+    dimension <- "year_length"
+  }
   if (dimension == "na") {
     return(list(year = NA, age = NA, length = NA))
+  }
+  if (dimension == "growth_increment") {
+    premolt_lengths <- model_data[["populations"]][[1]][["growth_inputs"]][["observed_premolt_lengths"]]
+    return(list(
+      year = rep(NA_real_, n_values),
+      age = rep(NA_real_, n_values),
+      length = premolt_lengths
+    ))
   }
   # The model data number years from 1, the first model year.
   first_year <- model_data[["start_year"]]
@@ -376,7 +406,11 @@ value_dimensions <- function(name, dimension, n_values, model_data,
   columns <- switch(dimension,
     year = NA,
     year_age = ages,
-    year_length = model_data[["fleets"]][[fleet]][["length_bins"]]
+    year_length = if (is.na(fleet)) {
+      model_data[["lengths"]]
+    } else {
+      model_data[["fleets"]][[fleet]][["length_bins"]]
+    }
   )
   n_years <- n_values / length(columns)
   if (!n_years %in% (model_data[["n_years"]] + 0:1)) {
@@ -401,9 +435,16 @@ value_dimensions <- function(name, dimension, n_values, model_data,
 # natural-scale expected values, not the quantity the likelihood uses.
 estimate_row_for_link <- c(
   log_catch_expected = "catch_expected",
+  log_catch_retained_expected = "catch_retained_expected",
+  log_catch_discarded_expected = "catch_discarded_expected",
   log_index_expected = "index_expected",
+  log_growth_increment_expected = "growth_increment_expected",
   agecomp_proportion = "agecomp_expected",
-  lengthcomp_proportion = "lengthcomp_expected"
+  lengthcomp_proportion = "lengthcomp_expected",
+  lengthcomp_retained_proportion = "lengthcomp_retained_expected",
+  lengthcomp_discarded_proportion = "lengthcomp_discarded_expected",
+  lengthcomp_immature_proportion = "lengthcomp_immature_expected",
+  lengthcomp_mature_proportion = "lengthcomp_mature_expected"
 )
 
 #' Add observations and likelihood values to the derived-quantity rows
@@ -425,9 +466,12 @@ fill_data_columns <- function(estimates, input, report, values) {
   n_earlier_observations <- 0
   for (component in input[["model_data"]][["likelihoods"]]) {
     observed <- flatten_by_year(component[["observed"]])
-    # The multinomial skips a row (a year, or a year and length bin) with any
-    # missing bin (multinomial_lpmf()), so no bin of that row is data.
-    if (component[["family"]] == "dmultinom") {
+    # The multinomial and the robust normal skip a row (a year, or a year and
+    # length bin) with any missing bin (multinomial_lpmf() and
+    # robust_normal_multinomial_lpdf()), so no bin of that row is data.
+    skips_rows_with_missing_bin <- component[["family"]] %in%
+      c("dmultinom", "robust_normal_multinomial")
+    if (skips_rows_with_missing_bin) {
       is_skipped_row <- rowSums(is.na(component[["observed"]])) > 0
       observed[rep(is_skipped_row, each = ncol(component[["observed"]]))] <- NA
     }
@@ -475,8 +519,13 @@ fill_data_columns <- function(estimates, input, report, values) {
   # number observed, so they are NA where there is no observation, including
   # every year of a fleet without that data type. The proportions are kept
   # because they are predictions.
+  composition_counts <- c(
+    "agecomp_expected", "lengthcomp_expected", "lengthcomp_retained_expected",
+    "lengthcomp_discarded_expected", "lengthcomp_immature_expected",
+    "lengthcomp_mature_expected"
+  )
   is_count_without_data <- is.na(estimates[["observed"]]) &
-    estimates[["label"]] %in% c("agecomp_expected", "lengthcomp_expected")
+    estimates[["label"]] %in% composition_counts
   estimates[["estimated"]][is_count_without_data] <- NA
   estimates
 }

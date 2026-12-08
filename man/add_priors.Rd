@@ -10,23 +10,37 @@ add_priors(parameters, formula, module_name, fleet = NA_character_)
 \item{parameters}{The parameter tibble.}
 
 \item{formula}{\code{target ~ normal(mean = , sd = )}, with the mean and sd on
-the scale of the target.}
+the scale of the left side. \code{exp(target) ~ normal(...)} puts the prior
+on \code{exp(target)}, such as M for \code{log_M}. \code{inv_logit(target) ~ normal(...)} puts it on the inverse logit of the target, between 0 and 1,
+such as selectivity for \code{logit_sel_at_length}. The transform is written
+to the \code{prior_transformation} column. The prior has no Jacobian term, so
+it is a penalty on the transformed value, not a prior density on the
+target.}
 
 \item{module_name, fleet}{Which module the target belongs to.}
 }
 \value{
-The parameter tibble with the prior's 2 rows added.
+The parameter tibble with the prior's rows added.
 }
 \description{
 \code{log_q ~ normal(mean = log(0.5), sd = 0.2)}. The mean and sd are written as
 constant expected_mean and log_sd rows whose \code{target_label} is the
-parameter's name in the model. A prior on a parameter with 1 value per year
-or age applies to each value. Values that share 1 estimate, such as a time
-block, are scored once, so the prior's weight does not depend on how many
-years share the estimate. Constant values are scored too, which adds a
+parameter's name in the model. A prior on a parameter with 1 value per year,
+age, or length applies to each value. Values that share 1 estimate, such as
+a time block, are scored once, so the prior's weight does not depend on how
+many years share the estimate. Constant values are scored too, which adds a
 constant to the objective but does not change the estimates.
 }
 \details{
+The mean and sd can use the target's \code{year}, \code{age} and \code{length}. Give the
+mean 1 value per row, or \code{NA} on every row but 1 to score only that value,
+e.g., \code{mean = dplyr::if_else(year == 1982, 0.27, NA_real_)}. The sd is 1
+number, or 1 value per row with \code{NA} on the same rows. If the 1 value with
+a mean shares 1 estimate with other values, the estimate is scored once.
+\code{initialize_fims()} stops when rows that share 1 estimate have different
+means or sds, or when the year, age or length of a prior on 1 value is not
+one of the target's.
+
 Any parameter can take a prior, named as the model names it:
 \itemize{
 \item A module parameter by its tibble label, such as \code{logit_steep} or

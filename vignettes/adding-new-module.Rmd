@@ -28,6 +28,7 @@ This guide is for anyone adding a selectivity, maturity, recruitment, growth or 
 |---|---|
 | `R/model.R` | `fims_model()`: the objective RTMB tapes. It calls the model's predictions, then the likelihood of priors, processes and data, then the report. |
 | `R/catch_at_age.R` | `catch_at_age()`: biology, population dynamics and fleet predictions. |
+| `R/catch_at_length.R` | `catch_at_length()`: biology, numbers at length by maturity stage, and fleet predictions. |
 | `R/surplus_production.R` | `surplus_production()`: depletion, biomass, MSY quantities and index predictions. |
 | `R/selectivity.R`, `R/maturity.R`, `R/recruitment.R`, `R/growth.R`, `R/depletion.R`, `R/distributions.R` | 1 function per module type, with the family's lookup table at the bottom of the file. |
 | `R/age_to_length_conversion.R`, `R/compositions.R` | The age-to-length key and the expected compositions. These have no lookup table. |
@@ -71,7 +72,7 @@ logistic_selectivity <- function(age, inflection_point, slope) {
 }
 ```
 
-- Inputs that are not parameters come first (`age`). Then come the parameters, named exactly as the `label` values in the parameter tibble.
+- Inputs that are not parameters come first (`age`). Then come the parameters, named exactly as the `label` values in the parameter tibble. A type whose first input is `length` gets the length bin midpoints and works only in the catch-at-length model. Retention uses the selectivity table.
 - Name each parameter for its scale. Plain names are on the natural scale. `log_*` and `logit_*` are transformed.
 - Use ordinary R arithmetic. Do not branch on a parameter's value with `if`, `ifelse()`, `pmax()` or `pmin()`. RTMB stops on these with "Comparison is generally unsafe for AD types". `max()` and `abs()` work on AD values, but their derivatives jump, so use the smooth `ad_max()` and `ad_fabs()` from `R/fims_math.R`, as the rest of the model does. Branching on data, such as `age`, is fine.
 - Write the function for 1 year: scalar parameters and a vector over ages. `evaluate_by_year()` calls it with each year's values when a parameter varies by year. The function must return 1 value for each value of its first input (each age here), and `call_module()` stops if it does not.
@@ -95,7 +96,8 @@ At the bottom of the same file, add 1 line to the family's table. The name is th
 selectivity_functions <- list(
   Logistic = logistic_selectivity,
   DoubleLogistic = double_logistic_selectivity,
-  AgeSpecific = age_specific_selectivity
+  AgeSpecific = age_specific_selectivity,
+  LengthSpecific = length_specific_selectivity
 )
 ```
 
@@ -111,14 +113,14 @@ Create a test file with `FIMS:::use_testthat_template("logistic_selectivity")`, 
 
 # Adding a likelihood family
 
-1. Write `<family>_lpdf(observed, expected, ...)` (or `_lpmf`) in `R/distributions.R`. The first 2 arguments are the observations and the expected values named in the data's `uncertainty` formula, on the scale the family uses (e.g. `log_expected` for the lognormal). The family's own parameters follow by name (e.g. `log_sd`). Return 1 log density per observation, and 0 where the observation is missing. Write a matching `<family>_draw()` for `simulate_fims()`.
+1. Write `<family>_lpdf(observed, expected, ...)` (or `_lpmf`) in `R/distributions.R`. The first 2 arguments are the observations and the expected values named in the data's `uncertainty` formula, on the scale the family uses (e.g. `log_expected` for the lognormal). The family's own parameters follow by name (e.g. `log_sd`). Return 1 log density per observation, and 0 where the observation is missing. If the family skips a whole row when any bin is missing, as `multinomial_lpmf()` does, also add it to the families in `fill_data_columns()` in `R/output.R`, so `get_estimates()` reports every bin of that row as NA. Write a matching `<family>_draw()` for `simulate_fims()`.
 2. Add 1 entry to `likelihood_families` at the bottom of `R/distributions.R`, keyed by the family in the uncertainty formula. The entry holds its `lpdf`, `draw`, `distribution` (its name in `get_estimates()`) and `parameters` (its parameters from the parsed uncertainty column). Give `distribution` a name no other family uses. `tests/testthat/test-call_module.R` fails if 2 families share one.
 3. Test known values of `<family>_lpdf()` in a file from `FIMS:::use_testthat_template()`, and fit a model whose `uncertainty` formula uses the family through `initialize_fims()` and `fit_fims()`.
 4. Add a case to `tests/testthat/test-integration-retape.R`, which fails when a family has no case. `tests/testthat/test-call_module.R` checks the new `lpdf` on the tape. Add a test value there for any parameter other than `log_sd`.
 
 # Adding a process structure
 
-1. Write `<structure>_process_lpdf(values, expected_mean, ...)` in `R/distributions.R`, returning 1 total, and a matching `<structure>_process_draw()` with the same arguments.
+1. Write `<structure>_process_lpdf(values, expected_mean, ..., steps = NULL)` in `R/distributions.R`, returning 1 total, and a matching `<structure>_process_draw()` with the same arguments. `steps` gives the steps from each value to the next, which are more than 1 where constant values are left out, or is NULL when every step is 1. `process_densities()` in `R/densities.R` gives `steps` only to the structures it names, `ar1` and `rw`. Add a structure with serial correlation there, and to the structures taped with a step of 2 in `tests/testthat/test-call_module.R`. A structure without serial correlation ignores `steps`, as `iid_process_lpdf()` does.
 2. Add 1 entry to `process_structures` at the bottom of `R/distributions.R`, keyed by its `re_structure` name.
 3. Add the term to `is_random_term()` and `parse_random_term()` in `R/processes.R`, so `add_process()` can write it.
 4. Test known values of `<structure>_process_lpdf()` in a file from `FIMS:::use_testthat_template()`, and fit a model with the structure added by `add_process()` through `initialize_fims()` and `fit_fims()`.
@@ -128,7 +130,7 @@ Create a test file with `FIMS:::use_testthat_template("logistic_selectivity")`, 
 
 Growth needs inputs that are not parameters (weight data, ages, a length grid), so a growth type is 1 entry in `growth_modules` at the bottom of `R/growth.R`:
 
-- `evaluate`: the module function. It returns a list with `weight_at_age` (1 value per age, or a matrix with 1 row per year plus the year after the last model year). A type that models length also returns `mean_length_at_age` and `sd_length_at_age`, and with a length grid, `length_probability` (1 row per age), `length_weight_a` and `length_weight_b`. `check_growth_output()` stops the model if an output has the wrong size.
+- `evaluate`: the module function. It returns a list with `weight_at_age` (1 value per age, or a matrix with 1 row per year plus the year after the last model year). A type that models length also returns `mean_length_at_age` and `sd_length_at_age`, and with a length grid, `length_probability` (1 row per age), `length_weight_a` and `length_weight_b`. `check_growth_output()` stops the model if an output has the wrong size. A growth type for the catch-at-length model returns `growth_transition` instead, with 1 row and 1 column per population length bin. The catch-at-length model stops if it has the wrong size.
 - `inputs`: a function of the FIMSFrame, the parameter tibble and the population length grid that returns the module's other arguments.
 - `models_length`: `TRUE` if it gives length at age, so fleets' age-to-length keys come from growth.
 - `working_scale`: a function giving the scale each tibble row is estimated on (`"log"`, `"logit"`, `"log_difference"` or `NA`).

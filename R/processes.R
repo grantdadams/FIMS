@@ -1,6 +1,6 @@
-# add_process() and add_priors(): time-varying parameters, time blocks,
-# processes and priors, written into the parameter tibble. The formula forms
-# are listed in the add_process() help page.
+# add_process() and add_priors(): blocks, processes by year, age, or length,
+# and priors, written into the parameter tibble. The formula forms are listed in
+# the add_process() help page.
 #
 # The helpers only write rows. initialize_fims() builds the map and the
 # densities from the tibble, so a hand-edited tibble works the same way.
@@ -12,25 +12,49 @@
 # "constant", and `estimation_status` for `estimation_type`. Both are
 # written as estimation_type.
 
-#' Add a time-varying structure or process to 1 parameter
+#' Add blocks or a process to 1 parameter
 #'
 #' Rules:
 #' 1. The left side of the formula is the target `label`, keyed by
 #'    `module_name` and `fleet`.
 #' 2. 1 call per target. A second call is an error.
 #' 3. Formula variables are the target's index columns: `year` (from
-#'    `timing`) and `age`.
+#'    `timing`), `age`, and `length`. A random term groups by `year`, `age`,
+#'    `length`, `age:year`, or `length:year`.
 #' 4. With no random term, the fixed term says which rows share 1 estimate.
-#'    With a random term, it defines the `expected_mean` the random effects
-#'    vary around, and each row is its own random effect.
-#' 5. `estimation_type` of the per-year rows: "random_effects" (integrated,
-#'    the default with a random term) or "fixed_effects" (penalized).
+#'    With a random term, it defines the `expected_mean` the process values
+#'    vary around, and each estimated row is its own process value.
+#' 5. `estimation_type` of the target's rows, or of its estimated rows when
+#'    some are constant: "random_effects" (integrated, the default with a
+#'    random term) or "fixed_effects" (penalized).
 #' 6. `sd` and `rho` are lists with `value` and `estimation_type`.
-#' 7. For `rw()`, the first year's row is a fixed effect and there is no
-#'    `expected_mean`.
+#' 7. For `rw()`, the first estimated row (usually the first year or the
+#'    first age) is a fixed effect and there is no `expected_mean`.
 #' 8. Rows that share 1 estimate start from the mean of their values. With a
-#'    random term, each `expected_mean` starts from the mean of its block,
-#'    and the random effects keep their own starting values.
+#'    random term, each `expected_mean` starts from the mean of the estimated
+#'    values in its block, and the process values keep their own starting
+#'    values.
+#' 9. A constant row, e.g., `log_Fmort` at -200 in a year with no catch or
+#'    the oldest age of `AgeSpecific` selectivity, is not part of the
+#'    process. The process keeps it constant and leaves it out of its
+#'    density, whatever its `distribution_type`. An AR1 process or random
+#'    walk steps across it. Across k steps the random walk SD is
+#'    sd * sqrt(k), and the AR1 correlation is rho^k with conditional SD
+#'    sd * sqrt((1 - rho^(2k)) / (1 - rho^2)). k is the difference of the
+#'    years, the ages or the length bin numbers. `initialize_fims()` warns
+#'    when a process with constant rows estimates its mean, sd or rho,
+#'    because the constant rows do not inform them. Blocks with no random
+#'    term cannot mix constant and estimated rows.
+#' 10. A process with only 1 estimated value must hold its mean, sd and rho
+#'    constant. An iid or AR1 process is then a penalty on that value. A
+#'    random walk on 1 value has no density term. A process that estimates its
+#'    sd or rho also needs a block with at least 2 estimated values, because
+#'    a mean estimated for 1 value fits it exactly.
+#' 11. A prior ([add_priors()]) still scores a constant value, so a
+#'    likelihood profile, which holds the profiled value constant, keeps the
+#'    prior. A profile over a process value leaves that value out of the
+#'    process. `input[["map"]]` cannot change which values of a process are
+#'    constant. Change `estimation_type` in the parameter tibble instead.
 #'
 #' @details
 #' The formula describes 1 parameter, the target. Its right side has a fixed
@@ -42,17 +66,46 @@
 #' - `log_M ~ cut(age, c(-Inf, 1, Inf)) + (1 | age:year)`: an iid process by
 #'   age and year.
 #' - `log_q ~ rw(1 | year)`: a random walk.
+#' - `logit_sel_at_age ~ rw(1 | age)`: a random walk from each age to the next,
+#'   for `AgeSpecific` selectivity. `(1 | age)` and `ar1(1 | age)` give iid
+#'   and AR1 processes by age, and `(1 | length)`, `ar1(1 | length)`, and
+#'   `rw(1 | length)` do the same by length.
 #'
 #' These breaks fit data with years 1 to 30, as in `data_big`. When the data
 #' use calendar years, `year` is a calendar year, e.g.,
 #' `cut(year, c(-Inf, 2000, Inf))`.
+#'
+#' A random term by age is for a target with 1 row per age and no years, such
+#' as `logit_sel_at_age` or `log_init_naa`. A target that also varies by year,
+#' such as the default `log_M`, is an error. Use `(1 | age:year)` for an iid
+#' process by age and year. With `estimation_type = "fixed_effects"` and a
+#' constant sd, a random walk by age is a smoothness penalty on the
+#' differences between neighboring ages. A penalty with weight w,
+#' `w * sum(diff(x)^2) / 2`, equals the negative log density of a random walk
+#' with sd = 1 / sqrt(w), up to a constant.
+#'
+#' On `logit_sel_at_age` the process is on the logit scale. GMACS, the
+#' size-structured model used for Alaska crab assessments, penalizes
+#' differences in log selectivity instead. The 2 are close where selectivity
+#' is small. Near 1, logit differences are large and log differences are
+#' near 0, so the logit penalty flattens the curve more.
+#'
+#' On `log_init_naa` the plus group is part of the process, so the step from
+#' the age before it into the plus group is penalized like any other step. A
+#' small sd pulls the numbers at those 2 ages toward each other.
+#'
+#' An estimated process SD on `logit_sel_at_age` needs selectivity that is
+#' not near 1 at most ages. Near 1, the data hardly inform the logit values,
+#' so the SD and those values can drift together. Then hold the SD constant,
+#' e.g., `sd = list(value = 0.5, estimation_type = "constant")`.
 #'
 #' @param parameters The parameter tibble.
 #' @param formula `target ~ fixed term + random term`. See Details for the
 #'   forms.
 #' @param module_name,fleet Which module the target belongs to.
 #' @param estimation_type,estimation_status Estimation type of the target's
-#'   per-year rows when there is a random term.
+#'   rows when there is a random term, or of its estimated rows when some are
+#'   constant.
 #' @param sd,rho Starting value and estimation type of the process SD (on the
 #'   natural scale, > 0) and AR1 correlation (between -1 and 1).
 #' @return The parameter tibble with the target's rows replaced and the
@@ -71,6 +124,22 @@
 #' parameters |>
 #'   add_process(log_Fmort ~ cut(year, c(-Inf, 15, Inf)),
 #'     module_name = "Fleet", fleet = "fleet1"
+#'   )
+#' # Smooth age-specific survey selectivity: a penalized random walk by age.
+#' # The oldest age stays constant and is left out of the random walk. The
+#' # other ages can settle below it, and log_q then takes up the scale.
+#' parameters |>
+#'   dplyr::filter(!(module_name == "Selectivity" & fleet == "survey1")) |>
+#'   dplyr::bind_rows(
+#'     setup_default_Selectivity(
+#'       data = FIMSFrame(data_big), fleet = "survey1",
+#'       module_type = "AgeSpecific"
+#'     )
+#'   ) |>
+#'   add_process(logit_sel_at_age ~ rw(1 | age),
+#'     module_name = "Selectivity", fleet = "survey1",
+#'     estimation_type = "fixed_effects",
+#'     sd = list(value = 0.5, estimation_type = "constant")
 #'   )
 #' }
 add_process <- function(parameters,
@@ -135,15 +204,20 @@ check_process <- function(parameters, formula, module_name, fleet,
   old_rows <- dplyr::filter(parameters, is_target)
   check_new_target(old_rows, target)
 
-  # Some values fixed and some estimated (e.g., log_Fmort in years with no
-  # catch): the call would estimate or score the fixed ones. When every value
-  # is fixed (e.g., the default log_M), the call is a request to estimate them.
-  if (any(old_rows[["estimation_type"]] == "constant") &&
+  # Some values constant and some estimated (e.g., log_Fmort in years with no
+  # catch). Blocks would estimate the constant ones. A process keeps them
+  # constant (see process_densities()). When every value is constant (e.g.,
+  # the default log_M), the call is a request to estimate them.
+  if (is.null(random_term) &&
+    any(old_rows[["estimation_type"]] == "constant") &&
     any(old_rows[["estimation_type"]] != "constant")) {
     cli::cli_abort(c(
-      "x" = "{.val {target}} has some fixed (constant) values and some
-      estimated, e.g., years with no catch.",
-      "i" = "The process would estimate or score the fixed ones."
+      "x" = "{.val {target}} has some constant values and some estimated.",
+      "i" = "Blocks would estimate the constant values. A process (a random
+      term) keeps them constant.",
+      "i" = "Count the values by estimation type with
+      {.code dplyr::filter(parameters, label == \"{target}\") |>
+      dplyr::count(fleet, estimation_type)}."
     ))
   }
   if (has_prior(parameters, target, module_name, unique(old_rows[["fleet"]]))) {
@@ -155,18 +229,22 @@ check_process <- function(parameters, formula, module_name, fleet,
   }
   variables <- c(formula_terms[["fixed_variables"]], formula_terms[["random_variables"]])
   uses_age <- "age" %in% variables
-  # A formula in age only (e.g., age blocks on log_init_naa) keeps the rows
-  # as they are. A formula in year needs 1 row per year.
+  uses_length <- "length" %in% variables
+  # A formula in age or length only (e.g., age blocks on log_init_naa) keeps
+  # the rows as they are. A formula in year needs 1 row per year.
   rows <- old_rows
   if ("year" %in% variables) {
     if (!can_vary_by_year(target, module_name)) {
       cli::cli_abort(c(
         "x" = "{.val {target}} is not indexed by year in the model.",
-        "i" = "It can take blocks or a process by age only, e.g.,
+        "i" = "It can take blocks or a process by age or length only, e.g.,
         {.code {target} ~ cut(age, c(-Inf, 5, Inf))}."
       ))
     }
-    rows <- expand_by_year(old_rows, all_years(parameters), keep_age = uses_age)
+    rows <- expand_by_year(
+      old_rows, all_years(parameters),
+      keep_age = uses_age, keep_length = uses_length
+    )
   }
   group <- evaluate_fixed_term(
     formula_terms[["fixed"]], rows, environment(formula)
@@ -175,6 +253,12 @@ check_process <- function(parameters, formula, module_name, fleet,
     cli::cli_inform(c(
       "i" = "{.val {target}} varies by age. The formula has no age term, so
       each block shares 1 value across ages."
+    ))
+  }
+  if (!uses_length && all(!is.na(rows[["length"]])) && length(unique(group)) > 1) {
+    cli::cli_inform(c(
+      "i" = "{.val {target}} varies by length. The formula has no length term,
+      so each block shares 1 value across lengths."
     ))
   }
 
@@ -187,24 +271,99 @@ check_process <- function(parameters, formula, module_name, fleet,
   }
   process_structure <- formula_terms[["random"]][["structure"]]
   random_grouping <- formula_terms[["random"]][["grouping"]]
-  has_age <- all(!is.na(rows[["age"]]))
-  if (random_grouping == "year" && has_age) {
+  if (random_grouping %in% c("age", "length") &&
+    "year" %in% formula_terms[["fixed_variables"]]) {
     cli::cli_abort(c(
-      "x" = "{.code (1 | year)} on {.val {target}}, which varies by age and
-      year, would share 1 random effect across ages.",
-      "i" = "Use {.code (1 | age:year)}."
+      "x" = "{.val {target}} has a process by {random_grouping}, so it cannot
+      have a fixed term in year.",
+      "i" = "A process by {random_grouping} is for a target with 1 row per
+      {random_grouping} and no years.",
+      "i" = "Use a fixed term in {random_grouping}, e.g., blocks made with
+      {.code cut({random_grouping}, breaks)}."
     ))
   }
-  if (random_grouping == "age:year" && !has_age) {
+  has_age <- all(!is.na(rows[["age"]]))
+  has_length <- all(!is.na(rows[["length"]]))
+  if (random_grouping == "year" && (has_age || has_length)) {
+    dimension_label <- if (has_age) "age" else "length"
     cli::cli_abort(c(
-      "x" = "{.val {target}} does not vary by age.",
-      "i" = "Use {.code (1 | year)}."
+      "x" = "{.code (1 | year)} on {.val {target}}, which varies by
+      {dimension_label} and year, would share 1 random effect across
+      {dimension_label}s.",
+      "i" = "Use {.code (1 | {dimension_label}:year)}.",
+      "i" = "Count the rows by year and {dimension_label} with
+      {.code dplyr::filter(parameters, label == \"{target}\") |>
+      dplyr::count(timing, {dimension_label})}."
+    ))
+  }
+  if ((random_grouping %in% c("age", "age:year") && !has_age) ||
+    (random_grouping %in% c("length", "length:year") && !has_length)) {
+    dimension_label <- if (random_grouping %in% c("age", "age:year")) {
+      "age"
+    } else {
+      "length"
+    }
+    suggested_grouping <- if (has_age) {
+      "age"
+    } else if (has_length) {
+      "length"
+    } else {
+      "year"
+    }
+    suggested_term <- if (process_structure == "iid") {
+      paste0("(1 | ", suggested_grouping, ")")
+    } else {
+      paste0(process_structure, "(1 | ", suggested_grouping, ")")
+    }
+    cli::cli_abort(c(
+      "x" = "{.val {target}} does not vary by {dimension_label}.",
+      "i" = "Use {.code {suggested_term}}.",
+      "i" = "Check the columns of {.val {target}} with
+      {.code dplyr::filter(parameters, label == \"{target}\")}."
+    ))
+  }
+  if (random_grouping %in% c("age", "length") &&
+    (any(!is.na(rows[["timing"]])) ||
+      anyDuplicated(rows[[random_grouping]]) > 0)) {
+    has_one_row_per_value <- anyDuplicated(rows[[random_grouping]]) == 0
+    cli::cli_abort(c(
+      "x" = "{.val {target}} has a {.var timing} or more than 1 row per
+      {random_grouping}, so it cannot take a process by {random_grouping}.",
+      "i" = "A process by {random_grouping} needs 1 row per {random_grouping}
+      and no years ({.var timing} of {.code NA}). Use
+      {.code (1 | {random_grouping}:year)} for an iid process by
+      {random_grouping} and year.",
+      "i" = if (has_one_row_per_value) {
+        "It has 1 row per {random_grouping}. If it does not vary by year, set
+        its {.var timing} to {.code NA}."
+      },
+      "i" = "Count the rows by fleet, year and {random_grouping} with
+      {.code dplyr::filter(parameters, module_name == \"{module_name}\",
+      label == \"{target}\") |> dplyr::count(fleet, timing,
+      {random_grouping})}."
     ))
   }
   if (process_structure == "rw" && length(unique(group)) > 1) {
     cli::cli_abort(c(
       "x" = "A random walk has no mean, so it cannot have fixed blocks.",
-      "i" = "Use {.code {target} ~ rw(1 | year)} or a mean with an AR1 or iid process."
+      "i" = "Use {.code {target} ~ rw(1 | {random_grouping})} or a mean with an
+      AR1 or iid process."
+    ))
+  }
+  # The density leaves constant values out, so a block of only constant
+  # values would have a mean that nothing informs.
+  is_constant <- rows[["estimation_type"]] == "constant"
+  if (process_structure != "rw" && any(!is_constant) &&
+    !all(group %in% group[!is_constant])) {
+    cli::cli_abort(c(
+      "x" = "A block of {.val {target}} has only constant values.",
+      "i" = "A process leaves constant values out of its density, so the mean
+      of that block would not be estimable. Every block needs an estimated
+      value.",
+      "i" = "Compare the blocks with the estimation types with
+      {.code dplyr::filter(parameters, module_name == \"{module_name}\",
+      label == \"{target}\") |> dplyr::count(fleet, timing, age,
+      estimation_type)}."
     ))
   }
   if (estimation_type == "fixed_effects" && sd[["estimation_type"]] != "constant") {
@@ -245,19 +404,40 @@ write_process <- function(parameters, process, estimation_type, sd, rho) {
   }
 
   process_structure <- process[["formula_terms"]][["random"]][["structure"]]
-  rows[["estimation_type"]] <- estimation_type
+  random_grouping <- process[["formula_terms"]][["random"]][["grouping"]]
+  # Constant rows stay constant when some rows are estimated (see
+  # process_densities()). When every row is constant, the call is a request
+  # to estimate them all.
+  is_constant <- rows[["estimation_type"]] == "constant"
+  if (all(is_constant)) {
+    is_constant[] <- FALSE
+  }
+  rows[["estimation_type"]][!is_constant] <- estimation_type
   rows[["map_group"]] <- NA_integer_
   rows[["distribution_type"]] <- "process"
   rows[["distribution"]] <- "Dnorm"
   rows[["re_structure"]] <- process_structure
   if (process_structure == "rw") {
-    first_year <- rows[["timing"]] == min(rows[["timing"]])
-    rows[["estimation_type"]][first_year] <- "fixed_effects"
+    # A random walk has no mean, so its first estimated value has no density
+    # term. As a random effect it would be improper, so it is a fixed effect.
+    # A penalized walk (all fixed effects) is then a penalty on the
+    # differences only, and the data determine the level.
+    index <- rows[[process_index_columns[[random_grouping]]]]
+    is_first <- !is_constant & index == min(index[!is_constant])
+    rows[["estimation_type"]][is_first] <- "fixed_effects"
   }
+  # Each expected_mean starts from the mean of the estimated values in its
+  # block, as the density uses only those.
+  estimated_value <- dplyr::if_else(is_constant, NA_real_, rows[["value"]])
+  process_mean <- stats::ave(
+    estimated_value, group,
+    FUN = function(block_values) mean(block_values, na.rm = TRUE)
+  )
 
   template <- dplyr::slice(rows, 1) |>
     dplyr::mutate(
-      age = NA, timing = NA, estimation_type = "fixed_effects",
+      age = NA_real_, length = NA_real_, timing = NA_real_,
+      estimation_type = "fixed_effects",
       map_group = NA_integer_, re_structure = NA_character_,
       target_label = target, distribution_type = "process",
       distribution = "Dnorm"
@@ -271,7 +451,7 @@ write_process <- function(parameters, process, estimation_type, sd, rho) {
   if (process_structure != "rw") {
     hyperparameters[[2]] <- rows |>
       dplyr::mutate(
-        label = "expected_mean", value = block_mean,
+        label = "expected_mean", value = process_mean,
         estimation_type = "fixed_effects",
         map_group = shared_groups(group),
         re_structure = NA_character_, target_label = target
@@ -294,11 +474,20 @@ write_process <- function(parameters, process, estimation_type, sd, rho) {
 #'
 #' `log_q ~ normal(mean = log(0.5), sd = 0.2)`. The mean and sd are written as
 #' constant expected_mean and log_sd rows whose `target_label` is the
-#' parameter's name in the model. A prior on a parameter with 1 value per year
-#' or age applies to each value. Values that share 1 estimate, such as a time
-#' block, are scored once, so the prior's weight does not depend on how many
-#' years share the estimate. Constant values are scored too, which adds a
+#' parameter's name in the model. A prior on a parameter with 1 value per year,
+#' age, or length applies to each value. Values that share 1 estimate, such as
+#' a time block, are scored once, so the prior's weight does not depend on how
+#' many years share the estimate. Constant values are scored too, which adds a
 #' constant to the objective but does not change the estimates.
+#'
+#' The mean and sd can use the target's `year`, `age` and `length`. Give the
+#' mean 1 value per row, or `NA` on every row but 1 to score only that value,
+#' e.g., `mean = dplyr::if_else(year == 1982, 0.27, NA_real_)`. The sd is 1
+#' number, or 1 value per row with `NA` on the same rows. If the 1 value with
+#' a mean shares 1 estimate with other values, the estimate is scored once.
+#' `initialize_fims()` stops when rows that share 1 estimate have different
+#' means or sds, or when the year, age or length of a prior on 1 value is not
+#' one of the target's.
 #'
 #' Any parameter can take a prior, named as the model names it:
 #' - A module parameter by its tibble label, such as `logit_steep` or
@@ -315,8 +504,14 @@ write_process <- function(parameters, process, estimation_type, sd, rho) {
 #'
 #' @inheritParams add_process
 #' @param formula `target ~ normal(mean = , sd = )`, with the mean and sd on
-#'   the scale of the target.
-#' @return The parameter tibble with the prior's 2 rows added.
+#'   the scale of the left side. `exp(target) ~ normal(...)` puts the prior
+#'   on `exp(target)`, such as M for `log_M`. `inv_logit(target) ~
+#'   normal(...)` puts it on the inverse logit of the target, between 0 and 1,
+#'   such as selectivity for `logit_sel_at_length`. The transform is written
+#'   to the `prior_transformation` column. The prior has no Jacobian term, so
+#'   it is a penalty on the transformed value, not a prior density on the
+#'   target.
+#' @return The parameter tibble with the prior's rows added.
 #' @keywords setup_default_parameters
 #' @export
 #' @examples
@@ -331,9 +526,28 @@ write_process <- function(parameters, process, estimation_type, sd, rho) {
 #'     module_name = "Recruitment"
 #'   )
 #' }
-add_priors <- function(parameters, formula, module_name, fleet = NA_character_) {
+add_priors <- function(parameters,
+                       formula,
+                       module_name,
+                       fleet = NA_character_) {
   parameters <- add_process_columns(parameters)
-  target <- as.character(formula[[2]])
+  left_side <- formula[[2]]
+  prior_transformation <- NA_character_
+  if (is.call(left_side)) {
+    transformation <- deparse(left_side[[1]])
+    if (!transformation %in% c("exp", "inv_logit") ||
+      length(left_side) != 2 || !is.name(left_side[[2]])) {
+      cli::cli_abort(c(
+        "x" = "The left side of the prior is {.code {deparse(left_side)}}.",
+        "i" = "It must be the target, such as {.code log_M}, or 1 transform
+        of it: {.code exp(log_M)} or {.code inv_logit(logit_sel_at_length)}.",
+        "i" = "Give it as {.code exp(log_M) ~ normal(mean = 0.27, sd = 0.01)}."
+      ))
+    }
+    prior_transformation <- transformation
+    left_side <- left_side[[2]]
+  }
+  target <- as.character(left_side)
   prior <- formula[[3]]
   if (!is.call(prior) || !identical(prior[[1]], as.name("normal"))) {
     cli::cli_abort(c(
@@ -343,20 +557,57 @@ add_priors <- function(parameters, formula, module_name, fleet = NA_character_) 
   }
   # Match the arguments as R would, so normal(log(0.5), 0.2) works too.
   prior_arguments <- as.list(match.call(function(mean, sd) NULL, prior))[-1]
-  # The mean and sd may name variables from where the formula was written.
-  prior_mean <- eval(prior_arguments[["mean"]], environment(formula))
-  prior_sd <- eval(prior_arguments[["sd"]], environment(formula))
-  if (!is_single_number(prior_mean)) {
+  is_target_row <- prior_target_rows(parameters, target, module_name, fleet)
+  target_rows <- dplyr::slice(parameters, which(is_target_row))
+  # The mean and sd may name variables from where the formula was written, or
+  # the target's year, age, or length columns.
+  row_data <- list(
+    year = target_rows[["timing"]],
+    age = target_rows[["age"]],
+    length = target_rows[["length"]]
+  )
+  prior_mean <- eval(
+    prior_arguments[["mean"]], row_data, environment(formula)
+  )
+  prior_sd <- eval(
+    prior_arguments[["sd"]], row_data, environment(formula)
+  )
+  # 1 sd applies to every value the mean gives.
+  if (length(prior_mean) > 1 && is_single_number(prior_sd)) {
+    prior_sd <- dplyr::if_else(is.na(prior_mean), NA_real_, prior_sd)
+  }
+  has_prior_row <- !is.na(prior_mean)
+  is_vector_prior <- is.numeric(prior_mean) && is.numeric(prior_sd) &&
+    length(prior_mean) > 1 &&
+    length(prior_mean) == nrow(target_rows) &&
+    length(prior_sd) == nrow(target_rows) &&
+    identical(is.na(prior_mean), is.na(prior_sd)) &&
+    sum(has_prior_row) %in% c(1L, nrow(target_rows)) &&
+    all(is.finite(prior_mean[has_prior_row])) &&
+    all(is.finite(prior_sd[has_prior_row]) & prior_sd[has_prior_row] > 0)
+  if (length(prior_mean) > 1 && !is_vector_prior) {
+    n_rows <- nrow(target_rows)
+    cli::cli_abort(c(
+      "x" = "The prior mean and sd of {.val {target}} do not give 1 value
+      per row.",
+      "i" = "Give the mean 1 finite value for each of the {n_rows} rows of
+      {.val {target}}, or {.code NA} on every row but 1. Give the sd as 1
+      number > 0, or as 1 value per row with {.code NA} on the same rows.",
+      "i" = "Count the rows with {.code dplyr::filter(parameters, label ==
+      \"{target}\") |> dplyr::count(fleet, timing, age, length)}."
+    ))
+  }
+  if (!is_vector_prior && !is_single_number(prior_mean)) {
     cli::cli_abort(c(
       "x" = "The prior mean of {.val {target}} is
       {.code {deparse(prior_arguments[['mean']])}}.",
-      "i" = "The prior mean must be 1 number, on the scale of
-      {.val {target}}.",
+      "i" = "The prior mean must be 1 number, on the scale of the left side
+      of the formula.",
       "i" = "Give it as {.code {target} ~ normal(mean = 0, sd = 0.5)}."
     ))
   }
   # The prior sd is written as its log, which is finite only above 0.
-  if (!is_single_number(prior_sd) || prior_sd <= 0) {
+  if (!is_vector_prior && (!is_single_number(prior_sd) || prior_sd <= 0)) {
     cli::cli_abort(c(
       "x" = "The prior sd of {.val {target}} is
       {.code {deparse(prior_arguments[['sd']])}}.",
@@ -364,21 +615,37 @@ add_priors <- function(parameters, formula, module_name, fleet = NA_character_) 
       "i" = "Give it as {.code {target} ~ normal(mean = 0, sd = 0.5)}."
     ))
   }
-  is_target <- prior_target_rows(parameters, target, module_name, fleet)
-  target_fleets <- unique(parameters[["fleet"]][is_target])
+  target_fleets <- unique(parameters[["fleet"]][is_target_row])
   if (has_prior(parameters, target, module_name, target_fleets)) {
     cli::cli_abort(c(
       "x" = "{.val {target}} already has a prior.",
       "i" = "Use 1 call per target."
     ))
   }
-  template <- dplyr::slice(parameters, which(is_target)[1]) |>
-    dplyr::mutate(
-      age = NA, timing = NA, estimation_type = "constant",
-      map_group = NA_integer_, re_structure = NA_character_,
-      target_label = target, distribution_type = "prior",
-      distribution = "Dnorm"
-    )
+  if (is_vector_prior) {
+    # A prior on 1 value keeps only its row, which prior_densities() matches
+    # by year, age or length.
+    prior_mean <- prior_mean[has_prior_row]
+    prior_sd <- prior_sd[has_prior_row]
+    template <- dplyr::slice(target_rows, which(has_prior_row)) |>
+      dplyr::mutate(
+        estimation_type = "constant",
+        map_group = NA_integer_, re_structure = NA_character_,
+        target_label = target, distribution_type = "prior",
+        distribution = "Dnorm",
+        prior_transformation = .env[["prior_transformation"]]
+      )
+  } else {
+    template <- dplyr::slice(target_rows, 1) |>
+      dplyr::mutate(
+        age = NA_real_, length = NA_real_, timing = NA_real_,
+        estimation_type = "constant",
+        map_group = NA_integer_, re_structure = NA_character_,
+        target_label = target, distribution_type = "prior",
+        distribution = "Dnorm",
+        prior_transformation = .env[["prior_transformation"]]
+      )
+  }
   dplyr::bind_rows(
     parameters,
     dplyr::mutate(template, label = "expected_mean", value = prior_mean),
@@ -389,7 +656,8 @@ add_priors <- function(parameters, formula, module_name, fleet = NA_character_) 
 #' The tibble rows a prior's target names
 #'
 #' See add_priors() for how targets are named. A target that has its own
-#' process (e.g., log_devs) cannot also take a prior.
+#' iid or AR1 process (e.g., log_devs) cannot also take a prior. A random
+#' walk has no mean of its own, so its values can still take a prior.
 #' @noRd
 prior_target_rows <- function(parameters, target, module_name, fleet) {
   in_module <- parameters[["module_name"]] == module_name &
@@ -403,6 +671,7 @@ prior_target_rows <- function(parameters, target, module_name, fleet) {
   check_target_rows(parameters, is_target, target, module_name, fleet)
   hyperparameter_labels <- c("expected_mean", "log_sd", "logit_rho")
   if (any(parameters[["distribution_type"]][is_target] %in% "process") &&
+    !all(parameters[["re_structure"]][is_target] %in% "rw") &&
     !any(parameters[["label"]][is_target] %in% hyperparameter_labels)) {
     cli::cli_abort(c(
       "x" = "{.val {target}} has a process, so it cannot also take a prior.",
@@ -522,7 +791,12 @@ is_random_term <- function(formula_term) {
   as.character(formula_term[[1]]) %in% c("(", "ar1", "rw")
 }
 
-#' (1 | year) gives iid, ar1(1 | year) AR1, and rw(1 | year) a random walk
+# The tibble column that each grouping variable of a random term indexes.
+# `year` is the `timing` column. Any other variable is its own column.
+process_index_columns <- c(year = "timing", age = "age", length = "length")
+
+#' (1 | year) gives iid, ar1(1 | year) AR1, and rw(1 | year) a random walk,
+#' and the same by age or length
 #' @noRd
 parse_random_term <- function(formula_term) {
   process_structure <- switch(as.character(formula_term[[1]]),
@@ -540,17 +814,23 @@ parse_random_term <- function(formula_term) {
     ))
   }
   random_grouping <- paste(deparse(bar[[3]]), collapse = "")
-  if (!random_grouping %in% c("year", "age:year")) {
+  groupings <- c(names(process_index_columns), "age:year", "length:year")
+  if (!random_grouping %in% groupings) {
     cli::cli_abort(c(
       "x" = "The random term groups by {.val {random_grouping}}.",
-      "i" = "Random terms group by {.val year} or {.val age:year}."
+      "i" = "Random terms group by {.or {.val {groupings}}}."
     ))
   }
-  if (process_structure != "iid" && random_grouping != "year") {
+  if (process_structure != "iid" &&
+    !random_grouping %in% names(process_index_columns)) {
+    dimension_label <- sub(":year$", "", random_grouping)
     cli::cli_abort(c(
-      "x" = "{.code {process_structure}()} is by year only.",
-      "i" = "A 2D AR1 is not implemented. Use {.code (1 | age:year)} for an
-      iid process by age and year."
+      "x" = "{.code {process_structure}()} groups by
+      {.val {random_grouping}}.",
+      "i" = "An AR1 process or random walk varies by year or by
+      {dimension_label}, not both.",
+      "i" = "Use {.code (1 | {random_grouping})} for an iid process by
+      {dimension_label} and year."
     ))
   }
   list(structure = process_structure, grouping = random_grouping)
@@ -624,20 +904,22 @@ all_years <- function(parameters) {
   seq(min(timing), max(timing))
 }
 
-#' 1 row per year (and per age, when the formula uses age), keeping values
+#' 1 row per year (and per age or length, when the formula uses them),
+#' keeping values
 #' @noRd
-expand_by_year <- function(rows, years, keep_age) {
+expand_by_year <- function(rows, years, keep_age, keep_length) {
   if (all(!is.na(rows[["timing"]]))) {
     return(rows)
   }
-  if (!keep_age || all(is.na(rows[["age"]]))) {
+  if ((!keep_age || all(is.na(rows[["age"]]))) &&
+    (!keep_length || all(is.na(rows[["length"]])))) {
     rows <- dplyr::slice(rows, 1)
   }
   # Rows vary fastest, so the result is in year order.
   expanded <- expand.grid(row = seq_len(nrow(rows)), timing = years)
   dplyr::slice(rows, expanded[["row"]]) |>
     dplyr::mutate(timing = expanded[["timing"]]) |>
-    dplyr::arrange(.data[["timing"]], .data[["age"]])
+    dplyr::arrange(.data[["timing"]], .data[["age"]], .data[["length"]])
 }
 
 #' Evaluate the fixed term on each row: a group number per row
@@ -646,17 +928,20 @@ evaluate_fixed_term <- function(fixed, rows, formula_environment) {
   if (identical(fixed, 1)) {
     return(rep(1L, nrow(rows)))
   }
-  # `year` and `age` come from the rows. Other names, such as a vector of
-  # breaks, come from where the formula was written.
+  # `year`, `age`, and `length` come from the rows. Other names, such as a
+  # vector of breaks, come from where the formula was written.
   groups <- eval(
-    fixed, list(year = rows[["timing"]], age = rows[["age"]]),
+    fixed,
+    list(
+      year = rows[["timing"]], age = rows[["age"]], length = rows[["length"]]
+    ),
     formula_environment
   )
   if (anyNA(groups)) {
     cli::cli_abort(c(
       "x" = "The fixed term gives NA for {sum(is.na(groups))} row{?s}.",
-      "i" = "Check the {.code cut()} breaks cover every year and age in the
-      target's rows."
+      "i" = "Check the {.code cut()} breaks cover every year, age, and length
+      in the target's rows."
     ))
   }
   # This usually means the breaks are outside the years, e.g., breaks 10 and
@@ -665,7 +950,7 @@ evaluate_fixed_term <- function(fixed, rows, formula_environment) {
     cli::cli_abort(c(
       "x" = "The fixed term gives the same group for every row.",
       "i" = "Check the {.code cut()} breaks against the target's years (the
-      {.var timing} column) and ages."
+      {.var timing} column), ages, and lengths."
     ))
   }
   as.integer(droplevels(as.factor(groups)))

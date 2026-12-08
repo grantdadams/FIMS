@@ -13,13 +13,15 @@
 #' The model type comes from the modules in the tibble. A tibble with
 #' Depletion rows, as from
 #' `setup_default_parameters(model_type = "SurplusProduction")`, gives a
-#' surplus production model. Any other tibble gives a catch-at-age model.
+#' surplus production model. A tibble with `LinearGammaIncrement` growth, as
+#' from `setup_default_parameters(model_type = "CatchAtLength")`, gives a
+#' catch-at-length model. Any other tibble gives a catch-at-age model.
 #'
 #' @param parameters A tibble of parameters, as from setup_default_parameters(),
 #'   add_process() and add_priors(). The rows of a parameter with more than 1
-#'   value are used in order of `timing`, then `age`, not in the order they
-#'   appear in the tibble. So each row needs its own combination of `timing`
-#'   and `age`.
+#'   value are used in order of `timing`, then `age` or `length`, not in the
+#'   order they appear in the tibble. So each row needs its own combination
+#'   of `timing`, `age` and `length`.
 #' @param data A FIMSFrame, or a data frame that FIMSFrame() accepts.
 #' @return A list with `parameters`, `map` and `random` for
 #'   RTMB::MakeADFun(), the model data (`model_data`, a list of class
@@ -56,13 +58,18 @@ initialize_fims <- function(parameters, data) {
   if (!methods::is(data, "FIMSFrame")) {
     data <- FIMSFrame(data)
   }
+  check_model_type_matches_data(parameters, data)
   check_initialize_inputs(parameters, data)
   years <- get_start_year(data):get_end_year(data)
   # A surplus production model has no log_q or log_Fmort.
-  if (parameters_model_type(parameters) == "CatchAtAge") {
+  if (parameters_model_type(parameters) %in% c("CatchAtAge", "CatchAtLength")) {
     check_fleet_parameter_sizes(parameters, length(years))
   }
   check_parameters_not_by_year(parameters)
+  if (parameters_model_type(parameters) == "CatchAtLength") {
+    check_parameters_not_by_length(parameters)
+    check_catch_at_length_population_labels(parameters)
+  }
   check_parameter_years(parameters, years)
   model_parameters <- initialize_parameters(parameters)
   parameter_table <- model_parameters[["parameter_table"]]
@@ -76,6 +83,7 @@ initialize_fims <- function(parameters, data) {
     model_data[["likelihoods"]], link_estimated_family_parameters,
     parameter_names = unique(parameter_table[["name"]])
   )
+  check_data_rows_read(parameter_table, model_data[["likelihoods"]])
   # Density and likelihood parameters are read by flat name, not by module.
   # as.character() gives character(0) for a model with no density
   # parameters. Assigning NULL would drop the name from the model data.
@@ -114,6 +122,39 @@ initialize_fims <- function(parameters, data) {
     tibble = parameters,
     frame = data
   )
+}
+
+#' Stop when no data set reads a Data row
+#'
+#' A Data row replaces a likelihood parameter of the data set with its fleet
+#' and data type (link_estimated_family_parameters()). A row that matches no
+#' data set, such as a misspelled label or a fleet with no data of that type,
+#' would be left out of the model with no error. If estimated, it would have
+#' a gradient of 0 and a singular Hessian.
+#'
+#' @param parameter_table The parameter table from initialize_parameters().
+#' @param likelihoods The data likelihoods, linked to their Data rows.
+#' @noRd
+check_data_rows_read <- function(parameter_table, likelihoods) {
+  read_names <- unlist(lapply(likelihoods, `[[`, "estimated_parameters"))
+  # Rows with a target_label are a prior's or process's own rows.
+  is_data_row <- parameter_table[["module_name"]] == "Data" &
+    is.na(parameter_table[["target_label"]])
+  unread_names <- setdiff(
+    unique(parameter_table[["name"]][is_data_row]),
+    read_names
+  )
+  if (length(unread_names) > 0) {
+    cli::cli_abort(c(
+      "x" = "No data set reads the Data row{?s} {.val {unread_names}}.",
+      "i" = "A Data row sets a likelihood parameter of the data with its
+      fleet and data type. Its label is the data type and the parameter, such
+      as {.val index_log_sd}, and data with no fleet take fleet {.code NA}.",
+      "i" = "Compare the rows with the data types of each fleet:
+      {.code dplyr::distinct(get_data(data), fleet, type)}."
+    ))
+  }
+  invisible(TRUE)
 }
 
 #' Hold a process's own parameters constant when no process uses them
@@ -228,6 +269,136 @@ check_parameters_not_by_year <- function(parameters) {
   invisible(TRUE)
 }
 
+#' Stop when a catch-at-length parameter the model does not read by length
+#' has a length or an age
+#'
+#' The model reads selectivity and retention at length and initial numbers by
+#' length. It reads M, F, q and recruitment by year or as 1 value
+#' (per_year()), so values by length or age would be recycled over the years,
+#' with no error.
+#'
+#' @inheritParams initialize_fims
+#' @noRd
+check_parameters_not_by_length <- function(parameters) {
+  parameters <- add_process_columns(parameters)
+  by_length_labels <- c(
+    "logit_sel_at_length", "log_init_nal_immature", "log_init_nal_mature"
+  )
+  # A process's or prior's own rows (with a target_label) are checked
+  # against their target in initialize_densities().
+  by_length <- dplyr::filter(
+    parameters,
+    is.na(.data[["target_label"]]),
+    !is.na(.data[["length"]]) | !is.na(.data[["age"]]),
+    !.data[["label"]] %in% by_length_labels
+  )
+  if (nrow(by_length) > 0) {
+    labels <- unique(paste(by_length[["module_name"]], by_length[["label"]],
+      sep = "."
+    ))
+    cli::cli_abort(c(
+      "x" = "{.val {labels}} {?has/have} rows with a {.var length} or
+      {.var age}, but the catch-at-length model does not read {?it/them} by
+      length.",
+      "i" = "It reads {.val {by_length_labels}} by length, and the other
+      parameters by year or as 1 value. Give {.val {labels}} 1 row, or 1 row
+      per year, with a {.var length} and {.var age} of {.code NA}.",
+      "i" = "Find the rows with {.code dplyr::filter(parameters,
+      module_name == \"{by_length[['module_name']][1]}\",
+      label == \"{by_length[['label']][1]}\", !is.na(length) | !is.na(age))}."
+    ))
+  }
+  invisible(TRUE)
+}
+
+#' Stop when the Population rows of a catch-at-length model do not have the
+#' labels the model reads
+#'
+#' The model reads M and initial numbers of each maturity stage. Without one
+#' of them it would stop with an error about a missing list element, and any
+#' other Population label would be left out with no error.
+#'
+#' @inheritParams initialize_fims
+#' @noRd
+check_catch_at_length_population_labels <- function(parameters) {
+  parameters <- add_process_columns(parameters)
+  population_labels <- parameters |>
+    dplyr::filter(
+      .data[["module_name"]] == "Population",
+      is.na(.data[["target_label"]])
+    ) |>
+    dplyr::pull(.data[["label"]]) |>
+    unique()
+  model_labels <- c(
+    "log_M", "log_M_immature", "log_init_nal_immature", "log_init_nal_mature"
+  )
+  if (!setequal(population_labels, model_labels)) {
+    cli::cli_abort(c(
+      "x" = "A catch-at-length model reads the Population labels
+      {.val {model_labels}}, but {.var parameters} has
+      {.val {population_labels}}.",
+      "i" = "Give rows for each of these labels, and no other Population
+      labels. {.fn setup_default_parameters} with
+      {.code model_type = \"CatchAtLength\"} writes them.",
+      "i" = "Check the rows with {.code dplyr::filter(parameters,
+      module_name == \"Population\")}."
+    ))
+  }
+  invisible(TRUE)
+}
+
+#' Stop when the parameter tibble and the data are for different model types
+#'
+#' The model type comes from the modules (parameters_model_type()). Only the
+#' catch-at-length model reads the catch-at-length data types (?FIMSFrame),
+#' and it needs the terminal molt rows. Another model would leave those rows
+#' out with no error, and FIMSFrame() takes the last model year from the
+#' terminal molt rows. This runs before the other checks, as some of them
+#' depend on the model type and would stop with a message that does not give
+#' the cause.
+#'
+#' @inheritParams initialize_fims
+#' @noRd
+check_model_type_matches_data <- function(parameters, data) {
+  model_type <- parameters_model_type(parameters)
+  data_types <- unique(get_data(data)[["type"]])
+  catch_at_length_types <- intersect(
+    c(
+      "catch_retained", "catch_discarded", "weight_at_length",
+      "growth_increment", "terminal_molt_probability_at_length"
+    ),
+    data_types
+  )
+  if (model_type != "CatchAtLength" && length(catch_at_length_types) > 0) {
+    cli::cli_abort(c(
+      "x" = "The data have {.val {catch_at_length_types}} rows, which only a
+      catch-at-length model reads, but {.var parameters} is for a
+      {.val {model_type}} model.",
+      "i" = "The model type comes from the modules. {.val Depletion} rows make
+      a surplus production model, and {.val LinearGammaIncrement} growth makes
+      a catch-at-length model, which {.fn setup_default_parameters} with
+      {.code model_type = \"CatchAtLength\"} writes. For another model, leave
+      these rows out of {.var data}.",
+      "i" = "Count the data types with
+      {.code dplyr::count(get_data(data), type)}."
+    ))
+  }
+  if (model_type == "CatchAtLength" &&
+    !"terminal_molt_probability_at_length" %in% data_types) {
+    cli::cli_abort(c(
+      "x" = "{.var parameters} has {.val LinearGammaIncrement} growth, which
+      makes a catch-at-length model, but the data have no
+      {.val terminal_molt_probability_at_length} rows.",
+      "i" = "For a catch-at-length model, add
+      {.val terminal_molt_probability_at_length} rows to {.var data}. For a
+      catch-at-age model, use another growth module, such as {.val EWAA}.",
+      "i" = "Count the data types with
+      {.code dplyr::count(get_data(data), type)}."
+    ))
+  }
+  invisible(TRUE)
+}
+
 #' Check that a parameter given by year has a row for each model year
 #'
 #' The model reads a parameter's values by year in order, so a missing year
@@ -254,16 +425,20 @@ check_parameter_years <- function(parameters, years) {
       sep = "."
     )
   )
+  is_catch_at_length <- parameters_model_type(parameters) == "CatchAtLength"
   for (name in unique(parameters[["name"]])) {
     rows <- parameters[parameters[["name"]] == name, ]
     # The values that start in the 2nd model year and the rows of their
     # process or prior, such as a process mean by year. The recruitment
     # process rows from setup_default_parameters() have no target_label, so
     # their own label, such as log_sd, is the target here. They belong to
-    # log_devs or log_r (process_densities()).
+    # log_devs or log_r (process_densities()). In CatchAtLength, recruitment
+    # enters at the end of each model year, so log_r starts in the first
+    # model year.
     module_name <- rows[["module_name"]][1]
     target <- dplyr::coalesce(rows[["target_label"]][1], rows[["label"]][1])
-    from_second_year <- (module_name == "Recruitment" &&
+    from_second_year <- (!is_catch_at_length &&
+      module_name == "Recruitment" &&
       target %in% c("log_devs", "log_r", "expected_mean", "log_sd", "logit_rho")) ||
       (module_name == "Depletion" && target == "log_depletion")
     is_second_year_value <- from_second_year &&
@@ -352,10 +527,51 @@ check_initialize_inputs <- function(parameters, data) {
     ))
   }
 
+  if (!is.numeric(parameters[["value"]])) {
+    cli::cli_abort(c(
+      "x" = "The {.var value} column of {.var parameters} is
+      {.cls {class(parameters[['value']])}}.",
+      "i" = "Parameter values must be numbers.",
+      "i" = "Convert it with {.code dplyr::mutate(parameters, value =
+      as.numeric(value))} and check the rows that become {.code NA}."
+    ))
+  }
+
+  # Discard mortality is a known proportion on the natural scale with no
+  # bound, so it cannot be estimated. A row with no estimation type is a
+  # constant, as in initialize_parameters(). A missing value is reported by
+  # check_finite_values().
+  discard_mortality <- dplyr::filter(
+    parameters,
+    .data[["label"]] == "discard_mortality"
+  )
+  is_estimated <- discard_mortality[["estimation_type"]] %in%
+    c("fixed_effects", "random_effects")
+  is_outside_0_1 <- discard_mortality[["value"]] < 0 |
+    discard_mortality[["value"]] > 1
+  if (any(is_estimated) || any(is_outside_0_1, na.rm = TRUE)) {
+    cli::cli_abort(c(
+      "x" = "{.val discard_mortality} must be {.val constant} and between 0
+      and 1.",
+      "i" = "It is the proportion of discarded individuals that die, a known
+      value for each fleet.",
+      "i" = "Check the rows with {.code dplyr::filter(parameters,
+      label == \"discard_mortality\")}."
+    ))
+  }
+
   # A catch of 0 is left out of the likelihood (initialize_catch()), so an
   # estimated F in that year has nothing in the data to inform it.
   zero_catch <- get_data(data) |>
-    dplyr::filter(.data[["type"]] == "catch", .data[["observed"]] == 0) |>
+    dplyr::filter(
+      .data[["type"]] %in% c("catch", "catch_retained", "catch_discarded")
+    ) |>
+    dplyr::group_by(.data[["fleet"]], .data[["timing"]]) |>
+    dplyr::summarize(
+      all_zero = all(.data[["observed"]] == 0),
+      .groups = "drop"
+    ) |>
+    dplyr::filter(.data[["all_zero"]]) |>
     dplyr::select(dplyr::all_of(c("fleet", "timing")))
   estimated_zero_catch_fmort <- parameters |>
     dplyr::filter(
@@ -379,20 +595,12 @@ check_initialize_inputs <- function(parameters, data) {
     ))
   }
 
-  if (!is.numeric(parameters[["value"]])) {
-    cli::cli_abort(c(
-      "x" = "The {.var value} column of {.var parameters} is
-      {.cls {class(parameters[['value']])}}.",
-      "i" = "Parameter values must be numbers.",
-      "i" = "Convert it with {.code dplyr::mutate(parameters, value =
-      as.numeric(value))} and check the rows that become {.code NA}."
-    ))
-  }
   # The surplus production model has no fleet parameters. Its fleets come
   # from the data.
-  is_catch_at_age <- parameters_model_type(parameters) == "CatchAtAge"
+  is_fleet_model <- parameters_model_type(parameters) %in%
+    c("CatchAtAge", "CatchAtLength")
   fleets <- stats::na.omit(unique(parameters[["fleet"]]))
-  if (length(fleets) == 0 && is_catch_at_age) {
+  if (length(fleets) == 0 && is_fleet_model) {
     cli::cli_abort(c(
       "x" = "No fleets found in the provided {.var parameters}.",
       "i" = "The {.var fleet} column is empty or all {.code NA}.",
@@ -403,7 +611,7 @@ check_initialize_inputs <- function(parameters, data) {
   # Only fleets in the parameter tibble are in the model, so data for any
   # other fleet would be left out of the likelihood.
   data_fleets_missing <- setdiff(get_fleets(data), fleets)
-  if (length(data_fleets_missing) > 0 && is_catch_at_age) {
+  if (length(data_fleets_missing) > 0 && is_fleet_model) {
     cli::cli_abort(c(
       "x" = "The data have fleet{?s} {.val {data_fleets_missing}}, which
       {?is/are} not in {.var parameters}.",
@@ -413,12 +621,78 @@ check_initialize_inputs <- function(parameters, data) {
       {.code unique(parameters[[\"fleet\"]])}."
     ))
   }
+  if (is_fleet_model) {
+    check_selectivity_model_type(parameters)
+  }
 
   check_recruitment_process(parameters)
 
   growth <- dplyr::filter(parameters, .data[["module_name"]] == "Growth")
   if ("VonBertalanffySchnute" %in% growth[["module_type"]]) {
     validate_von_bertalanffy_schnute_growth_inputs(growth)
+  }
+  if ("LinearGammaIncrement" %in% growth[["module_type"]]) {
+    validate_linear_gamma_increment_growth_inputs(
+      growth,
+      n_lengths = length(catch_at_length_lengths(data))
+    )
+  }
+  invisible(TRUE)
+}
+
+#' Check the linear gamma increment growth rows
+#'
+#' The growth scale and the recruit mean length and scale must be positive,
+#' because they are parameters of gamma distributions. The number of length
+#' bins recruits can enter is data, so it must be a constant whole number from
+#' 1 to the number of population length bins.
+#'
+#' @param growth The Growth rows of the parameter tibble.
+#' @param n_lengths The number of population length bins.
+#' @noRd
+validate_linear_gamma_increment_growth_inputs <- function(growth, n_lengths) {
+  check_growth_rows <- "Check the Growth rows with
+    {.code dplyr::filter(parameters, module_name == \"Growth\")}."
+  missing_labels <- setdiff(
+    c("recruit_mean_length", "recruit_scale", "max_recruit_length_bin"),
+    growth[["label"]]
+  )
+  if (length(missing_labels) > 0) {
+    cli::cli_abort(c(
+      "x" = "LinearGammaIncrement growth gives the length distribution of
+      recruits, but {.val {missing_labels}} {?is/are} missing.",
+      "i" = "{.fn setup_default_Growth} writes them. Give them when you write
+      the Growth rows yourself.",
+      "i" = check_growth_rows
+    ))
+  }
+  for (label in c("growth_scale", "recruit_mean_length", "recruit_scale")) {
+    value <- growth[["value"]][growth[["label"]] == label]
+    if (!all(is.finite(value)) || any(value <= 0)) {
+      cli::cli_abort(c(
+        "x" = "The LinearGammaIncrement {.val {label}} is {.val {value}}.",
+        "i" = "{label} must be > 0.",
+        "i" = check_growth_rows
+      ))
+    }
+  }
+  max_bin_rows <- dplyr::filter(
+    growth,
+    .data[["label"]] == "max_recruit_length_bin"
+  )
+  max_bin <- max_bin_rows[["value"]]
+  is_estimated <- max_bin_rows[["estimation_type"]] %in%
+    c("fixed_effects", "random_effects")
+  if (length(max_bin) != 1 || any(is_estimated) || !is.finite(max_bin) ||
+    max_bin %% 1 != 0 || max_bin < 1 || max_bin > n_lengths) {
+    cli::cli_abort(c(
+      "x" = "The LinearGammaIncrement {.val max_recruit_length_bin} has
+      {.val {nrow(max_bin_rows)}} row{?s} with value{?s} {.val {max_bin}}.",
+      "i" = "Give 1 constant row with a whole number from 1 to the number of
+      population length bins ({.val {n_lengths}}). Recruits enter the
+      smallest bins up to it.",
+      "i" = check_growth_rows
+    ))
   }
   invisible(TRUE)
 }
@@ -565,6 +839,50 @@ validate_von_bertalanffy_schnute_growth_inputs <- function(growth) {
   invisible(TRUE)
 }
 
+#' Stop when a selectivity or retention type does not fit the model type
+#'
+#' A catch-at-age model evaluates selectivity at the ages, and a
+#' catch-at-length model at the length bin midpoints. LengthSpecific and
+#' AgeSpecific would put values on the wrong bins in the other model type.
+#' AgeSpecific is named because Logistic and DoubleLogistic also take `age`.
+#'
+#' @inheritParams initialize_fims
+#' @noRd
+check_selectivity_model_type <- function(parameters) {
+  model_type <- parameters_model_type(parameters)
+  if (model_type == "CatchAtAge") {
+    takes_length <- vapply(selectivity_functions, function(module_function) {
+      "length" %in% names(formals(module_function))
+    }, logical(1))
+    wrong_types <- names(selectivity_functions)[takes_length]
+    value_per <- "length bin"
+    evaluated_at <- "selectivity at the ages"
+  } else {
+    wrong_types <- "AgeSpecific"
+    value_per <- "age"
+    evaluated_at <- "selectivity and retention at the length bin midpoints"
+  }
+  mismatched <- dplyr::filter(
+    parameters,
+    .data[["module_name"]] %in% c("Selectivity", "Retention"),
+    .data[["module_type"]] %in% wrong_types
+  )
+  if (nrow(mismatched) == 0) {
+    return(invisible(TRUE))
+  }
+  allowed_types <- setdiff(names(selectivity_functions), wrong_types)
+  cli::cli_abort(c(
+    "x" = "Fleet {.val {mismatched[['fleet']][1]}} has
+    {mismatched[['module_name']][1]} type
+    {.val {mismatched[['module_type']][1]}}, which gives 1 value per
+    {value_per}, but the model is {.val {model_type}}.",
+    "i" = "A {.val {model_type}} model evaluates {evaluated_at}, so it can use
+    {.or {.val {allowed_types}}}.",
+    "i" = "Check the types with {.code dplyr::distinct(parameters,
+    module_name, fleet, module_type)}."
+  ))
+}
+
 #' Check that the recruitment process and its parameters agree
 #'
 #' @inheritParams initialize_fims
@@ -601,7 +919,8 @@ check_recruitment_process <- function(parameters) {
     }
     return(invisible(TRUE))
   }
-  process_label <- unique(setdiff(process_rows[["label"]], "log_sd"))
+  hyperparameter_labels <- c("expected_mean", "log_sd", "logit_rho")
+  process_label <- unique(setdiff(process_rows[["label"]], hyperparameter_labels))
   if (length(process_label) == 0) {
     cli::cli_abort(c(
       "x" = "Missing required inputs for recruitment process random or
@@ -615,7 +934,7 @@ check_recruitment_process <- function(parameters) {
       "i" = check_recruitment_rows
     ))
   }
-  if (any(process_rows[["estimation_type"]][process_rows[["label"]] != "log_sd"] %in% "constant")) {
+  if (all(process_rows[["estimation_type"]][!process_rows[["label"]] %in% hyperparameter_labels] %in% "constant")) {
     cli::cli_abort(c(
       "x" = "Missing required inputs for recruitment process random or
       fixed effects. {.val {process_label}} has a process, but its
@@ -628,25 +947,7 @@ check_recruitment_process <- function(parameters) {
       "i" = check_recruitment_rows
     ))
   }
-  # The process density covers every value of the parameter, including
-  # values set to constant (with no distribution).
-  process_estimation_types <- parameters[["estimation_type"]][
-    parameters[["module_name"]] %in% "Recruitment" &
-      parameters[["label"]] %in% process_label
-  ]
-  n_constant <- sum(
-    process_estimation_types == "constant" | is.na(process_estimation_types)
-  )
-  if (n_constant > 0) {
-    cli::cli_warn(c(
-      "!" = "{n_constant} of the {length(process_estimation_types)}
-      {.var {process_label}} values in the recruitment module are constant,
-      but the recruitment process distribution includes all of them.",
-      "i" = "The constant values still add to the negative log-likelihood
-      and affect the estimate of {.var log_sd} (biased low when they are
-      fixed at 0) and, for {.var log_r}, the stock-recruit parameters.",
-      "i" = check_recruitment_rows
-    ))
-  }
+  # Some constant deviations are allowed. The process density leaves them out
+  # and warns when that matters (check_estimated_process()).
   invisible(TRUE)
 }

@@ -25,6 +25,8 @@ reference:
   - ends_with("_big")
   - ends_with("_big_optimized")
   - starts_with("data_limited_tuna")
+  - ends_with("_snow_crab")
+  - data_snow_crab_results
   - fims_input_types
   - fims_distributions
 
@@ -100,6 +102,8 @@ navbar:
           href: articles/fims-demo-projections.html
         - text: A surplus production model in FIMS
           href: articles/fims-demo-surplus-production.html
+        - text: A catch-at-length model of snow crab in FIMS
+          href: articles/fims-demo-snow-crab.html
         - text: Running a diagnostics on a FIMS model
           href: articles/fims-diagnostics.html
         - text: -------

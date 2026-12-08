@@ -21,13 +21,15 @@ parameters_with_prior <- small_parameters |>
 recruitment <- tibble::tibble(
   module_name = "Recruitment",
   module_type = "BevertonHolt",
-  label = c("log_rzero", "logit_steep", "log_devs", "log_sd"),
-  value = c(10, 0.5, 0, log(0.4)),
+  label = c("log_rzero", "logit_steep", "log_devs", "log_devs", "log_sd"),
+  timing = c(NA, NA, 2, 3, NA),
+  value = c(10, 0.5, 0, 0, log(0.4)),
   estimation_type = c(
-    "fixed_effects", "fixed_effects", "random_effects", "fixed_effects"
+    "fixed_effects", "fixed_effects", "random_effects", "random_effects",
+    "fixed_effects"
   ),
-  distribution_type = c(NA, NA, "process", "process"),
-  distribution = c(NA, NA, "Dnorm", "Dnorm")
+  distribution_type = c(NA, NA, "process", "process", "process"),
+  distribution = c(NA, NA, "Dnorm", "Dnorm", "Dnorm")
 )
 growth <- tibble::tibble(
   module_name = "Growth",
@@ -106,6 +108,38 @@ test_that("`add_priors()` works with correct inputs", {
       dplyr::pull(value),
     expected = prior_rows[["value"]]
   )
+  #' @description Test that `add_priors()` applies 1 sd to a mean given for each of the 6 years of log_Fmort, as an sd given for each year does.
+  expect_equal(
+    object = add_priors(
+      small_parameters,
+      log_Fmort ~ normal(mean = rep(-1, 6), sd = 0.2),
+      module_name = "Fleet",
+      fleet = "fleet1"
+    ),
+    expected = add_priors(
+      small_parameters,
+      log_Fmort ~ normal(mean = rep(-1, 6), sd = rep(0.2, 6)),
+      module_name = "Fleet",
+      fleet = "fleet1"
+    )
+  )
+})
+
+test_that("`add_priors()` writes the transform on the left side of the formula", {
+  prior_rows <- small_parameters |>
+    add_priors(
+      exp(log_q) ~ normal(mean = 0.5, sd = 0.1),
+      module_name = "Fleet",
+      fleet = "survey1"
+    ) |>
+    dplyr::filter(target_label %in% "log_q")
+  #' @description Test that `add_priors()` writes the target without its transform and the transform in `prior_transformation`.
+  expect_equal(
+    object = unique(prior_rows[, c("target_label", "prior_transformation")]),
+    expected = tibble::tibble(
+      target_label = "log_q", prior_transformation = "exp"
+    )
+  )
 })
 
 test_that("`add_priors()` scores each shared value once", {
@@ -128,6 +162,90 @@ test_that("`add_priors()` scores each shared value once", {
   expect_equal(
     object = prior[["positions"]],
     expected = c(1L, 4L)
+  )
+  same_mean_by_year <- small_parameters |>
+    add_process(
+      log_Fmort ~ cut(year, c(-Inf, 3, Inf)),
+      module_name = "Fleet",
+      fleet = "fleet1"
+    ) |>
+    add_priors(
+      log_Fmort ~ normal(mean = dplyr::if_else(year <= 3, -1, -2), sd = 0.5),
+      module_name = "Fleet",
+      fleet = "fleet1"
+    )
+  #' @description Test that a mean for each year that is the same within each time block gives 1 prior row per year.
+  expect_equal(
+    object = dplyr::filter(
+      same_mean_by_year,
+      target_label %in% "log_Fmort", label == "expected_mean"
+    )[["value"]],
+    expected = c(-1, -1, -1, -2, -2, -2)
+  )
+  #' @description Test that `check_parameter_years()`, called by `initialize_fims()`, takes the prior rows of a mean for each year as 1 row per year.
+  expect_no_error(
+    object = FIMS:::check_parameter_years(same_mean_by_year, 1:6)
+  )
+  by_year <- FIMS:::initialize_parameters(same_mean_by_year)
+  by_year_prior <- FIMS:::prior_densities(by_year[["parameter_table"]])[[1]]
+  #' @description Test that a mean for each year scores each time block once, with the block's mean (-1 for years 1 to 3, -2 for years 4 to 6).
+  expect_equal(
+    object = FIMS:::density_inputs(
+      by_year_prior, by_year[["parameters"]],
+      population = NULL
+    )[["mean"]],
+    expected = c(-1, -2)
+  )
+})
+
+test_that("`add_priors()` scores a prior on 1 year once, through the estimate that year shares", {
+  # Year 5 is in the second time block (years 4 to 6), so it shares 1
+  # estimate with years 4 and 6.
+  parameters <- small_parameters |>
+    add_process(
+      log_Fmort ~ cut(year, c(-Inf, 3, Inf)),
+      module_name = "Fleet",
+      fleet = "fleet1"
+    ) |>
+    add_priors(
+      log_Fmort ~ normal(
+        mean = dplyr::if_else(year == 5, -1, NA_real_),
+        sd = dplyr::if_else(year == 5, 0.5, NA_real_)
+      ),
+      module_name = "Fleet",
+      fleet = "fleet1"
+    )
+  prior_rows <- dplyr::filter(parameters, target_label %in% "log_Fmort")
+  #' @description Test that `add_priors()` writes the rows of a prior on 1 year that shares an estimate with an earlier year.
+  expect_equal(
+    object = prior_rows[["timing"]],
+    expected = c(5, 5)
+  )
+  parameter_table <- FIMS:::initialize_parameters(parameters)[["parameter_table"]]
+  prior <- FIMS:::prior_densities(parameter_table)[[1]]
+  #' @description Test that a prior on year 5 scores the estimate of its time block once, at the block's first year (position 4).
+  expect_equal(
+    object = prior[["positions"]],
+    expected = 4L
+  )
+  single_sd <- small_parameters |>
+    add_process(
+      log_Fmort ~ cut(year, c(-Inf, 3, Inf)),
+      module_name = "Fleet",
+      fleet = "fleet1"
+    ) |>
+    add_priors(
+      log_Fmort ~ normal(
+        mean = dplyr::if_else(year == 5, -1, NA_real_),
+        sd = 0.5
+      ),
+      module_name = "Fleet",
+      fleet = "fleet1"
+    )
+  #' @description Test that `add_priors()` applies 1 sd to the value the mean gives, as an sd given by row does.
+  expect_equal(
+    object = single_sd,
+    expected = parameters
   )
 })
 
@@ -317,6 +435,66 @@ test_that("`add_priors()` returns correct error messages", {
     ),
     regexp = "already has a prior"
   )
+  mean_by_year <- small_parameters |>
+    add_process(
+      log_Fmort ~ cut(year, c(-Inf, 3, Inf)),
+      module_name = "Fleet",
+      fleet = "fleet1"
+    ) |>
+    add_priors(
+      log_Fmort ~ normal(mean = -seq_along(year), sd = 0.5),
+      module_name = "Fleet",
+      fleet = "fleet1"
+    )
+  #' @description Test that `prior_densities()`, called by `initialize_fims()`, errors for different means on years that share 1 estimate, instead of dropping all but 1.
+  expect_error(
+    object = FIMS:::prior_densities(
+      FIMS:::initialize_parameters(mean_by_year)[["parameter_table"]]
+    ),
+    regexp = "share 1 estimate"
+  )
+  sd_by_year <- small_parameters |>
+    add_process(
+      log_Fmort ~ cut(year, c(-Inf, 3, Inf)),
+      module_name = "Fleet",
+      fleet = "fleet1"
+    ) |>
+    add_priors(
+      log_Fmort ~ normal(
+        mean = dplyr::if_else(year <= 3, -1, -2),
+        sd = 0.1 * year
+      ),
+      module_name = "Fleet",
+      fleet = "fleet1"
+    )
+  #' @description Test that `prior_densities()`, called by `initialize_fims()`, errors for different sds on years that share 1 estimate, instead of dropping all but 1.
+  expect_error(
+    object = FIMS:::prior_densities(
+      FIMS:::initialize_parameters(sd_by_year)[["parameter_table"]]
+    ),
+    regexp = "share 1 estimate"
+  )
+  # Time blocks set by hand after the prior, so add_priors() cannot see them.
+  blocks_by_hand <- small_parameters |>
+    add_priors(
+      log_Fmort ~ normal(mean = -seq_along(year), sd = 0.5),
+      module_name = "Fleet",
+      fleet = "fleet1"
+    ) |>
+    dplyr::mutate(
+      map_group = dplyr::if_else(
+        label == "log_Fmort" & fleet %in% "fleet1",
+        dplyr::if_else(timing <= 3, 1L, 2L),
+        map_group
+      )
+    )
+  #' @description Test that `prior_densities()`, called by `initialize_fims()`, errors for different means on years that share a time block set by hand after `add_priors()`.
+  expect_error(
+    object = FIMS:::prior_densities(
+      FIMS:::initialize_parameters(blocks_by_hand)[["parameter_table"]]
+    ),
+    regexp = "share 1 estimate"
+  )
   #' @description Test that `add_priors()` errors for a growth label without its estimation scale, so the scale is never guessed.
   expect_error(
     object = add_priors(
@@ -363,6 +541,37 @@ test_that("`add_priors()` returns correct error messages", {
     ),
     regexp = "There are no"
   )
+  # A prior on year 5, moved by hand to year 10, which the model does not
+  # have.
+  moved_prior <- small_parameters |>
+    add_priors(
+      log_Fmort ~ normal(
+        mean = dplyr::if_else(year == 5, -1, NA_real_),
+        sd = dplyr::if_else(year == 5, 0.5, NA_real_)
+      ),
+      module_name = "Fleet",
+      fleet = "fleet1"
+    ) |>
+    dplyr::mutate(timing = dplyr::if_else(
+      target_label %in% "log_Fmort", 10, timing
+    ))
+  #' @description Test that `prior_densities()`, called by `initialize_fims()`, errors for a prior on 1 year that is not a model year, instead of dropping it.
+  expect_error(
+    object = FIMS:::prior_densities(
+      FIMS:::initialize_parameters(moved_prior)[["parameter_table"]]
+    ),
+    regexp = "is for year 10"
+  )
+  #' @description Test that `add_priors()` errors for a transform on the left side other than `exp()` and `inv_logit()`.
+  expect_error(
+    object = add_priors(
+      small_parameters,
+      log(log_q) ~ normal(mean = 0, sd = 1),
+      module_name = "Fleet",
+      fleet = "survey1"
+    ),
+    regexp = "left side of the prior"
+  )
   #' @description Test that `add_priors()` errors for a prior sd of 0, which has no log.
   expect_error(
     object = add_priors(
@@ -383,15 +592,15 @@ test_that("`add_priors()` returns correct error messages", {
     ),
     regexp = "prior\\s+mean\\s+must\\s+be\\s+1\\s+number"
   )
-  #' @description Test that `add_priors()` errors for more than 1 prior mean.
+  #' @description Test that `add_priors()` errors for more than 1 prior mean but not 1 per row (6 years of log_Fmort).
   expect_error(
     object = add_priors(
       small_parameters,
-      log_Fmort ~ normal(mean = rep(-1, 6), sd = 0.2),
+      log_Fmort ~ normal(mean = rep(-1, 5), sd = 0.2),
       module_name = "Fleet",
       fleet = "fleet1"
     ),
-    regexp = "prior\\s+mean\\s+must\\s+be\\s+1\\s+number"
+    regexp = "do\\s+not\\s+give\\s+1\\s+value\\s+per\\s+row"
   )
   #' @description Test that `add_priors()` errors for a prior with no sd.
   expect_error(

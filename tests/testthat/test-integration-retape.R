@@ -50,11 +50,31 @@ von_bertalanffy_names <- c(
 ages <- get_ages(data_4_model)
 n_ages <- length(ages)
 
+# The 3-year, 4-length-bin catch-at-length model of cal_data, which is in
+# helper-catch-at-length.R. Its length compositions have the robust normal
+# approximation to the multinomial. The default logistic slopes are 0.1, so
+# a move of 0.1 can set a slope to 0, where its inflection point has no
+# gradient. Here they start at 0.5.
+cal_frame <- FIMSFrame(cal_data)
+# M is constant by default. It is estimated here, so the tapes are checked
+# through natural mortality.
+cal_parameters <- setup_default_parameters(
+  cal_frame,
+  model_type = "CatchAtLength"
+) |>
+  dplyr::mutate(
+    value = dplyr::if_else(label == "slope", 0.5, value),
+    estimation_type = dplyr::if_else(
+      label %in% c("log_M", "log_M_immature"), "fixed_effects", estimation_type
+    )
+  )
+
 #' Largest relative difference between a tape and a new tape at a perturbed
 #' point
 #'
 #' @param parameters A parameter tibble.
 #' @param data A FIMSFrame.
+#' @param seed The seed for the direction of each move.
 #' @return A list with:
 #'   * `point`: the largest relative difference between the points the 2
 #'     tapes are evaluated at, which should be 0.
@@ -63,7 +83,9 @@ n_ages <- length(ages)
 #'   * `nonzero_gradient`: the names of the parameters, fixed or random
 #'     effects, with at least 1 value whose gradient at the perturbed point is
 #'     not 0, so they are on the tape and change the objective.
-retape_difference <- function(parameters, data) {
+#'   * `move`: the move of each value, +0.1 or -0.1, named by its RTMB
+#'     parameter.
+retape_difference <- function(parameters, data, seed = 1) {
   rtmb <- rtmb_objective(parameters, data)
   obj <- rtmb[["obj"]]
   # A frozen path is found only if the perturbed point crosses the threshold
@@ -73,7 +95,7 @@ retape_difference <- function(parameters, data) {
   # because L2 is L1 plus a positive difference, or L1 is a logit fraction
   # of L2.
   perturbed <- obj[["par"]] + 0.1 * withr::with_seed(
-    1, sample(c(-1, 1), length(obj[["par"]]), replace = TRUE)
+    seed, sample(c(-1, 1), length(obj[["par"]]), replace = TRUE)
   )
   taped_at_start <- c(obj[["fn"]](perturbed), obj[["gr"]](perturbed))
   input <- rtmb[["input"]]
@@ -92,7 +114,8 @@ retape_difference <- function(parameters, data) {
     difference = max_relative_difference(taped_at_start, taped_at_perturbed),
     nonzero_gradient = unique(
       parameter_table[["name"]][parameter_table[["rtmb_name"]] %in% rtmb_names]
-    )
+    ),
+    move = perturbed - obj[["par"]]
   )
 }
 
@@ -143,16 +166,22 @@ test_that("the default model's tape is valid away from the starting values", {
 
 test_that("each selectivity type's tape is valid away from the start", {
   # Every fleet takes the type, so it is checked for a fishery and a survey.
+  # A catch-at-age model gives selectivity ages, so a type by length, which
+  # has a `length` argument, is checked in the catch-at-length model.
   for (selectivity_type in names(FIMS:::selectivity_functions)) {
+    is_by_length <- "length" %in%
+      names(formals(FIMS:::selectivity_functions[[selectivity_type]]))
+    fims_frame <- if (is_by_length) cal_frame else data_4_model
+    model_parameters <- if (is_by_length) cal_parameters else default_parameters
     selectivity <- purrr::map(
-      get_fleets(data_4_model),
-      \(fleet) setup_default_Selectivity(data_4_model, fleet, selectivity_type)
+      get_fleets(fims_frame),
+      \(fleet) setup_default_Selectivity(fims_frame, fleet, selectivity_type)
     ) |>
       dplyr::bind_rows()
-    retape <- default_parameters |>
+    retape <- model_parameters |>
       dplyr::filter(module_name != "Selectivity") |>
       dplyr::bind_rows(selectivity) |>
-      retape_difference(data_4_model)
+      retape_difference(fims_frame)
 
     #' @description Test that the tape with each selectivity type equals a new tape at a perturbed point, with its parameters estimated for each fleet.
     expect_retape_matches(
@@ -242,11 +271,13 @@ test_that("each recruitment process's tape is valid away from the start", {
 })
 
 test_that("each add_process() structure's tape is valid away from the start", {
-  # At least 1 case per structure, each on a different parameter that then
-  # varies by year. The AR1 varies around a mean with 2 time blocks, and the
-  # years in each block share 1 estimate through the map. The iid process by
-  # age and year is on natural mortality, which is constant by default.
-  # add_process() estimates the sd, mean and rho.
+  # At least 1 case per structure and 1 per grouping, each on a different
+  # parameter. The AR1 varies around a mean with 2 time blocks, and the years
+  # in each block share 1 estimate through the map. The iid process by age
+  # and year is on natural mortality, which is constant by default. The
+  # random walk by age is on initial numbers at age, plus group included. The
+  # random walk by length is on immature initial numbers at length in the
+  # catch-at-length model. add_process() estimates the sd, mean and rho.
   process_cases <- list(
     iid = list(
       formula = inflection_point ~ 1 + (1 | year),
@@ -263,19 +294,30 @@ test_that("each add_process() structure's tape is valid away from the start", {
     iid_by_age_and_year = list(
       formula = log_M ~ 1 + (1 | age:year),
       module_name = "Population", fleet = NA_character_
+    ),
+    rw_by_age = list(
+      formula = log_init_naa ~ rw(1 | age),
+      module_name = "Population", fleet = NA_character_
+    ),
+    rw_by_length = list(
+      formula = log_init_nal_immature ~ rw(1 | length),
+      module_name = "Population", fleet = NA_character_
     )
   )
   structures <- character(0)
   for (case in names(process_cases)) {
     process_case <- process_cases[[case]]
-    parameters <- default_parameters |>
+    is_by_length <- "length" %in% all.vars(process_case[["formula"]])
+    fims_frame <- if (is_by_length) cal_frame else data_4_model
+    model_parameters <- if (is_by_length) cal_parameters else default_parameters
+    parameters <- model_parameters |>
       add_process(
         process_case[["formula"]],
         module_name = process_case[["module_name"]],
         fleet = process_case[["fleet"]]
       )
     structures <- c(structures, stats::na.omit(parameters[["re_structure"]]))
-    retape <- retape_difference(parameters, data_4_model)
+    retape <- retape_difference(parameters, fims_frame)
     # The target's name in the model, such as Selectivity.fleet1.slope.
     target <- paste(
       stats::na.omit(c(
@@ -297,6 +339,35 @@ test_that("each add_process() structure's tape is valid away from the start", {
     object = structures,
     expected = names(FIMS:::process_structures)
   )
+  # An AR1 process and a random walk that step across constant years 5, 6
+  # and 30, which their densities leave out. initialize_fims() warns that the
+  # constant years do not inform the estimated sd.
+  constant_year_cases <- list(
+    ar1 = log_q ~ 1 + ar1(1 | year),
+    rw = log_q ~ rw(1 | year)
+  )
+  for (case in names(constant_year_cases)) {
+    parameters <- default_parameters |>
+      add_process(
+        constant_year_cases[[case]],
+        module_name = "Fleet", fleet = "survey1"
+      ) |>
+      dplyr::mutate(estimation_type = dplyr::if_else(
+        label == "log_q" & fleet %in% "survey1" & timing %in% c(5, 6, 30),
+        "constant", estimation_type
+      ))
+    #' @description Test that initialize_fims() warns for an AR1 process or random walk with constant years and an estimated sd.
+    expect_warning(
+      retape <- retape_difference(parameters, data_4_model),
+      regexp = "3\\s+of\\s+the\\s+30\\s+values"
+    )
+    #' @description Test that the tape of an AR1 process and a random walk with constant years equals a new tape at a perturbed point.
+    expect_retape_matches(
+      retape,
+      nonzero_gradient = paste0("Fleet.survey1.log_q", c("", "_log_sd")),
+      label = paste(case, "with constant years")
+    )
+  }
 })
 
 test_that("each growth option's tape is valid away from the start", {
@@ -358,6 +429,21 @@ test_that("each growth option's tape is valid away from the start", {
       parameters = von_bertalanffy_parameters,
       data = data_no_length,
       nonzero_gradient = setdiff(von_bertalanffy_names, sd_names)
+    ),
+    # LinearGammaIncrement is growth by molting in the catch-at-length
+    # model. Its gamma scale is constant by default, and estimated here.
+    linear_gamma_increment = list(
+      parameters = cal_parameters |>
+        dplyr::mutate(
+          estimation_type = dplyr::if_else(
+            label == "growth_scale", "fixed_effects", estimation_type
+          )
+        ),
+      data = cal_frame,
+      nonzero_gradient = c(
+        "Growth.growth_intercept", "Growth.growth_slope",
+        "Growth.log_growth_scale"
+      )
     )
   )
   for (case in names(growth_cases)) {
@@ -536,6 +622,32 @@ test_that("the tape with priors is valid away from the start", {
     ),
     label = "priors"
   )
+
+  # Priors on a transform of the target: natural M and survey selectivity at
+  # length in the catch-at-length model.
+  transform_retape <- cal_parameters |>
+    dplyr::filter(!(module_name == "Selectivity" & fleet %in% "survey_fleet")) |>
+    dplyr::bind_rows(
+      setup_default_Selectivity(cal_frame, "survey_fleet", "LengthSpecific")
+    ) |>
+    add_priors(
+      exp(log_M) ~ normal(mean = 0.3, sd = 0.05),
+      module_name = "Population"
+    ) |>
+    add_priors(
+      inv_logit(logit_sel_at_length) ~ normal(mean = 0.5, sd = 0.2),
+      module_name = "Selectivity",
+      fleet = "survey_fleet"
+    ) |>
+    retape_difference(cal_frame)
+  #' @description Test that the catch-at-length tape with priors on exp(log_M) and on inv_logit(logit_sel_at_length) equals a new tape at a perturbed point.
+  expect_retape_matches(
+    transform_retape,
+    nonzero_gradient = c(
+      "Population.log_M", "Selectivity.survey_fleet.logit_sel_at_length"
+    ),
+    label = "priors on a transform"
+  )
 })
 
 test_that("each likelihood family's tape is valid away from the start", {
@@ -591,6 +703,18 @@ test_that("each likelihood family's tape is valid away from the start", {
       nonzero_gradient = c(
         "Data.survey1.index_log_sd", "Data.survey1.age_comp_log_sd"
       )
+    ),
+    # The length compositions of cal_data have the robust normal
+    # approximation to the multinomial. It has no parameters of its own, so
+    # this case checks the pot fleet's selectivity and retention, which pass
+    # through the expected proportions of its retained and discarded catch.
+    robust_normal_multinomial = list(
+      parameters = cal_parameters,
+      data = cal_frame,
+      nonzero_gradient = c(
+        "Selectivity.pot_fleet.inflection_point", "Selectivity.pot_fleet.slope",
+        "Retention.pot_fleet.inflection_point", "Retention.pot_fleet.slope"
+      )
     )
   )
   for (case in names(family_cases)) {
@@ -645,6 +769,44 @@ test_that("each depletion type's surplus production tape is valid away from the 
       label = depletion_type
     )
   }
+})
+
+test_that("the catch-at-length tape is valid away from the start", {
+  # The size distribution of recruits is constant by default. Here it is
+  # estimated with the other parameters of the catch-at-length model. Its
+  # retained catch, discarded catch, survey index and length compositions
+  # all depend on it. Recruits enter with a gamma size distribution whose
+  # shape is the mean length / scale. With seed 4, log_recruit_mean_length
+  # and log_recruit_scale move in opposite directions, so the shape changes
+  # at the perturbed point. With seed 1 they move together, and a shape
+  # frozen on the tape would not be found.
+  retape <- cal_parameters |>
+    dplyr::mutate(
+      estimation_type = dplyr::if_else(
+        label %in% c("recruit_mean_length", "recruit_scale"),
+        "fixed_effects", estimation_type
+      )
+    ) |>
+    retape_difference(cal_frame, seed = 4)
+
+  #' @description Test that log_recruit_mean_length and log_recruit_scale move in opposite directions in the catch-at-length case, so the gamma shape of recruit sizes changes.
+  expect_lt(
+    object = retape[["move"]][["Growth.log_recruit_mean_length"]] *
+      retape[["move"]][["Growth.log_recruit_scale"]],
+    expected = 0
+  )
+  #' @description Test that the catch-at-length tape equals a new tape at a perturbed point, with recruitment, its size distribution, M, initial numbers at length, retention, fishing mortality and catchability estimated.
+  expect_retape_matches(
+    retape,
+    nonzero_gradient = c(
+      "Recruitment.log_r", "Growth.log_recruit_mean_length",
+      "Growth.log_recruit_scale", "Population.log_M",
+      "Population.log_M_immature", "Population.log_init_nal_immature",
+      "Population.log_init_nal_mature", "Retention.pot_fleet.slope",
+      "Fleet.pot_fleet.log_Fmort", "Fleet.survey_fleet.log_q"
+    ),
+    label = "catch at length"
+  )
 })
 
 ## Edge handling ----

@@ -41,6 +41,29 @@ test_that("`setup_default_Growth()` requires empirical weight-at-age data for EW
   clear()
 })
 
+test_that("`setup_default_Growth()` writes the LinearGammaIncrement rows from the population length bins", {
+  # cal_data is in helper-catch-at-length.R. Its length bins are 25, 30, 35
+  # and 40 mm, so the 2nd bin runs from 30 to 35 mm.
+  result <- setup_default_Growth(
+    data = FIMSFrame(cal_data),
+    module_type = "LinearGammaIncrement"
+  )
+  #' @description Test that LinearGammaIncrement defaults put the recruit mean length at the midpoint of the 2nd length bin and let recruits enter the 3 smallest bins.
+  expect_equal(
+    object = stats::setNames(result[["value"]], result[["label"]])[
+      c("recruit_mean_length", "max_recruit_length_bin")
+    ],
+    expected = c(recruit_mean_length = 32.5, max_recruit_length_bin = 3)
+  )
+  #' @description Test that LinearGammaIncrement defaults estimate only the intercept and slope of the mean molt increment.
+  expect_equal(
+    object = result[["label"]][result[["estimation_type"]] == "fixed_effects"],
+    expected = c("growth_intercept", "growth_slope")
+  )
+
+  clear()
+})
+
 ## Edge handling ----
 # Please remove/comment out the test template below if no edge cases are being tested.
 # No edge cases to test.
@@ -51,6 +74,11 @@ test_that("`setup_default_Growth()` returns correct error messages", {
   expect_error(
     object = setup_default_Growth(module_type = "invalid"),
     regexp = "not \"invalid\""
+  )
+  #' @description Test that LinearGammaIncrement defaults error without data, which set the recruit size.
+  expect_error(
+    object = setup_default_Growth(module_type = "LinearGammaIncrement"),
+    regexp = "requires.*data"
   )
 
   clear()

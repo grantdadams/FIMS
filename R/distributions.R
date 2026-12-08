@@ -148,6 +148,65 @@ multinomial_lpmf <- function(observed, prob) {
   log_probability
 }
 
+#' Robust normal approximation to the multinomial log density for compositions
+#'
+#' Fournier et al. (1990) normal approximation to the multinomial with fat
+#' tails (`acl::robust_multi::pdf` in GMACS, with offset 1e-8). This is not a
+#' normalized probability density over compositions. `observed` holds counts
+#' (proportions times sample size), so `sum(counts)` is the sample size `n`
+#' and `counts / sum(counts)` is the observed proportion. Each bin returns its
+#' own term:
+#'   log(exp(-n * l_b) + 0.01) - 0.5 * log(v_b / n),
+#' where `v_b = 0.1 / B + o_b (1 - o_b)` and `l_b = 0.5 (q_b - o_b)^2 / v_b`.
+#' `B` is the number of bins, and `o_b` and `q_b` are the observed and
+#' expected proportions after the offset.
+#'
+#' @param observed Matrix of observed counts (proportions times sample size),
+#'   1 row per year.
+#' @param prob Matrix of expected proportions, same shape as `observed`.
+#' @return Matrix of per-bin log density values the same shape as `observed`.
+#' @noRd
+robust_normal_multinomial_lpdf <- function(observed, prob) {
+  # RTMB: lets `x[i, ] <- value` store AD values in a plain matrix.
+  "[<-" <- RTMB::ADoverload("[<-")
+  check_density_lengths(length(observed), prob = prob)
+  n_bins <- ncol(observed)
+  offset <- 1e-8
+  log_density <- matrix(0, nrow(observed), n_bins)
+  for (row_index in seq_len(nrow(observed))) {
+    counts <- observed[row_index, ]
+    if (anyNA(counts)) {
+      next
+    }
+    sample_size <- sum(counts)
+    if (sample_size <= 0) {
+      next
+    }
+    observed_proportion <- counts / sample_size + offset
+    observed_proportion <- observed_proportion / sum(observed_proportion)
+    expected_proportion <- prob[row_index, ] + offset
+    expected_proportion <- expected_proportion / sum(expected_proportion)
+    variance <- 0.1 / n_bins + observed_proportion * (1 - observed_proportion)
+    scaled_squared_error <- 0.5 *
+      (expected_proportion - observed_proportion)^2 / variance
+    log_density[row_index, ] <- log(
+      exp(-sample_size * scaled_squared_error) + 0.01
+    ) - 0.5 * log(variance / sample_size)
+  }
+  log_density
+}
+
+#' Formula stub for `parse_data_distribution()`
+#'
+#' `parse_one_data_distribution()` checks argument names with `formals()`.
+#' Unlike `dnorm`, `dlnorm`, and `dmultinom`, `robust_normal_multinomial` is
+#' not in `stats`, so this provides the same formal arguments as
+#' `stats::dmultinom`.
+#' @noRd
+robust_normal_multinomial <- function(x, size = NULL, prob, log = FALSE) {
+  invisible(NULL)
+}
+
 # Draws for simulation -----------------------------------------------------
 #
 # 1 per data family, with the same arguments, returning new observations the
@@ -198,16 +257,23 @@ multinomial_draw <- function(observed, prob) {
 
 # Process and prior log densities --------------------------------------------
 #
-# `values` is a parameter that varies by year (a vector, or a years-by-ages
-# matrix for iid), and `expected_mean` is its mean with the same shape (or
-# 0). The SD is the year-to-year (innovation) SD in every case. Correlation
-# rho is estimated as logit_rho, with rho = 2 / (1 + exp(-logit_rho)) - 1. So
-# rho is between -1 and 1, and logit_rho = log(3) gives rho = 0.5.
+# `values` is a parameter that varies by year or by age (a vector), or a
+# years-by-ages matrix for iid. `expected_mean` is its mean with the same
+# shape (or 0). AR1 and random walks go from each value to the next in the
+# vector's order, which is year or age order (initialize_parameters()).
+# For iid the SD is the SD around the mean. For AR1 and random walks it is
+# the SD of 1 step (the innovation SD). Correlation rho is estimated as
+# logit_rho, with rho = 2 / (1 + exp(-logit_rho)) - 1. So rho is between -1
+# and 1, and logit_rho = log(3) gives rho = 0.5.
+#
+# `steps` is the number of steps from each value to the next, more than 1
+# across constant values (process_densities(), process_steps()). NULL means
+# 1 step each.
 
 #' Stop unless a process mean and sd have 1 value or 1 per process value
 #'
 #' Recycling a vector of another length would score a value with the mean or
-#' sd of another year, with no error.
+#' sd of another value, with no error.
 #' @noRd
 check_process_lengths <- function(n_values, ...) {
   input_lengths <- vapply(list(...), length, integer(1))
@@ -228,14 +294,15 @@ check_process_lengths <- function(n_values, ...) {
 
 #' Independent normal deviations around the mean (iid)
 #'
-#' x_t ~ Normal(m_t, sd), independently for every value (each year, or each
-#' age and year).
+#' x_t ~ Normal(m_t, sd), independently for every value (each year, each age,
+#' or each age and year).
 #'
 #' @param values The process values.
 #' @param expected_mean Their mean, the same shape or 1 value.
 #' @param log_sd Log of the SD, the same shape or 1 value.
+#' @param steps Not used. Each value is independent of the others.
 #' @noRd
-iid_process_lpdf <- function(values, expected_mean, log_sd) {
+iid_process_lpdf <- function(values, expected_mean, log_sd, steps = NULL) {
   check_process_lengths(
     length(values),
     expected_mean = expected_mean, log_sd = log_sd
@@ -248,31 +315,37 @@ iid_process_lpdf <- function(values, expected_mean, log_sd) {
 #' First-order autoregressive process around the mean (AR1)
 #'
 #' x_t - m_t = rho (x_(t-1) - m_(t-1)) + e_t, e_t ~ Normal(0, sd). The first
-#' year comes from the stationary distribution, x_1 ~ Normal(m_1,
-#' sd / sqrt(1 - rho^2)). With rho = 0 this is the iid process.
+#' value comes from the stationary distribution, x_1 ~ Normal(m_1,
+#' sd / sqrt(1 - rho^2)). With rho = 0 this is the iid process. Across k
+#' steps the correlation is rho^k and the conditional SD is
+#' sd * sqrt((1 - rho^(2k)) / (1 - rho^2)), so the density of values with
+#' gaps is the AR1 density of those values alone.
 #'
 #' @inheritParams iid_process_lpdf
 #' @param logit_rho The correlation on the logit scale.
 #'   rho = inv_logit(-1, 1, logit_rho) is between -1 and 1.
+#' @param steps Steps from each value to the next, or NULL for 1 each.
 #' @noRd
-ar1_process_lpdf <- function(values, expected_mean, log_sd, logit_rho) {
+ar1_process_lpdf <- function(values, expected_mean, log_sd, logit_rho,
+                             steps = NULL) {
   if (is.matrix(values) && ncol(values) > 1) {
     cli::cli_abort(c(
-      "x" = "An AR1 process is for parameters that vary by year only, but
-      this one has {.val {ncol(values)}} columns (ages).",
-      "i" = "Use an iid process, {.code (1 | age:year)}, for a parameter that
-      varies by age and year.",
+      "x" = "This parameter has {.val {ncol(values)}} columns (ages), so it
+      varies by year and by age.",
+      "i" = "An AR1 process varies by year or by age, not both. Use an iid
+      process, {.code (1 | age:year)}, for a parameter that varies by age and
+      year.",
       "i" = "Check the target rows with {.code dplyr::filter(parameters,
       re_structure == \"ar1\")}."
     ))
   }
-  # The first year comes from the stationary distribution, which needs the
-  # same sd and rho in every year.
+  # The first value comes from the stationary distribution, which needs the
+  # same sd and rho for every value.
   if (length(log_sd) != 1 || length(logit_rho) != 1) {
     cli::cli_abort(c(
       "x" = "An AR1 process has {.val {length(log_sd)}} sd value{?s} and
       {.val {length(logit_rho)}} rho value{?s}.",
-      "i" = "An AR1 process has 1 sd and 1 rho for every year. Give 1
+      "i" = "An AR1 process has 1 sd and 1 rho for all its values. Give 1
       {.val log_sd} row and 1 {.val logit_rho} row with no {.var timing},
       as {.fn add_process} does.",
       "i" = "Count the rows with {.code dplyr::filter(parameters,
@@ -284,39 +357,48 @@ ar1_process_lpdf <- function(values, expected_mean, log_sd, logit_rho) {
   deviation <- values - rep_len(as.vector(expected_mean), length(values))
   standard_deviation <- exp(log_sd)
   rho <- inv_logit(-1, 1, logit_rho)
-  n_years <- length(deviation)
+  n_values <- length(deviation)
+  step_rho <- rho
+  step_sd <- standard_deviation
+  if (!is.null(steps)) {
+    step_rho <- rho^steps
+    step_sd <- standard_deviation * sqrt((1 - rho^(2 * steps)) / (1 - rho^2))
+  }
   RTMB::dnorm(
     deviation[1], 0, standard_deviation / sqrt(1 - rho^2),
     log = TRUE
   ) +
     sum(RTMB::dnorm(
-      deviation[-1], rho * deviation[-n_years], standard_deviation,
+      deviation[-1], step_rho * deviation[-n_values], step_sd,
       log = TRUE
     ))
 }
 
 #' Random walk
 #'
-#' x_t = x_(t-1) + e_t, e_t ~ Normal(0, sd). A random walk has no mean, so
-#' `expected_mean` is ignored. It is an argument only so every process
-#' density is called the same way. The first year has no density term
-#' because it is a fixed effect (add_process() makes it one).
+#' x_t = x_(t-1) + e_t, e_t ~ Normal(0, sd). Across k steps the SD is
+#' sd * sqrt(k). A random walk has no mean, so `expected_mean` is ignored. It
+#' is an argument only so every process density is called the same way. The
+#' first value has no density term because it is a fixed effect
+#' (add_process() makes it one).
 #'
-#' @inheritParams iid_process_lpdf
+#' @inheritParams ar1_process_lpdf
 #' @noRd
-random_walk_process_lpdf <- function(values, expected_mean, log_sd) {
+random_walk_process_lpdf <- function(values, expected_mean, log_sd,
+                                     steps = NULL) {
   if (is.matrix(values) && ncol(values) > 1) {
     cli::cli_abort(c(
-      "x" = "A random walk is for parameters that vary by year only, but
-      this one has {.val {ncol(values)}} columns (ages).",
-      "i" = "Use an iid process, {.code (1 | age:year)}, for a parameter that
-      varies by age and year.",
+      "x" = "This parameter has {.val {ncol(values)}} columns (ages), so it
+      varies by year and by age.",
+      "i" = "A random walk varies by year or by age, not both. Use an iid
+      process, {.code (1 | age:year)}, for a parameter that varies by age and
+      year.",
       "i" = "Check the target rows with {.code dplyr::filter(parameters,
       re_structure == \"rw\")}."
     ))
   }
-  # n years have n - 1 steps, so an sd by year would need a rule for which
-  # year each step belongs to.
+  # n values have n - 1 steps, so an sd for each value would need a rule for
+  # which value each step belongs to.
   if (length(log_sd) != 1) {
     cli::cli_abort(c(
       "x" = "A random walk has {.val {length(log_sd)}} sd values.",
@@ -327,14 +409,18 @@ random_walk_process_lpdf <- function(values, expected_mean, log_sd) {
       target_label)}."
     ))
   }
-  n_years <- length(values)
-  sum(RTMB::dnorm(values[-1], values[-n_years], exp(log_sd), log = TRUE))
+  n_values <- length(values)
+  step_sd <- exp(log_sd)
+  if (!is.null(steps)) {
+    step_sd <- step_sd * sqrt(steps)
+  }
+  sum(RTMB::dnorm(values[-1], values[-n_values], step_sd, log = TRUE))
 }
 
 # Draws from the process densities, for simulation. Each takes the arguments
 # of its log density and returns new values the same shape as `values`.
 
-iid_process_draw <- function(values, expected_mean, log_sd) {
+iid_process_draw <- function(values, expected_mean, log_sd, steps = NULL) {
   values[] <- stats::rnorm(
     length(values), rep_len(as.vector(expected_mean), length(values)),
     exp(log_sd)
@@ -342,26 +428,38 @@ iid_process_draw <- function(values, expected_mean, log_sd) {
   values
 }
 
-ar1_process_draw <- function(values, expected_mean, log_sd, logit_rho) {
-  n_years <- length(values)
+ar1_process_draw <- function(values, expected_mean, log_sd, logit_rho,
+                             steps = NULL) {
+  n_values <- length(values)
   standard_deviation <- exp(log_sd)
   rho <- inv_logit(-1, 1, logit_rho)
-  deviation <- numeric(n_years)
-  deviation[1] <- stats::rnorm(1, 0, standard_deviation / sqrt(1 - rho^2))
-  for (year in seq_len(n_years)[-1]) {
-    deviation[year] <- rho * deviation[year - 1] +
-      stats::rnorm(1, 0, standard_deviation)
+  step_rho <- rep(rho, n_values - 1)
+  step_sd <- rep(standard_deviation, n_values - 1)
+  if (!is.null(steps)) {
+    step_rho <- rho^steps
+    step_sd <- standard_deviation * sqrt((1 - rho^(2 * steps)) / (1 - rho^2))
   }
-  values[] <- rep_len(as.vector(expected_mean), n_years) + deviation
+  deviation <- numeric(n_values)
+  deviation[1] <- stats::rnorm(1, 0, standard_deviation / sqrt(1 - rho^2))
+  for (value in seq_len(n_values)[-1]) {
+    deviation[value] <- step_rho[value - 1] * deviation[value - 1] +
+      stats::rnorm(1, 0, step_sd[value - 1])
+  }
+  values[] <- rep_len(as.vector(expected_mean), n_values) + deviation
   values
 }
 
-#' The first year is a fixed effect and keeps its value.
+#' The first value is a fixed effect and keeps its value.
 #' @noRd
-random_walk_process_draw <- function(values, expected_mean, log_sd) {
-  n_years <- length(values)
+random_walk_process_draw <- function(values, expected_mean, log_sd,
+                                     steps = NULL) {
+  n_values <- length(values)
+  step_sd <- exp(log_sd)
+  if (!is.null(steps)) {
+    step_sd <- step_sd * sqrt(steps)
+  }
   values[] <- values[1] +
-    c(0, cumsum(stats::rnorm(n_years - 1, 0, exp(log_sd))))
+    c(0, cumsum(stats::rnorm(n_values - 1, 0, step_sd)))
   values
 }
 
@@ -395,6 +493,15 @@ likelihood_families <- list(
     lpdf = multinomial_lpmf,
     draw = multinomial_draw,
     distribution = "multinomial",
+    parameters = function(uncertainty) list()
+  ),
+  # Fournier's robust normal approximation is not a normalized density, so
+  # simulation uses a multinomial stand-in draw with the same sample size and
+  # expected proportions.
+  robust_normal_multinomial = list(
+    lpdf = robust_normal_multinomial_lpdf,
+    draw = multinomial_draw,
+    distribution = "robust_normal_multinomial",
     parameters = function(uncertainty) list()
   )
 )

@@ -72,12 +72,12 @@ initialize_parameters <- function(parameters) {
       )
     )
   check_unique_rows(parameter_table)
-  # Each value goes with its own year and age, whatever the row order of the
-  # tibble.
+  # Each value goes with its own year, age and length, whatever the row order
+  # of the tibble.
   parameter_table <- parameter_table |>
     dplyr::arrange(
       factor(.data[["name"]], levels = unique(.data[["name"]])),
-      .data[["timing"]], .data[["age"]]
+      .data[["timing"]], .data[["age"]], .data[["length"]]
     )
 
   model_parameters <- list()
@@ -189,8 +189,10 @@ flat_label <- function(parameters) {
 #' @noRd
 add_process_columns <- function(parameters) {
   defaults <- list(
+    length = NA_real_,
     map_group = NA_integer_, target_label = NA_character_,
-    re_structure = NA_character_
+    re_structure = NA_character_,
+    prior_transformation = NA_character_
   )
   for (column in names(defaults)) {
     if (!column %in% names(parameters)) {
@@ -206,23 +208,37 @@ shape_parameter <- function(rows) {
   value <- rows[["value"]]
   has_timing <- all(!is.na(rows[["timing"]]))
   has_age <- all(!is.na(rows[["age"]]))
+  has_length <- all(!is.na(rows[["length"]]))
   if (!has_timing) {
     return(value)
   }
   n_years <- dplyr::n_distinct(rows[["timing"]])
-  n_ages <- if (has_age) dplyr::n_distinct(rows[["age"]]) else 1
-  if (n_years * n_ages != length(value)) {
+  n_columns <- if (has_age) {
+    dplyr::n_distinct(rows[["age"]])
+  } else if (has_length) {
+    dplyr::n_distinct(rows[["length"]])
+  } else {
+    1
+  }
+  if (n_years * n_columns != length(value)) {
+    column_label <- if (has_age) {
+      " and age"
+    } else if (has_length) {
+      " and length"
+    } else {
+      ""
+    }
     cli::cli_abort(c(
       "x" = "Parameter {.val {rows[['name']][1]}} has
       {.val {length(value)}} row{?s}.",
-      "i" = "It needs 1 row per year{if (has_age) ' and age' else ''}
-      ({.val {n_years * n_ages}}).",
+      "i" = "It needs 1 row per year{column_label}
+      ({.val {n_years * n_columns}}).",
       "i" = "Count its rows by year with {.code dplyr::count(parameters,
       module_name, fleet, label, timing)}."
     ))
   }
-  # Rows are sorted by timing, then age, so fill by row (year).
-  matrix(value, n_years, n_ages, byrow = TRUE)
+  # Rows are sorted by timing, then age or length, so fill by row (year).
+  matrix(value, n_years, n_columns, byrow = TRUE)
 }
 
 #' Position of each row's value in as.vector(value)
@@ -286,7 +302,9 @@ check_finite_values <- function(parameter_table) {
 #' @noRd
 check_unique_rows <- function(parameter_table) {
   repeated <- parameter_table |>
-    dplyr::count(.data[["name"]], .data[["timing"]], .data[["age"]]) |>
+    dplyr::count(
+      .data[["name"]], .data[["timing"]], .data[["age"]], .data[["length"]]
+    ) |>
     dplyr::filter(.data[["n"]] > 1) |>
     dplyr::pull(.data[["name"]]) |>
     unique()
@@ -297,18 +315,21 @@ check_unique_rows <- function(parameter_table) {
     } else {
       paste0("fleet == \"", first[["fleet"]], "\"")
     }
+    has_length <- !is.na(first[["length"]])
+    dimension_label <- if (has_length) "length" else "age"
     cli::cli_abort(c(
       "x" = "{.val {repeated}} {?has/have} more than 1 row with the same
-      {.var timing} and {.var age}.",
+      {.var timing} and {.var {dimension_label}}.",
       "i" = "Each value needs its own row, with its year in {.var timing}
-      and its {.var age} when it varies by age. The rows are sorted by
-      {.var timing} and {.var age} before they are used, so a value that
-      changes by year needs its year in {.var timing}.",
+      and its {.var {dimension_label}} when it varies by {dimension_label}.
+      The rows are sorted by {.var timing} and {.var {dimension_label}} before
+      they are used, so a value that changes by year needs its year in
+      {.var timing}.",
       "i" = "Find the rows of {.val {repeated[1]}} with
       {.code dplyr::filter(parameters, module_name ==
       \"{first[['module_name']]}\", {fleet_filter},
       label == \"{first[['original_label']]}\") |>
-      dplyr::count(timing, age) |> dplyr::filter(n > 1)}."
+      dplyr::count(timing, {dimension_label}) |> dplyr::filter(n > 1)}."
     ))
   }
   invisible(parameter_table)
@@ -346,7 +367,8 @@ check_shared_values <- function(name, value, map_level) {
 #' again from the map that RTMB uses. A parameter with no map entry has 1
 #' level per value. Each row's estimation type follows RTMB too, so a
 #' constant row given a level in the map is estimated. It stops when the map
-#' changes the levels of a parameter with a prior.
+#' changes the levels of a parameter with a prior, or which values of a
+#' process are constant.
 #'
 #' @param input The input to fit_fims(), with the `parameters`, `map` and
 #'   `random` given to RTMB::MakeADFun().
@@ -371,24 +393,33 @@ levels_from_map <- function(input) {
     parameter_table[["rtmb_level"]][rows] <- map_level[position]
   }
   # A prior scores each estimate once, by the levels initialize_fims() set,
-  # so it would not follow a map edited by hand. A process scores every
-  # value, so it gives the same objective however the values are shared.
-  prior_targets <- unlist(lapply(
-    input[["model_data"]][["densities"]],
-    function(density) {
-      if (density[["distribution_type"]] == "prior") density[["target"]]
-    }
-  ))
-  remapped_targets <- purrr::keep(unique(prior_targets), function(target) {
+  # and a process scores the values initialize_fims() set as estimated, so
+  # neither follows a map edited by hand. A process scores every estimated
+  # value, so sharing them in the map does not change it, but holding a
+  # value or estimating a constant one does.
+  densities <- input[["model_data"]][["densities"]]
+  density_type <- purrr::map_chr(densities, "distribution_type")
+  density_target <- purrr::map_chr(densities, "target")
+  prior_targets <- unique(density_target[density_type == "prior"])
+  process_targets <- unique(density_target[density_type == "process"])
+  remapped_priors <- purrr::keep(prior_targets, function(target) {
     rows <- parameter_table[["name"]] == target
     !identical(stored_level[rows], parameter_table[["rtmb_level"]][rows])
   })
+  remapped_processes <- purrr::keep(process_targets, function(target) {
+    rows <- parameter_table[["name"]] == target
+    !identical(
+      is.na(stored_level[rows]), is.na(parameter_table[["rtmb_level"]][rows])
+    )
+  })
+  remapped_targets <- unique(c(remapped_priors, remapped_processes))
   if (length(remapped_targets) > 0) {
     cli::cli_abort(c(
       "x" = "{.code input[[\"map\"]]} was edited for {.val {remapped_targets}},
-      which {?has a prior/have priors}.",
-      "i" = "A prior is scored once per estimate, as {.fn initialize_fims}
-      set them, so it does not follow an edited map.",
+      which {?has a prior or process/have priors or processes}.",
+      "i" = "A prior is scored once per estimate, and a process leaves out its
+      constant values, as {.fn initialize_fims} set them. Neither follows an
+      edited map.",
       "i" = "Share values with the {.var map_group} column, or hold them
       constant with {.var estimation_type} {.val constant}, in the parameter
       tibble. Then run {.fn initialize_fims} again."
@@ -412,8 +443,9 @@ levels_from_map <- function(input) {
 #' growth_modules). This transforms them and renames them log_*, logit_* or
 #' log_difference_*, so the transform is visible. The original label and
 #' value are kept for get_estimates(), which reports them on the natural
-#' scale. von Bertalanffy reference ages are data (see
-#' von_bertalanffy_schnute_growth_inputs()), so they are dropped here.
+#' scale. The rows in growth_data_labels, such as the von Bertalanffy
+#' reference ages, are data (see each growth type's `inputs`), so they are
+#' dropped here.
 #' @noRd
 growth_to_working_scale <- function(parameters) {
   parameters[["original_label"]] <- parameters[["label"]]
@@ -451,8 +483,8 @@ growth_to_working_scale <- function(parameters) {
     parameters[["working_scale"]][is_transformed], "_",
     parameters[["label"]][is_transformed]
   )
-  is_reference_age <- is_growth & grepl("^reference_age", parameters[["label"]])
-  dplyr::filter(parameters, !is_reference_age)
+  is_growth_data <- is_growth & parameters[["label"]] %in% growth_data_labels
+  dplyr::filter(parameters, !is_growth_data)
 }
 
 #' Regroup flat parameter names into a nested list

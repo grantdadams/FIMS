@@ -78,6 +78,56 @@ test_that("`setup_default_parameters()` defaults to VonBertalanffySchnute when w
   clear()
 })
 
+test_that("`setup_default_parameters()` writes the catch-at-length defaults", {
+  # cal_data is in helper-catch-at-length.R. Its pot fleet has retained and
+  # discarded catch, and its survey has no catch.
+  result <- setup_default_parameters(
+    data = FIMSFrame(cal_data),
+    model_type = "CatchAtLength"
+  )
+  #' @description Test that the catch-at-length defaults use LinearGammaIncrement growth and give Recruitment only log recruitment.
+  expect_equal(
+    object = list(
+      unique(dplyr::filter(result, module_name == "Growth")[["module_type"]]),
+      unique(dplyr::filter(result, label == "log_r")[["module_type"]])
+    ),
+    expected = list("LinearGammaIncrement", "MeanRecruitment")
+  )
+  #' @description Test that the catch-at-length defaults give Retention rows only to the fleet with retained and discarded catch.
+  expect_equal(
+    object = unique(dplyr::filter(result, module_name == "Retention")[["fleet"]]),
+    expected = "pot_fleet"
+  )
+  total_catch_frame <- cal_data |>
+    dplyr::mutate(
+      type = dplyr::if_else(type == "catch_retained", "catch", type),
+      uncertainty = sub("_retained", "", uncertainty)
+    ) |>
+    FIMSFrame()
+  total_catch <- setup_default_parameters(
+    data = total_catch_frame,
+    model_type = "CatchAtLength"
+  )
+  #' @description Test that the catch-at-length defaults give Retention rows to a fleet with total and discarded catch, so the defaults run.
+  expect_no_error(
+    object = initialize_fims(total_catch, total_catch_frame)
+  )
+  mortality <- dplyr::filter(
+    result,
+    module_name == "Population", grepl("log_M", label)
+  )
+  #' @description Test that the catch-at-length defaults give each maturity stage its own constant M of 0.25, as M is constant in the catch-at-age defaults.
+  expect_equal(
+    object = mortality[c("label", "value", "estimation_type")],
+    expected = tibble::tibble(
+      label = c("log_M", "log_M_immature"), value = log(0.25),
+      estimation_type = "constant"
+    )
+  )
+
+  clear()
+})
+
 test_that("`setup_default_parameters()` errors when neither weight-at-age nor length compositions are present", {
   data_without_growth_information <- FIMS::FIMSFrame(
     dplyr::filter(

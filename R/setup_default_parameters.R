@@ -31,12 +31,29 @@
 #' from `setup_default_Population()` and `setup_default_Recruitment()`, which
 #' are passed to `setup_default_init_naa()` to calculate initial numbers at age.
 #'
+#' The catch-at-length defaults are starting values from snow crab. Check each
+#' one for another stock:
+#' * Logistic selectivity and retention, with the inflection point at the
+#'   median length bin and a slope of 0.1.
+#' * `LinearGammaIncrement` growth, with an intercept of 15, a slope of -0.05
+#'   and a constant gamma scale of 0.75.
+#' * Recruits in the 3 smallest length bins, with a constant gamma size
+#'   distribution: a mean length at the midpoint of the 2nd bin and a scale of
+#'   1 mm.
+#' * Log recruitment of log(1e5) in every year, with an iid process around 1
+#'   mean and a constant sd of 0.4.
+#' * Natural mortality of 0.25 for each maturity stage, held constant as 1
+#'   value for mature individuals (`log_M`) and 1 for immature individuals
+#'   (`log_M_immature`), as `log_M` is in the catch-at-age defaults.
+#' * Log initial numbers of 10 in every length bin.
+#'
 #' @param data A `FIMSFrame` object returned from running [FIMSFrame()] on
 #'   your long input data.
 #' @param model_type A string specifying the model, `"CatchAtAge"` (the
-#'   default) or `"SurplusProduction"`. A surplus production model has only
-#'   the Depletion rows from [setup_default_Depletion()]. Its fleets have no
-#'   parameters, because catch is known and q is calculated from the index.
+#'   default), `"CatchAtLength"`, or `"SurplusProduction"`. A surplus
+#'   production model has only the Depletion rows from
+#'   [setup_default_Depletion()]. Its fleets have no parameters, because catch
+#'   is known and q is calculated from the index.
 #' @return
 #' A `tibble` containing default parameter values and metadata for your model.
 #' Key columns are listed below:
@@ -111,19 +128,23 @@
 #' }
 setup_default_parameters <- function(
   data,
-  model_type = c("CatchAtAge", "SurplusProduction")
+  model_type = c("CatchAtAge", "CatchAtLength", "SurplusProduction")
 ) {
   is.FIMSFrame(data)
   model_type <- rlang::arg_match(model_type)
   if (model_type == "SurplusProduction") {
     return(setup_default_Depletion(data = data))
   }
+  if (model_type == "CatchAtLength") {
+    return(setup_default_catch_at_length_parameters(data = data))
+  }
   if (get_n_ages(data) == 0) {
     cli::cli_abort(c(
       "x" = "The data have no ages, so {.fn setup_default_parameters} cannot
       set up a catch-at-age model.",
       "i" = "For catch and index data with no ages, use
-      {.code model_type = \"SurplusProduction\"}.",
+      {.code model_type = \"SurplusProduction\"}. For data by length, use
+      {.code model_type = \"CatchAtLength\"}.",
       "i" = "Check the data types with {.code dplyr::count(get_data(data),
       type)}."
     ))
@@ -362,7 +383,8 @@ choose_default_Growth_module_type <- function(data) {
 #' Modeling System (FIMS) model. It generates a tibble with fields for
 #' module name, module type, label, value, and estimation type.
 #' @param data A `FIMSFrame` object returned from running [FIMSFrame()] on
-#'   your long input data. Required when `module_type = "VonBertalanffySchnute"`.
+#'   your long input data. Required when `module_type` is
+#'   `"VonBertalanffySchnute"` or `"LinearGammaIncrement"`.
 #' @param module_type A character string specifying the type of growth module.
 #'   The default is `"EWAA"`.
 #' @return
@@ -379,10 +401,52 @@ choose_default_Growth_module_type <- function(data) {
 #' }
 setup_default_Growth <- function(
   data = NULL,
-  module_type = c("EWAA", "VonBertalanffySchnute")
+  module_type = c("EWAA", "VonBertalanffySchnute", "LinearGammaIncrement")
 ) {
   # Input check
   module_type <- rlang::arg_match(module_type)
+
+  if (identical(module_type, "LinearGammaIncrement")) {
+    if (is.null(data)) {
+      cli::cli_abort(c(
+        "{.fn setup_default_Growth} requires {.var data} when {.code module_type = \"LinearGammaIncrement\"}.",
+        "i" = "LinearGammaIncrement defaults use the population length bins to set the recruit size."
+      ))
+    }
+    is.FIMSFrame(data)
+    length_edges <- edges_from_lower_edges(catch_at_length_lengths(data))
+    default <- setup_default_parameters_template(n_parameters = 6) |>
+      dplyr::mutate(
+        module_name = "Growth",
+        module_type = "LinearGammaIncrement",
+        label = c(
+          "growth_intercept",
+          "growth_slope",
+          "growth_scale",
+          "recruit_mean_length",
+          "recruit_scale",
+          "max_recruit_length_bin"
+        ),
+        value = c(
+          15,
+          -0.05,
+          0.75,
+          # The midpoint of the 2nd population length bin.
+          (length_edges[2] + length_edges[3]) / 2,
+          1,
+          min(3, length(length_edges) - 1)
+        ),
+        estimation_type = c(
+          "fixed_effects",
+          "fixed_effects",
+          "constant",
+          "constant",
+          "constant",
+          "constant"
+        )
+      )
+    return(default)
+  }
 
   if (identical(module_type, "EWAA")) {
     if (!is.null(data)) {
@@ -686,6 +750,16 @@ setup_default_DoubleLogistic <- function() {
 setup_default_AgeSpecific <- function(
   data
 ) {
+  if (get_n_ages(data) == 0) {
+    cli::cli_abort(c(
+      "x" = "{.val AgeSpecific} selectivity needs ages, but {.var data} has
+      none.",
+      "i" = "Catch-at-length data have length bins and no ages. Use
+      {.val LengthSpecific}, {.val Logistic} or {.val DoubleLogistic}
+      selectivity.",
+      "i" = "Check the ages with {.code get_ages(data)}."
+    ))
+  }
   default <- setup_default_parameters_template(n_parameters = get_n_ages(data)) |>
     dplyr::mutate(
       module_type = "AgeSpecific",
@@ -699,6 +773,24 @@ setup_default_AgeSpecific <- function(
         rep("fixed_effects", length(get_ages(data)) - 1),
         "constant"
       )
+    )
+}
+
+#' Create default length-specific selectivity parameters
+#'
+#' @inheritParams setup_default_parameters
+#' @return A tibble containing default length-specific parameters on the logit
+#'   scale, with 1 row per length bin.
+#' @noRd
+setup_default_LengthSpecific <- function(data) {
+  lengths <- catch_at_length_lengths(data)
+  setup_default_parameters_template(n_parameters = length(lengths)) |>
+    dplyr::mutate(
+      module_type = "LengthSpecific",
+      label = "logit_sel_at_length",
+      length = lengths,
+      value = 0,
+      estimation_type = "fixed_effects"
     )
 }
 
@@ -731,7 +823,7 @@ setup_default_AgeSpecific <- function(
 setup_default_Selectivity <- function(
   data,
   fleet,
-  module_type = c("Logistic", "DoubleLogistic", "AgeSpecific")
+  module_type = c("Logistic", "DoubleLogistic", "AgeSpecific", "LengthSpecific")
 ) {
   # Input checks
   is.FIMSFrame(data)
@@ -744,10 +836,50 @@ setup_default_Selectivity <- function(
   default <- switch(module_type,
     "Logistic" = setup_default_Logistic(),
     "DoubleLogistic" = setup_default_DoubleLogistic(),
-    "AgeSpecific" = setup_default_AgeSpecific(data)
+    "AgeSpecific" = setup_default_AgeSpecific(data),
+    "LengthSpecific" = setup_default_LengthSpecific(data)
   ) |>
     dplyr::mutate(
       module_name = "Selectivity",
+      fleet = .env$fleet
+    )
+}
+
+#' Set up default retention parameters
+#'
+#' @description
+#' Sets up default parameters for a fleet retention curve in a catch-at-length
+#' model.
+#' @inheritParams setup_default_parameters
+#' @param fleet A string specifying the name of the fleet for which retention
+#'   parameters are being created.
+#' @param module_type A string specifying the desired form of retention:
+#'   `"Logistic"` (the default), `"DoubleLogistic"`, or `"LengthSpecific"`.
+#' @return A tibble containing the default retention parameters.
+#' @seealso
+#' * [setup_default_parameters()]
+#' * [setup_default_Selectivity()]
+#' @export
+#' @keywords setup_default_parameters
+#' @examples
+#' data("data_snow_crab")
+#' data_4_model <- FIMSFrame(data_snow_crab)
+#' setup_default_Retention(data_4_model, fleet = "Pot_Fishery")
+setup_default_Retention <- function(
+  data,
+  fleet,
+  module_type = c("Logistic", "DoubleLogistic", "LengthSpecific")
+) {
+  is.FIMSFrame(data)
+  assert_presence_of_fleet(data, fleet)
+  module_type <- rlang::arg_match(module_type)
+  switch(module_type,
+    "Logistic" = setup_default_Logistic(),
+    "DoubleLogistic" = setup_default_DoubleLogistic(),
+    "LengthSpecific" = setup_default_LengthSpecific(data)
+  ) |>
+    dplyr::mutate(
+      module_name = "Retention",
       fleet = .env$fleet
     )
 }
@@ -794,7 +926,9 @@ setup_default_Fleet <- function(
     unique()
 
   # Evaluate conditions upfront
-  has_catch <- "catch" %in% fleet_types
+  has_catch <- any(
+    c("catch", "catch_retained", "catch_discarded") %in% fleet_types
+  )
   has_index <- "index" %in% fleet_types
 
   # Set up default parameters for catchability
@@ -826,9 +960,14 @@ setup_default_Fleet <- function(
   zero_catch_years <- get_data(data) |>
     dplyr::filter(
       .data$fleet == .env$fleet,
-      .data$type == "catch",
-      .data$observed == 0
+      .data$type %in% c("catch", "catch_retained", "catch_discarded")
     ) |>
+    dplyr::group_by(.data$timing) |>
+    dplyr::summarize(
+      all_zero = all(.data$observed == 0),
+      .groups = "drop"
+    ) |>
+    dplyr::filter(.data$all_zero) |>
     dplyr::pull(.data$timing)
   log_Fmort_default <- log_Fmort_default |>
     dplyr::mutate(
@@ -839,10 +978,24 @@ setup_default_Fleet <- function(
         .data$timing %in% zero_catch_years, "constant", .data$estimation_type
       )
     )
+  discard_mortality_default <- NULL
+  if (any(c("catch_retained", "catch_discarded") %in% fleet_types)) {
+    discard_mortality_default <- setup_default_parameters_template(
+      n_parameters = 1
+    ) |>
+      dplyr::mutate(
+        module_name = "Fleet",
+        fleet = .env$fleet,
+        label = "discard_mortality",
+        value = 1,
+        estimation_type = "constant"
+      )
+  }
   # Compile all default parameters into a single list
   default <- dplyr::bind_rows(
     q_default,
-    log_Fmort_default
+    log_Fmort_default,
+    discard_mortality_default
   )
 }
 
@@ -1269,5 +1422,113 @@ setup_default_Depletion <- function(
   module_type <- rlang::arg_match(module_type)
   switch(module_type,
     "PellaTomlinson" = setup_default_PellaTomlinsonDepletion(data)
+  )
+}
+
+#' Set up default parameters for a catch-at-length model
+#'
+#' @inheritParams setup_default_parameters
+#' @return A parameter tibble for `model_type = "CatchAtLength"`.
+#' @noRd
+setup_default_catch_at_length_parameters <- function(data) {
+  fleets <- get_fleets(data)
+  lengths <- catch_at_length_lengths(data)
+  years <- get_start_year(data):get_end_year(data)
+  midpoint_length <- stats::median(lengths)
+
+  selectivity_defaults <- purrr::map_df(fleets, function(fleet_i) {
+    setup_default_Selectivity(
+      data = data, fleet = fleet_i, module_type = "Logistic"
+    ) |>
+      dplyr::mutate(
+        value = dplyr::if_else(
+          .data[["label"]] == "inflection_point", midpoint_length, 0.1
+        )
+      )
+  })
+
+  # Retention splits a fleet's catch into retained and discarded catch.
+  # Without Retention rows, a fleet keeps all of its catch, or discards all
+  # of it if it has only discarded catch (initialize_catch_at_length_fleet()).
+  # Retained catch data imply that some catch is discarded, so a fleet with
+  # retained catch gets Retention rows by default. A fleet with total and
+  # discarded catch needs them.
+  retention_fleets <- get_data(data) |>
+    dplyr::summarize(
+      needs_retention = "catch_retained" %in% .data[["type"]] |
+        all(c("catch", "catch_discarded") %in% .data[["type"]]),
+      .by = "fleet"
+    ) |>
+    dplyr::filter(.data[["needs_retention"]]) |>
+    dplyr::pull(.data[["fleet"]])
+  retention_defaults <- purrr::map_df(retention_fleets, function(fleet_i) {
+    setup_default_Retention(
+      data = data, fleet = fleet_i, module_type = "Logistic"
+    ) |>
+      dplyr::mutate(
+        value = dplyr::if_else(
+          .data[["label"]] == "inflection_point", midpoint_length, 0.1
+        )
+      )
+  })
+
+  fleet_defaults <- purrr::map_df(fleets, function(fleet_i) {
+    setup_default_Fleet(data = data, fleet = fleet_i)
+  })
+
+  # The recruit size distribution is in the Growth rows.
+  recruitment_defaults <- setup_default_parameters_template(
+    n_parameters = length(years)
+  ) |>
+    dplyr::mutate(
+      module_name = "Recruitment",
+      module_type = "MeanRecruitment",
+      label = "log_r",
+      timing = years,
+      value = log(1e5),
+      estimation_type = "fixed_effects"
+    ) |>
+    add_process(
+      log_r ~ 1 + (1 | year),
+      module_name = "Recruitment",
+      estimation_type = "fixed_effects",
+      sd = list(value = 0.4, estimation_type = "constant")
+    )
+
+  growth_defaults <- setup_default_Growth(
+    data = data, module_type = "LinearGammaIncrement"
+  )
+
+  population_mortality <- setup_default_parameters_template(n_parameters = 2) |>
+    dplyr::mutate(
+      module_name = "Population",
+      label = c("log_M", "log_M_immature"),
+      value = log(0.25),
+      estimation_type = "constant"
+    )
+  population_initial_numbers <- setup_default_parameters_template(
+    n_parameters = 2 * length(lengths)
+  ) |>
+    dplyr::mutate(
+      module_name = "Population",
+      label = rep(
+        c("log_init_nal_immature", "log_init_nal_mature"),
+        each = length(lengths)
+      ),
+      length = rep(lengths, times = 2),
+      value = 10,
+      estimation_type = "fixed_effects"
+    )
+  population_defaults <- dplyr::bind_rows(
+    population_mortality, population_initial_numbers
+  )
+
+  dplyr::bind_rows(
+    selectivity_defaults,
+    retention_defaults,
+    fleet_defaults,
+    recruitment_defaults,
+    growth_defaults,
+    population_defaults
   )
 }

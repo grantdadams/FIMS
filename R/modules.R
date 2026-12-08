@@ -5,7 +5,7 @@
 # `module_type` in the parameter tibble to the R function for it. The
 # function's arguments are named after the parameter labels, so the model can
 # call it with that module's parameters. The helpers here call a module, and
-# evaluate an at-age module in every year.
+# evaluate an at-age or at-length module in every year.
 
 #' Call a module function with its parameters
 #'
@@ -65,26 +65,42 @@ call_module <- function(functions, module_type, ..., parameters = list()) {
   output
 }
 
-#' Evaluate an at-age module in every year
+#' Evaluate an at-age or at-length module in every year
 #'
 #' Parameters that vary by year are matrices with 1 row per year
 #' (initialize_fims() stores them that way). Others have the same value in
 #' every year. If no parameter varies by year, the module is evaluated once.
 #'
 #' @inheritParams call_module
-#' @param ages Ages in years.
+#' @param ages Ages in years, or length bin midpoints for a type whose
+#'   function takes `length`.
 #' @param n_years Number of model years.
-#' @return Matrix, years by ages.
+#' @return Matrix, years by ages or length bins.
 #' @noRd
 evaluate_by_year <- function(functions, module_type, ages, parameters,
                              n_years) {
   # RTMB: lets `x[i, ] <- value` store AD values in a plain matrix.
   "[<-" <- RTMB::ADoverload("[<-")
+  module_function <- functions[[module_type]]
+  grid_name <- if (!is.null(module_function) &&
+    "length" %in% names(formals(module_function))) {
+    "length"
+  } else {
+    "age"
+  }
+  call_at_grid <- function(year_parameters) {
+    do.call(
+      call_module,
+      c(
+        list(functions, module_type),
+        stats::setNames(list(ages), grid_name),
+        list(parameters = year_parameters)
+      )
+    )
+  }
   is_by_year <- vapply(parameters, is.matrix, logical(1))
   if (!any(is_by_year)) {
-    at_age <- call_module(functions, module_type,
-      age = ages, parameters = parameters
-    )
+    at_age <- call_at_grid(parameters)
     return(RTMB::matrix(at_age, n_years, length(ages), byrow = TRUE))
   }
   by_year <- matrix(0, n_years, length(ages))
@@ -92,9 +108,7 @@ evaluate_by_year <- function(functions, module_type, ages, parameters,
     year_parameters <- lapply(parameters, function(value) {
       if (is.matrix(value)) value[year, ] else value
     })
-    by_year[year, ] <- call_module(functions, module_type,
-      age = ages, parameters = year_parameters
-    )
+    by_year[year, ] <- call_at_grid(year_parameters)
   }
   by_year
 }
@@ -117,8 +131,9 @@ per_year <- function(value, n_years) {
 #' Module parameters evaluated with evaluate_by_year() or per_year() can.
 #' Growth, the stock-recruit parameters, and the depletion model's growth
 #' rate, carrying capacity, shape and initial depletion cannot, because the
-#' model reads them as 1 value. Initial numbers at age and proportion female
-#' cannot, because the model reads them by age only.
+#' model reads them as 1 value, nor can discard mortality of a
+#' catch-at-length model. Initial numbers at age or length and proportion
+#' female cannot, because the model reads them by age or length only.
 #'
 #' @param label The parameter labels.
 #' @param module_name The modules they belong to.
@@ -128,6 +143,7 @@ can_vary_by_year <- function(label, module_name) {
   module_name != "Growth" &
     !(module_name == "Depletion" & !label %in% c("log_depletion", "log_sd")) &
     !label %in% c(
-      "log_rzero", "logit_steep", "log_init_naa", "proportion_female"
+      "log_rzero", "logit_steep", "log_init_naa", "proportion_female",
+      "log_init_nal_immature", "log_init_nal_mature", "discard_mortality"
     )
 }

@@ -152,21 +152,39 @@ expect_tape_matches_r <- function(evaluate, taped, label) {
   }
 }
 
+# catch_at_length() evaluates a selectivity type with a `length` argument at
+# the length bin midpoints. The other types take `age`, the ages in
+# catch_at_age(). So the selectivity types are split into 2 entries below.
+# retention_functions is the same table as selectivity_functions, so these
+# entries check retention too.
+is_by_length <- function(module_function) {
+  "length" %in% names(formals(module_function))
+}
+length_bins <- get_lengths(data_4_model)
+selectivity_rows <- function(module_type) {
+  setup_default_Selectivity(
+    data_4_model, get_fleets(data_4_model)[1], module_type
+  )
+}
+
 # 1 entry per table that call_module() reads. `default_rows` gives the rows
 # setup_default_*() writes for a module type. `data_inputs` are inputs that
 # are data in the model. `taped_inputs` depend on parameters in the model, so
 # they are taped with the parameters. `n_values` is the length of the output.
 module_tables <- list(
   Selectivity = list(
-    functions = FIMS:::selectivity_functions,
-    default_rows = function(module_type) {
-      setup_default_Selectivity(
-        data_4_model, get_fleets(data_4_model)[1], module_type
-      )
-    },
+    functions = Filter(Negate(is_by_length), FIMS:::selectivity_functions),
+    default_rows = selectivity_rows,
     data_inputs = list(age = ages),
     taped_inputs = list(),
     n_values = length(ages)
+  ),
+  SelectivityByLength = list(
+    functions = Filter(is_by_length, FIMS:::selectivity_functions),
+    default_rows = selectivity_rows,
+    data_inputs = list(length = length_bins),
+    taped_inputs = list(),
+    n_values = length(length_bins)
   ),
   Maturity = list(
     functions = FIMS:::maturity_functions,
@@ -243,7 +261,7 @@ test_that("every module type in the `call_module()` tables runs, and its tape ma
           list(parameters = parameters)
         )
       )
-      #' @description Test that each module type returns finite values with its default parameters, 1 per age for selectivity and maturity, and 1 for recruitment and depletion.
+      #' @description Test that each module type returns finite values with its default parameters, 1 per age or length bin for selectivity, 1 per age for maturity, and 1 for recruitment and depletion.
       expect_equal(
         object = is.finite(output),
         expected = rep(TRUE, module_table[["n_values"]]),
@@ -287,12 +305,31 @@ test_that("every growth type in `growth_modules` runs, and its tape matches plai
     expected = c("logit_mean_length_young", "log_sd_growth_coefficient")
   )
 
+  # LinearGammaIncrement is growth by molting in a catch-at-length model. It
+  # gives the growth transition between length bins, not weight at age. The
+  # case named LinearGammaIncrement gets the length bins, growth increments
+  # and default Growth rows of cal_data, which is in helper-catch-at-length.R,
+  # so recruits have a mean length (32.5) inside its bins. The other case
+  # gets the length bins and default rows of data_big, whose bins start at 0,
+  # where the gamma CDF is 0.
+  growth_cases[["LinearGammaIncrement with length bins from 0"]] <-
+    growth_cases[["LinearGammaIncrement"]]
+  cal_frame <- FIMSFrame(cal_data)
+  growth_cases[["LinearGammaIncrement"]] <-
+    setup_default_Growth(cal_frame, "LinearGammaIncrement")
   population_edges <- FIMS:::length_bin_edges(get_lengths(data_4_model))
   for (growth_case in names(growth_cases)) {
     rows <- growth_cases[[growth_case]]
-    growth_module <- FIMS:::growth_modules[[unique(rows[["module_type"]])]]
+    growth_type <- unique(rows[["module_type"]])
+    growth_module <- FIMS:::growth_modules[[growth_type]]
+    is_catch_at_length <- growth_type == "LinearGammaIncrement"
+    fims_frame <- if (growth_case == "LinearGammaIncrement") {
+      cal_frame
+    } else {
+      data_4_model
+    }
     parameters <- parameters_by_label(rows)
-    inputs <- growth_module[["inputs"]](data_4_model, rows, population_edges)
+    inputs <- growth_module[["inputs"]](fims_frame, rows, population_edges)
     # population_biology() calls growth with do.call(), not call_module().
     # von Bertalanffy growth has arguments for 2 forms each of L1, L2 and the
     # sd of length at age, and is given 1 of each. So every label must be an
@@ -306,20 +343,22 @@ test_that("every growth type in `growth_modules` runs, and its tape matches plai
       label = paste(growth_case, "labels that are not arguments")
     )
     output <- do.call(growth_module[["evaluate"]], c(inputs, parameters))
-    # Weight at age is 1 value per age, or a matrix by year when it is data,
-    # with a row for the year after the last model year.
-    weight_at_age <- output[["weight_at_age"]]
-    n_values <- if (is.matrix(weight_at_age)) {
-      (get_n_years(data_4_model) + 1) * length(ages)
-    } else {
-      length(ages)
+    if (!is_catch_at_length) {
+      # Weight at age is 1 value per age, or a matrix by year when it is
+      # data, with a row for the year after the last model year.
+      weight_at_age <- output[["weight_at_age"]]
+      n_values <- if (is.matrix(weight_at_age)) {
+        (get_n_years(data_4_model) + 1) * length(ages)
+      } else {
+        length(ages)
+      }
+      #' @description Test that each catch-at-age growth type returns finite weight at age with its default parameters, 1 value per age or 1 per age and year.
+      expect_equal(
+        object = as.vector(is.finite(weight_at_age)),
+        expected = rep(TRUE, n_values),
+        label = paste(growth_case, "is.finite(weight_at_age)")
+      )
     }
-    #' @description Test that each growth type returns finite weight at age with its default parameters, 1 value per age or 1 per age and year.
-    expect_equal(
-      object = as.vector(is.finite(weight_at_age)),
-      expected = rep(TRUE, n_values),
-      label = paste(growth_case, "is.finite(weight_at_age)")
-    )
     #' @description Test that every output of each growth type, such as the length distribution at age, is finite with its default parameters.
     expect_true(
       object = all(is.finite(unlist(output))),
@@ -336,6 +375,29 @@ test_that("every growth type in `growth_modules` runs, and its tape matches plai
     }
     expect_tape_matches_r(evaluate, parameters, growth_case)
   }
+})
+
+test_that("the recruit length distribution has a tape that matches plain R", {
+  # linear_gamma_increment_growth() calls gamma_length_recruitment_distribution()
+  # with the exp() of its 2 recruit parameters. The length bins of data_big
+  # start at 0, where the gamma CDF is 0. A mean of 75 and a scale of 10 put
+  # recruits in each of the first 3 bins of 50, so every bin recruits can
+  # enter has a derivative to check. The default scale of 1 in the growth
+  # test above puts almost all of them in 1 bin.
+  length_edges <- FIMS:::length_bin_edges(length_bins)
+  evaluate <- function(taped) {
+    FIMS:::gamma_length_recruitment_distribution(
+      length_edges,
+      recruit_mean_length = exp(taped[["log_recruit_mean_length"]]),
+      recruit_scale = exp(taped[["log_recruit_scale"]]),
+      max_recruit_length_bin = 3
+    )
+  }
+  expect_tape_matches_r(
+    evaluate,
+    list(log_recruit_mean_length = log(75), log_recruit_scale = log(10)),
+    "recruit length distribution"
+  )
 })
 
 test_that("every likelihood family and process structure has a tape that matches plain R", {
@@ -373,26 +435,43 @@ test_that("every likelihood family and process structure has a tape that matches
     log_sd = log(0.5),
     logit_rho = log(3)
   )
+  # Steps are NULL when the values are 1 step apart (process_steps()). When
+  # a constant year is left out, the step across it is 2. An AR1 process
+  # then uses rho^2 and the conditional sd across 2 steps, and a random walk
+  # uses sd * sqrt(2). process_densities() gives steps only to these 2
+  # structures, so iid is taped with steps of 1 only. Steps are data, so
+  # they are not taped.
+  step_cases <- list("steps of 1" = NULL, "a step of 2" = c(1, 2, 1, 1))
   for (process_structure in names(FIMS:::process_structures)) {
     lpdf <- FIMS:::process_structures[[process_structure]][["lpdf"]]
     # model_likelihood() passes the values and mean by position, then the
-    # hyperparameters by name. process_densities() passes only log_sd and
-    # logit_rho.
-    hyperparameter_names <- names(formals(lpdf))[-(1:2)]
+    # hyperparameters and steps by name. process_densities() passes only
+    # log_sd and logit_rho as hyperparameters.
+    hyperparameter_names <- setdiff(names(formals(lpdf))[-(1:2)], "steps")
     #' @description Test that each process structure takes only the hyperparameters that process_densities() passes, log_sd and logit_rho.
     expect_equal(
       object = setdiff(hyperparameter_names, c("log_sd", "logit_rho")),
       expected = character(0),
       label = paste(process_structure, "hyperparameters the model never passes")
     )
-    evaluate <- function(taped) {
-      do.call(lpdf, c(unname(taped[1:2]), taped[-(1:2)]))
+    structure_step_cases <- if (process_structure %in% c("ar1", "rw")) {
+      step_cases
+    } else {
+      step_cases["steps of 1"]
     }
-    expect_tape_matches_r(
-      evaluate,
-      process_inputs[c("values", "expected_mean", hyperparameter_names)],
-      process_structure
-    )
+    for (step_case in names(structure_step_cases)) {
+      evaluate <- function(taped) {
+        do.call(lpdf, c(
+          unname(taped[1:2]), taped[-(1:2)],
+          list(steps = step_cases[[step_case]])
+        ))
+      }
+      expect_tape_matches_r(
+        evaluate,
+        process_inputs[c("values", "expected_mean", hyperparameter_names)],
+        paste(process_structure, "with", step_case)
+      )
+    }
   }
 })
 

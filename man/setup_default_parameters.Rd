@@ -6,7 +6,7 @@
 \usage{
 setup_default_parameters(
   data,
-  model_type = c("CatchAtAge", "SurplusProduction")
+  model_type = c("CatchAtAge", "CatchAtLength", "SurplusProduction")
 )
 }
 \arguments{
@@ -14,9 +14,10 @@ setup_default_parameters(
 your long input data.}
 
 \item{model_type}{A string specifying the model, \code{"CatchAtAge"} (the
-default) or \code{"SurplusProduction"}. A surplus production model has only
-the Depletion rows from \code{\link[=setup_default_Depletion]{setup_default_Depletion()}}. Its fleets have no
-parameters, because catch is known and q is calculated from the index.}
+default), \code{"CatchAtLength"}, or \code{"SurplusProduction"}. A surplus
+production model has only the Depletion rows from
+\code{\link[=setup_default_Depletion]{setup_default_Depletion()}}. Its fleets have no parameters, because catch
+is known and q is calculated from the index.}
 }
 \value{
 A \code{tibble} containing default parameter values and metadata for your model.
@@ -74,6 +75,24 @@ length-composition data default to \code{"VonBertalanffySchnute"}.
 To create the default initial numbers at age, this function uses the defaults
 from \code{setup_default_Population()} and \code{setup_default_Recruitment()}, which
 are passed to \code{setup_default_init_naa()} to calculate initial numbers at age.
+
+The catch-at-length defaults are starting values from snow crab. Check each
+one for another stock:
+\itemize{
+\item Logistic selectivity and retention, with the inflection point at the
+median length bin and a slope of 0.1.
+\item \code{LinearGammaIncrement} growth, with an intercept of 15, a slope of -0.05
+and a constant gamma scale of 0.75.
+\item Recruits in the 3 smallest length bins, with a constant gamma size
+distribution: a mean length at the midpoint of the 2nd bin and a scale of
+1 mm.
+\item Log recruitment of log(1e5) in every year, with an iid process around 1
+mean and a constant sd of 0.4.
+\item Natural mortality of 0.25 for each maturity stage, held constant as 1
+value for mature individuals (\code{log_M}) and 1 for immature individuals
+(\code{log_M_immature}), as \code{log_M} is in the catch-at-age defaults.
+\item Log initial numbers of 10 in every length bin.
+}
 }
 \examples{
 \dontrun{

@@ -2,8 +2,9 @@
 #
 # fims_model() is what RTMB tapes. It puts the parameters into module groups,
 # calls the model's predictions (catch_at_age() for a catch-at-age model,
-# surplus_production() for a surplus production model), adds the negative
-# log-likelihood of priors, processes and data, and reports.
+# catch_at_length() for a catch-at-length model, and surplus_production() for a
+# surplus production model), adds the negative log-likelihood of priors,
+# processes and data, and reports.
 
 #' Joint negative log-likelihood of a FIMS model
 #'
@@ -26,8 +27,8 @@ fims_model <- function(parameters, model_data) {
 #' @inheritParams fims_model
 #' @return A list with the flat `parameters` (split parameters put back
 #'   together) and the model's predictions (`biology`, `population` and
-#'   `fleets` for catch at age, `population` and `fleets` for surplus
-#'   production).
+#'   `fleets` for catch at age and catch at length, `population` and `fleets`
+#'   for surplus production).
 #' @noRd
 model_predictions <- function(parameters, model_data) {
   parameters <- assemble_split_parameters(
@@ -44,6 +45,7 @@ model_predictions <- function(parameters, model_data) {
   # estimated, from the flat parameters.
   predictions <- switch(model_data[["model_type"]],
     CatchAtAge = catch_at_age(module_parameters, model_data),
+    CatchAtLength = catch_at_length(module_parameters, model_data),
     SurplusProduction = surplus_production(
       module_parameters, model_data, parameters
     )
@@ -53,8 +55,8 @@ model_predictions <- function(parameters, model_data) {
 
 # Likelihood -----------------------------------------------------------------
 
-#' The parts of a prior or process density: its target values, mean and
-#' hyperparameters (log_sd, logit_rho), looked up by flat name
+#' The parts of a prior or process density: its target values, mean,
+#' hyperparameters (log_sd, logit_rho) and steps, looked up by flat name
 #'
 #' The mean is 0, a parameter (expected_mean), or a population quantity
 #' (log_expected_recruitment, the log of the stock-recruit curve, for log_r,
@@ -75,9 +77,10 @@ density_inputs <- function(density_entry, parameters, population) {
     parameters[[name]]
   })
   # A prior scores the values in `positions` (prior_densities()): values
-  # that share 1 estimate once, and each constant value. A mean or sd with 1
-  # value per target value is subset the same way, so each stays with its
-  # value. A process has no positions and scores every value.
+  # that share 1 estimate once, and each constant value. A process scores
+  # its estimated values (process_densities()). A mean or sd with 1 value per
+  # target value is subset the same way, so each stays with its value. A
+  # density with no positions scores every value.
   if (utils::hasName(density_entry, "positions")) {
     positions <- density_entry[["positions"]]
     if (length(density_mean) == length(x)) {
@@ -88,7 +91,24 @@ density_inputs <- function(density_entry, parameters, population) {
     })
     x <- x[positions]
   }
-  list(x = x, mean = density_mean, hyperparameters = hyperparameters)
+  # A prior with a transform, such as a prior on M for log_M, scores exp(x)
+  # or inv_logit(x), with no Jacobian.
+  if (utils::hasName(density_entry, "prior_transformation")) {
+    x <- switch(density_entry[["prior_transformation"]],
+      exp = exp(x),
+      inv_logit = inv_logit(0, 1, x)
+    )
+  }
+  # process_densities() gives steps only to an AR1 process or random walk
+  # whose steps are not all 1.
+  list(
+    x = x,
+    mean = density_mean,
+    hyperparameters = hyperparameters,
+    steps = if (utils::hasName(density_entry, "steps")) {
+      density_entry[["steps"]]
+    }
+  )
 }
 
 #' Negative log-likelihood: priors, then processes (random effects), then
@@ -113,7 +133,10 @@ model_likelihood <- function(parameters, model_data, model) {
     inputs <- density_inputs(density_entry, parameters, model[["population"]])
     log_density <- do.call(
       process_structures[[density_entry[["structure"]]]][["lpdf"]],
-      c(list(inputs[["x"]], inputs[["mean"]]), inputs[["hyperparameters"]])
+      c(
+        list(inputs[["x"]], inputs[["mean"]]), inputs[["hyperparameters"]],
+        list(steps = inputs[["steps"]])
+      )
     )
     nll_components <- c(nll_components, -log_density)
   }
@@ -123,8 +146,13 @@ model_likelihood <- function(parameters, model_data, model) {
   # sdlog = 0.01)" compares catch with log_catch_expected (the `link`).
   observation_lpdf <- numeric(0)
   for (component in model_data[["likelihoods"]]) {
-    # Log scale for dlnorm, proportions for dmultinom.
-    predicted <- model[["fleets"]][[component[["fleet"]]]][[component[["link"]]]]
+    # Log scale for dlnorm, proportions for dmultinom. Population-level data
+    # sets (fleet = NA, such as growth_increment) link to model$population.
+    predicted <- if (is.na(component[["fleet"]])) {
+      model[["population"]][[component[["link"]]]]
+    } else {
+      model[["fleets"]][[component[["fleet"]]]][[component[["link"]]]]
+    }
     log_density <- do.call(
       likelihood_families[[component[["family"]]]][["lpdf"]],
       c(

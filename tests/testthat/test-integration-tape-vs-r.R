@@ -25,6 +25,14 @@ data_von_bertalanffy <- data_big |>
   dplyr::filter(type != "weight_at_age") |>
   FIMSFrame()
 default_parameters <- setup_default_parameters(data = data_4_model)
+# The catch-at-length model of cal_data (helper-catch-at-length.R), with the
+# logistic slopes at 0.5, as in test-integration-retape.R.
+cal_frame <- FIMSFrame(cal_data)
+cal_parameters <- setup_default_parameters(
+  cal_frame,
+  model_type = "CatchAtLength"
+) |>
+  dplyr::mutate(value = dplyr::if_else(label == "slope", 0.5, value))
 # Reference ages are data, because length at age switches form at the young
 # reference age. Every other growth parameter is estimated.
 von_bertalanffy_parameters <- setup_default_parameters(
@@ -84,17 +92,23 @@ test_that("the default model's tape matches plain R", {
 })
 
 test_that("each selectivity type's tape matches plain R", {
+  # A type by length, which has a `length` argument, is checked in the
+  # catch-at-length model.
   for (selectivity_type in names(FIMS:::selectivity_functions)) {
+    is_by_length <- "length" %in%
+      names(formals(FIMS:::selectivity_functions[[selectivity_type]]))
+    fims_frame <- if (is_by_length) cal_frame else data_4_model
+    model_parameters <- if (is_by_length) cal_parameters else default_parameters
     selectivity <- purrr::map(
-      get_fleets(data_4_model),
-      \(fleet) setup_default_Selectivity(data_4_model, fleet, selectivity_type)
+      get_fleets(fims_frame),
+      \(fleet) setup_default_Selectivity(fims_frame, fleet, selectivity_type)
     ) |>
       dplyr::bind_rows()
     #' @description Test that the tape with each selectivity type matches plain R near its starting values.
-    default_parameters |>
+    model_parameters |>
       dplyr::filter(module_name != "Selectivity") |>
       dplyr::bind_rows(selectivity) |>
-      expect_tape_matches_plain_r(data_4_model, selectivity_type)
+      expect_tape_matches_plain_r(fims_frame, selectivity_type)
   }
 })
 
@@ -162,12 +176,24 @@ test_that("each add_process() structure's tape matches plain R", {
     iid_by_age_and_year = list(
       formula = log_M ~ 1 + (1 | age:year),
       module_name = "Population", fleet = NA_character_
+    ),
+    rw_by_age = list(
+      formula = log_init_naa ~ rw(1 | age),
+      module_name = "Population", fleet = NA_character_
+    ),
+    rw_by_length = list(
+      formula = log_init_nal_immature ~ rw(1 | length),
+      module_name = "Population", fleet = NA_character_
     )
   )
   structures <- character(0)
   for (case in names(process_cases)) {
     process_case <- process_cases[[case]]
-    parameters <- default_parameters |>
+    # A process grouped by length is checked in the catch-at-length model.
+    is_by_length <- "length" %in% all.vars(process_case[["formula"]])
+    fims_frame <- if (is_by_length) cal_frame else data_4_model
+    model_parameters <- if (is_by_length) cal_parameters else default_parameters
+    parameters <- model_parameters |>
       add_process(
         process_case[["formula"]],
         module_name = process_case[["module_name"]],
@@ -175,13 +201,38 @@ test_that("each add_process() structure's tape matches plain R", {
       )
     structures <- c(structures, stats::na.omit(parameters[["re_structure"]]))
     #' @description Test that the tape with each add_process() structure matches plain R near its starting values.
-    expect_tape_matches_plain_r(parameters, data_4_model, case)
+    expect_tape_matches_plain_r(parameters, fims_frame, case)
   }
   #' @description Test that the process cases that run use every process structure.
   expect_contains(
     object = structures,
     expected = names(FIMS:::process_structures)
   )
+  # An AR1 process and a random walk that step across constant years 5, 6
+  # and 30, which their densities leave out. initialize_fims() warns that the
+  # constant years do not inform the estimated sd.
+  constant_year_cases <- list(
+    ar1 = log_q ~ 1 + ar1(1 | year),
+    rw = log_q ~ rw(1 | year)
+  )
+  for (case in names(constant_year_cases)) {
+    parameters <- default_parameters |>
+      add_process(
+        constant_year_cases[[case]],
+        module_name = "Fleet", fleet = "survey1"
+      ) |>
+      dplyr::mutate(estimation_type = dplyr::if_else(
+        label == "log_q" & fleet %in% "survey1" & timing %in% c(5, 6, 30),
+        "constant", estimation_type
+      ))
+    #' @description Test that the tape of an AR1 process and a random walk with constant years matches plain R near its starting values.
+    expect_warning(
+      expect_tape_matches_plain_r(
+        parameters, data_4_model, paste(case, "with constant years")
+      ),
+      regexp = "3\\s+of\\s+the\\s+30\\s+values"
+    )
+  }
 })
 
 test_that("each growth option's tape matches plain R", {
@@ -208,6 +259,17 @@ test_that("each growth option's tape matches plain R", {
     ),
     no_length_bins = list(
       parameters = von_bertalanffy_parameters, data = data_no_length
+    ),
+    # Growth by molting in the catch-at-length model, with its gamma scale
+    # estimated.
+    linear_gamma_increment = list(
+      parameters = cal_parameters |>
+        dplyr::mutate(
+          estimation_type = dplyr::if_else(
+            label == "growth_scale", "fixed_effects", estimation_type
+          )
+        ),
+      data = cal_frame
     )
   )
   for (case in names(growth_cases)) {
@@ -331,6 +393,22 @@ test_that("the tape with priors matches plain R", {
       module_name = "Growth"
     ) |>
     expect_tape_matches_plain_r(data_von_bertalanffy, "priors")
+  #' @description Test that the catch-at-length tape with priors on exp(log_M) and on inv_logit(logit_sel_at_length) matches plain R near its starting values.
+  cal_parameters |>
+    dplyr::filter(!(module_name == "Selectivity" & fleet %in% "survey_fleet")) |>
+    dplyr::bind_rows(
+      setup_default_Selectivity(cal_frame, "survey_fleet", "LengthSpecific")
+    ) |>
+    add_priors(
+      exp(log_M) ~ normal(mean = 0.3, sd = 0.05),
+      module_name = "Population"
+    ) |>
+    add_priors(
+      inv_logit(logit_sel_at_length) ~ normal(mean = 0.5, sd = 0.2),
+      module_name = "Selectivity",
+      fleet = "survey_fleet"
+    ) |>
+    expect_tape_matches_plain_r(cal_frame, "priors on a transform")
 })
 
 test_that("each likelihood family's tape matches plain R", {
@@ -374,7 +452,13 @@ test_that("each likelihood family's tape matches plain R", {
     estimated_sd("survey1", "age_comp_log_sd")
   ) |>
     expect_tape_matches_plain_r(data_normal, "normal")
-  families <- list(data_4_model, data_normal) |>
+  # The length compositions of cal_data have the robust normal approximation
+  # to the multinomial.
+  #' @description Test that the catch-at-length tape, with robust normal length compositions, matches plain R near its starting values.
+  expect_tape_matches_plain_r(
+    cal_parameters, cal_frame, "robust normal multinomial"
+  )
+  families <- list(data_4_model, data_normal, cal_frame) |>
     purrr::map(\(data) get_data(data)[["uncertainty"]]) |>
     unlist() |>
     FIMS:::parse_data_distribution() |>
