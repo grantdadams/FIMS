@@ -214,7 +214,7 @@ process_densities <- function(parameter_table) {
 #' @return The steps, or NULL when every step is 1.
 #' @noRd
 process_steps <- function(target_rows, is_estimated, target) {
-  index_columns <- c("timing", "age")
+  index_columns <- unname(process_index_columns)
   varies <- vapply(
     index_columns,
     function(column) dplyr::n_distinct(target_rows[[column]], na.rm = TRUE) > 1,
@@ -227,10 +227,11 @@ process_steps <- function(target_rows, is_estimated, target) {
       that vary by year and by age.",
       "i" = "An AR1 process or random walk varies by year or by age, not
       both. Use {.code (1 | age:year)} for an iid process by age and year.",
-      "i" = "Count the rows by year and age with
-      {.code dplyr::filter(parameters, label ==
-      \"{target_rows[['original_label']][1]}\") |> dplyr::count(timing,
-      age)}."
+      "i" = "Count the rows by fleet, year and age with
+      {.code dplyr::filter(parameters, module_name ==
+      \"{target_rows[['module_name']][1]}\", label ==
+      \"{target_rows[['original_label']][1]}\") |> dplyr::count(fleet,
+      timing, age)}."
     ))
   }
   if (!any(varies)) {
