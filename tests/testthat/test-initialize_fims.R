@@ -1442,6 +1442,7 @@ test_that("`initialize_fims()` errors when a selectivity or retention type does 
     object = initialize_fims(parameters = length_specific, data = data),
     regexp = "survey1.*LengthSpecific.*1\\s+value\\s+per\\s+length\\s+bin.*CatchAtAge"
   )
+
   # AgeSpecific rows written by hand for a catch-at-length model, 1 per
   # length bin. The counts match, so the model would run with values by age
   # applied to length bins.
@@ -1537,6 +1538,30 @@ test_that("`initialize_fims()` errors when the parameters and the data are for d
   expect_error(
     object = initialize_fims(parameters = length_growth, data = data),
     regexp = "LinearGammaIncrement.*no.*terminal_molt_probability_at_length"
+  )
+})
+
+test_that("`initialize_fims()` errors for a Constant curve that is estimated or outside 0 to 1", {
+  with_constant <- function(value, estimation_type) {
+    default_parameters |>
+      dplyr::filter(!(module_name == "Selectivity" & fleet == "fleet1")) |>
+      dplyr::bind_rows(
+        setup_default_Selectivity(data, "fleet1", "Constant") |>
+          dplyr::mutate(
+            value = .env[["value"]],
+            estimation_type = .env[["estimation_type"]]
+          )
+      )
+  }
+  #' @description Test that `initialize_fims()` errors for an estimated Constant selectivity, which is a known input.
+  expect_error(
+    object = initialize_fims(with_constant(0.5, "fixed_effects"), data),
+    regexp = "constant values\\s+between 0 and 1"
+  )
+  #' @description Test that `initialize_fims()` errors for a Constant selectivity above 1.
+  expect_error(
+    object = initialize_fims(with_constant(1.5, "constant"), data),
+    regexp = "constant values\\s+between 0 and 1"
   )
 })
 
@@ -1744,6 +1769,51 @@ test_that("`initialize_fims()` errors for a catch unit it cannot map", {
     object = setup_default_parameters(frame) |>
       initialize_fims(data = frame),
     regexp = "which the model cannot use"
+  )
+})
+
+test_that("`initialize_fims()` errors for rows by sex and catch-at-length rows in a catch-at-age model", {
+  female_log_m <- dplyr::bind_rows(
+    default_parameters,
+    dplyr::filter(default_parameters, label == "log_M")[1, ] |>
+      dplyr::mutate(sex = "female")
+  )
+  #' @description Test that `initialize_fims()` errors for a parameter row of 1 sex in a catch-at-age model, which does not read sex.
+  expect_error(
+    object = initialize_fims(female_log_m, data),
+    regexp = "does not read sex"
+  )
+  #' @description Test that `initialize_fims()` errors for data of 1 sex in a catch-at-age model, which does not read sex.
+  expect_error(
+    object = initialize_fims(
+      default_parameters,
+      FIMSFrame(dplyr::mutate(data_big, sex = "female"))
+    ),
+    regexp = "does not read sex"
+  )
+  spawning_weight <- dplyr::bind_rows(
+    default_parameters,
+    tibble::tibble(
+      module_name = "Population", label = "spawning_biomass_weight",
+      value = 0.5, estimation_type = "constant"
+    )
+  )
+  #' @description Test that `initialize_fims()` errors for a catch-at-length spawning_biomass_weight row in a catch-at-age model, which would not read it.
+  expect_error(
+    object = initialize_fims(parameters = spawning_weight, data = data),
+    regexp = "spawning_biomass_weight.*catch-at-age model does not read"
+  )
+  logit_split <- dplyr::bind_rows(
+    default_parameters,
+    tibble::tibble(
+      module_name = "Population", label = "logit_proportion_female",
+      value = 0, estimation_type = "constant"
+    )
+  )
+  #' @description Test that `initialize_fims()` errors for a catch-at-length logit_proportion_female row in a catch-at-age model, which would not read it.
+  expect_error(
+    object = initialize_fims(parameters = logit_split, data = data),
+    regexp = "logit_proportion_female.*catch-at-age model does not read"
   )
 })
 

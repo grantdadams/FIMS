@@ -21,7 +21,10 @@
 #'   add_process() and add_priors(). The rows of a parameter with more than 1
 #'   value are used in order of `timing`, then `age` or `length`, not in the
 #'   order they appear in the tibble. So each row needs its own combination
-#'   of `timing`, `age` and `length`.
+#'   of `timing`, `age` and `length`. A catch-at-length model with 2 sexes
+#'   also reads a `sex` column. A row with a sex is for that sex only, in
+#'   place of the shared rows of the same label, and a row with `sex` NA is
+#'   shared by both sexes.
 #' @param data A FIMSFrame, or a data frame that FIMSFrame() accepts.
 #' @return A list with `parameters`, `map` and `random` for
 #'   RTMB::MakeADFun(), the model data (`model_data`, a list of class
@@ -69,6 +72,8 @@ initialize_fims <- function(parameters, data) {
   if (parameters_model_type(parameters) == "CatchAtLength") {
     check_parameters_not_by_length(parameters)
     check_catch_at_length_population_labels(parameters)
+  } else if (parameters_model_type(parameters) == "CatchAtAge") {
+    check_catch_at_age_population_labels(parameters)
   }
   check_parameter_years(parameters, years)
   model_parameters <- initialize_parameters(parameters)
@@ -127,7 +132,9 @@ initialize_fims <- function(parameters, data) {
 #' Stop when no data set reads a Data row
 #'
 #' A Data row replaces a likelihood parameter of the data set with its fleet
-#' and data type (link_estimated_family_parameters()). A row that matches no
+#' and data type (link_estimated_family_parameters()). A row with a sex is
+#' read only by data of that sex. A row with sex NA is read by data of both
+#' sexes together and by a sex with no row of its own. A row that matches no
 #' data set, such as a misspelled label or a fleet with no data of that type,
 #' would be left out of the model with no error. If estimated, it would have
 #' a gradient of 0 and a singular Hessian.
@@ -149,7 +156,10 @@ check_data_rows_read <- function(parameter_table, likelihoods) {
       "x" = "No data set reads the Data row{?s} {.val {unread_names}}.",
       "i" = "A Data row sets a likelihood parameter of the data with its
       fleet and data type. Its label is the data type and the parameter, such
-      as {.val index_log_sd}, and data with no fleet take fleet {.code NA}.",
+      as {.val index_log_sd}, and data with no fleet take fleet {.code NA}.
+      A row with a {.var sex} is read only by data of that sex. A row with
+      {.var sex} {.code NA} is read by data of both sexes together and by a
+      sex with no row of its own.",
       "i" = "Compare the rows with the data types of each fleet:
       {.code dplyr::distinct(get_data(data), fleet, type)}."
     ))
@@ -202,10 +212,16 @@ hold_unused_process_parameters <- function(map, parameter_table, used_names) {
 #' @param n_years Number of model years.
 #' @noRd
 check_fleet_parameter_sizes <- function(parameters, n_years) {
+  parameters <- add_process_columns(parameters)
   for (fleet in stats::na.omit(unique(parameters[["fleet"]]))) {
+    # A sex's own log_q is a parameter of its own (parameter_name()), so
+    # rows are counted for each sex, and for the rows shared by both.
     count <- function(label) {
-      sum(parameters[["fleet"]] %in% fleet & parameters[["label"]] == label &
-        parameters[["module_name"]] == "Fleet")
+      is_row <- parameters[["fleet"]] %in% fleet &
+        parameters[["label"]] == label &
+        parameters[["module_name"]] == "Fleet"
+      counts <- table(parameters[["sex"]][is_row], useNA = "ifany")
+      if (length(counts) == 0) 0 else max(counts)
     }
     n_log_q <- count("log_q")
     if (!n_log_q %in% c(1, n_years)) {
@@ -233,10 +249,10 @@ check_fleet_parameter_sizes <- function(parameters, n_years) {
 
 #' Stop when a parameter the model does not read by year has a timing
 #'
-#' The model reads initial numbers at age and proportion female by age only,
-#' and growth and the stock-recruit parameters as 1 value
-#' (can_vary_by_year()). Values by year would be recycled against ages or
-#' years, with no error.
+#' The model reads initial numbers at age by age only, proportion female by
+#' age only in a catch-at-age model, and growth and the stock-recruit
+#' parameters as 1 value (can_vary_by_year()). Values by year would be
+#' recycled against ages or years, with no error.
 #'
 #' @inheritParams initialize_fims
 #' @noRd
@@ -248,7 +264,10 @@ check_parameters_not_by_year <- function(parameters) {
     parameters,
     is.na(.data[["target_label"]]),
     !is.na(.data[["timing"]]),
-    !can_vary_by_year(.data[["label"]], .data[["module_name"]])
+    !can_vary_by_year(
+      .data[["label"]], .data[["module_name"]],
+      parameters_model_type(parameters)
+    )
   )
   if (nrow(by_year) > 0) {
     labels <- unique(paste(by_year[["module_name"]], by_year[["label"]],
@@ -311,12 +330,20 @@ check_parameters_not_by_length <- function(parameters) {
   invisible(TRUE)
 }
 
+# The Population labels a catch-at-length model reads for each sex: M and
+# initial numbers of each maturity stage.
+catch_at_length_population_labels <- c(
+  "log_M", "log_M_immature", "log_init_nal_immature", "log_init_nal_mature"
+)
+
 #' Stop when the Population rows of a catch-at-length model do not have the
 #' labels the model reads
 #'
-#' The model reads M and initial numbers of each maturity stage. Without one
-#' of them it would stop with an error about a missing list element, and any
-#' other Population label would be left out with no error.
+#' The model reads catch_at_length_population_labels. It can also read the
+#' split of recruits by sex and each sex's share of spawning biomass
+#' (check_catch_at_length_sexes()). Without a label it reads, it would stop
+#' with an error about a missing list element, and any other Population
+#' label would be left out with no error.
 #'
 #' @inheritParams initialize_fims
 #' @noRd
@@ -329,15 +356,20 @@ check_catch_at_length_population_labels <- function(parameters) {
     ) |>
     dplyr::pull(.data[["label"]]) |>
     unique()
-  model_labels <- c(
-    "log_M", "log_M_immature", "log_init_nal_immature", "log_init_nal_mature"
+  optional_labels <- c(
+    "proportion_female", "logit_proportion_female", "spawning_biomass_weight"
   )
-  if (!setequal(population_labels, model_labels)) {
+  missing_labels <- setdiff(catch_at_length_population_labels, population_labels)
+  other_labels <- setdiff(
+    population_labels, c(catch_at_length_population_labels, optional_labels)
+  )
+  if (length(missing_labels) > 0 || length(other_labels) > 0) {
     cli::cli_abort(c(
       "x" = "A catch-at-length model reads the Population labels
-      {.val {model_labels}}, but {.var parameters} has
+      {.val {catch_at_length_population_labels}}, and can read
+      {.val {optional_labels}}, but {.var parameters} has
       {.val {population_labels}}.",
-      "i" = "Give rows for each of these labels, and no other Population
+      "i" = "Give rows for each label it reads, and no other Population
       labels. {.fn setup_default_parameters} with
       {.code model_type = \"CatchAtLength\"} writes them.",
       "i" = "Check the rows with {.code dplyr::filter(parameters,
@@ -399,6 +431,36 @@ check_model_type_matches_data <- function(parameters, data) {
   invisible(TRUE)
 }
 
+#' Stop when a catch-at-age model has Population rows of the
+#' catch-at-length model
+#'
+#' The catch-at-age model has no sexes and weights spawning biomass by
+#' proportion_female, so it would not read spawning_biomass_weight or
+#' logit_proportion_female.
+#'
+#' @inheritParams initialize_fims
+#' @noRd
+check_catch_at_age_population_labels <- function(parameters) {
+  unread <- dplyr::filter(
+    parameters,
+    .data[["module_name"]] == "Population",
+    .data[["label"]] %in%
+      c("spawning_biomass_weight", "logit_proportion_female")
+  )
+  if (nrow(unread) > 0) {
+    cli::cli_abort(c(
+      "x" = "{.val {unique(unread[['label']])}} {?is a Population label/are
+      Population labels} of the catch-at-length model, which a catch-at-age
+      model does not read.",
+      "i" = "The catch-at-age model weights spawning biomass by
+      {.val proportion_female}. Remove the rows.",
+      "i" = "Find the rows with {.code dplyr::filter(parameters,
+      module_name == \"Population\", label == \"{unread[['label']][1]}\")}."
+    ))
+  }
+  invisible(TRUE)
+}
+
 #' Check that a parameter given by year has a row for each model year
 #'
 #' The model reads a parameter's values by year in order, so a missing year
@@ -417,14 +479,8 @@ check_model_type_matches_data <- function(parameters, data) {
 #' @noRd
 check_parameter_years <- function(parameters, years) {
   parameters <- add_process_columns(parameters)
-  parameters[["name"]] <- dplyr::if_else(
-    is.na(parameters[["fleet"]]),
-    paste(parameters[["module_name"]], flat_label(parameters), sep = "."),
-    paste(parameters[["module_name"]], parameters[["fleet"]],
-      flat_label(parameters),
-      sep = "."
-    )
-  )
+  parameters[["flat_label"]] <- flat_label(parameters)
+  parameters[["name"]] <- parameter_name(parameters)
   is_catch_at_length <- parameters_model_type(parameters) == "CatchAtLength"
   for (name in unique(parameters[["name"]])) {
     rows <- parameters[parameters[["name"]] == name, ]
@@ -537,6 +593,20 @@ check_initialize_inputs <- function(parameters, data) {
     ))
   }
 
+  # Only the catch-at-length model reads sex (catch_at_length_sexes()).
+  model_type <- parameters_model_type(parameters)
+  has_sex <- function(rows) any(!is.na(rows[["sex"]]))
+  if (model_type != "CatchAtLength" &&
+    (has_sex(parameters) || has_sex(get_data(data)))) {
+    cli::cli_abort(c(
+      "x" = "{.arg parameters} or {.arg data} has rows of 1 sex, but a
+      {.val {model_type}} model does not read sex.",
+      "i" = "Only a catch-at-length model has sexes. Give {.var sex} NA.",
+      "i" = "Count the rows with {.code dplyr::count(parameters, sex)} and
+      {.code dplyr::count(get_data(data), sex)}."
+    ))
+  }
+
   # Discard mortality is a known proportion on the natural scale with no
   # bound, so it cannot be estimated. A row with no estimation type is a
   # constant, as in initialize_parameters(). A missing value is reported by
@@ -559,6 +629,16 @@ check_initialize_inputs <- function(parameters, data) {
       label == \"discard_mortality\")}."
     ))
   }
+  # A Constant curve's proportion is on the natural scale with no bound, so
+  # it is an input, not estimated.
+  check_constant_proportions(
+    dplyr::filter(
+      parameters,
+      .data[["module_type"]] %in% "Constant", .data[["label"]] == "proportion"
+    ),
+    "A {.val Constant} curve is a known selectivity or retention, such as 0
+    for a sex that is never retained."
+  )
 
   # A catch of 0 is left out of the likelihood (initialize_catch()), so an
   # estimated F in that year has nothing in the data to inform it.
@@ -692,6 +772,30 @@ validate_linear_gamma_increment_growth_inputs <- function(growth, n_lengths) {
       population length bins ({.val {n_lengths}}). Recruits enter the
       smallest bins up to it.",
       "i" = check_growth_rows
+    ))
+  }
+  invisible(TRUE)
+}
+
+#' Stop when a proportion given as an input is estimated or outside 0 to 1
+#'
+#' @param rows The parameter rows of 1 label.
+#' @param reason Why the label is an input, for the error message.
+#' @noRd
+check_constant_proportions <- function(rows, reason) {
+  # An estimation_type of NA is constant (initialize_parameters()).
+  is_valid <- rows[["value"]] >= 0 & rows[["value"]] <= 1 &
+    dplyr::coalesce(rows[["estimation_type"]], "constant") == "constant"
+  if (!all(is_valid %in% TRUE)) {
+    label <- rows[["label"]][1]
+    values <- rows[["value"]][!is_valid %in% TRUE]
+    types <- unique(rows[["estimation_type"]][!is_valid %in% TRUE])
+    cli::cli_abort(c(
+      "x" = "{.val {label}} has values {.val {values}} with
+      {.var estimation_type} {.val {types}}.",
+      "i" = paste("It needs constant values between 0 and 1.", reason),
+      "i" = "Find the rows with {.code dplyr::filter(parameters,
+      label == \"{label}\")}."
     ))
   }
   invisible(TRUE)

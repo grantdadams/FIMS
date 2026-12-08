@@ -37,6 +37,19 @@ test_that("`setup_default_Retention()` returns correct outputs for edge cases", 
     object = length_specific[["length"]],
     expected = cal_lengths
   )
+  constant <- setup_default_Retention(
+    cal_frame,
+    fleet = "pot_fleet",
+    module_type = "Constant"
+  )
+  #' @description Test that Constant retention returns 1 proportion of 1 that is not estimated.
+  expect_equal(
+    object = constant[c("module_name", "label", "value", "estimation_type")],
+    expected = tibble::tibble(
+      module_name = "Retention", label = "proportion", value = 1,
+      estimation_type = "constant"
+    )
+  )
 })
 
 ## Error handling ----

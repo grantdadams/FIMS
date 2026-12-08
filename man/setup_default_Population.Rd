@@ -30,7 +30,10 @@ accumulates survivors each year,
 
 \item{proportion_female}{A numeric value or vector (length equal to the
 number of ages) between 0 and 1 specifying the proportion of each age that
-is female, which scales spawning biomass. Default is \code{0.5}.}
+is female, which scales spawning biomass. Default is \code{0.5}. In a
+catch-at-length model with 2 sexes, Population \code{proportion_female} rows
+are instead the proportion of recruits that are female, as 1 value or 1
+per year.}
 }
 \value{
 A tibble of default population configurations, including initial numbers at

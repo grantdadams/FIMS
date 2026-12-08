@@ -146,13 +146,8 @@ model_likelihood <- function(parameters, model_data, model) {
   # sdlog = 0.01)" compares catch with log_catch_expected (the `link`).
   observation_lpdf <- numeric(0)
   for (component in model_data[["likelihoods"]]) {
-    # Log scale for dlnorm, proportions for dmultinom. Population-level data
-    # sets (fleet = NA, such as growth_increment) link to model$population.
-    predicted <- if (is.na(component[["fleet"]])) {
-      model[["population"]][[component[["link"]]]]
-    } else {
-      model[["fleets"]][[component[["fleet"]]]][[component[["link"]]]]
-    }
+    # Log scale for dlnorm, proportions for dmultinom.
+    predicted <- component_predictions(component, model)
     log_density <- do.call(
       likelihood_families[[component[["family"]]]][["lpdf"]],
       c(
@@ -171,6 +166,27 @@ model_likelihood <- function(parameters, model_data, model) {
     nll_components = nll_components,
     observation_lpdf = observation_lpdf
   )
+}
+
+#' The predictions a data set is compared with
+#'
+#' Population-level data sets (fleet = NA, such as growth_increment) link to
+#' model$population. A data set of 1 sex, in a catch-at-length model with 2
+#' sexes, links to that sex's predictions.
+#'
+#' @param component 1 entry of `model_data$likelihoods`.
+#' @param model The predictions from model_predictions().
+#' @noRd
+component_predictions <- function(component, model) {
+  predictions <- if (is.na(component[["fleet"]])) {
+    model[["population"]]
+  } else {
+    model[["fleets"]][[component[["fleet"]]]]
+  }
+  if (utils::hasName(component, "sex") && !is.na(component[["sex"]])) {
+    predictions <- predictions[["by_sex"]][[component[["sex"]]]]
+  }
+  predictions[[component[["link"]]]]
 }
 
 #' A data set's family parameters

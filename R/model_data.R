@@ -921,6 +921,12 @@ catch_at_length_lengths <- function(data) {
 
 #' Read the data and module types the catch-at-length model needs
 #'
+#' With a `sex` column, the model has 2 sexes ("female" and "male") and
+#' reads each sex's life-history rows and data series. Weight at length and
+#' terminal molt rows with `sex` NA apply to a sex with none of its own
+#' (rows_of_sex()). Fleet rows with `sex` NA are a data series of both sexes
+#' together.
+#'
 #' @inheritParams initialize_model_data
 #' @return The model data list (the `model_data` element of initialize_fims()).
 #' @noRd
@@ -945,12 +951,314 @@ initialize_catch_at_length_data <- function(parameters, data) {
   length_edges <- edges_from_lower_edges(lengths)
   length_midpoints <- (length_edges[-1] + length_edges[-length(length_edges)]) / 2
 
+  sexes <- catch_at_length_sexes(data)
+  check_catch_at_length_sexes(parameters, data, sexes)
+  # Each sex's population rows (rows_of_sex()).
+  sex_data <- lapply(sexes, function(sex) {
+    rows_of_sex(
+      data, sex,
+      shared_types = c(
+        "weight_at_length", "terminal_molt_probability_at_length"
+      )
+    )
+  })
+
+  recruitment_rows <- dplyr::filter(
+    parameters, .data[["module_name"]] == "Recruitment"
+  )
+
+  populations <- list(population = list(
+    module_types = list(
+      growth = growth_type,
+      recruitment = module_type(parameters, "Recruitment"),
+      recruitment_process = recruitment_process_type(
+        recruitment_rows[["label"]]
+      )
+    ),
+    sexes = sexes,
+    # 1 element per sex.
+    growth_inputs = lapply(sex_data, function(sex_frame) {
+      growth_modules[[growth_type]][["inputs"]](
+        sex_frame, parameters, length_edges
+      )
+    }),
+    length_edges = length_edges,
+    length_midpoints = length_midpoints,
+    weight_at_length = lapply(
+      sex_data, catch_at_length_weight_at_length, n_years, n_lengths
+    ),
+    terminal_molt_probability = lapply(
+      sex_data, catch_at_length_terminal_molt_probability, n_years, n_lengths
+    ),
+    m_fractions = c(0.62, 0.01, 0.37),
+    fleets = fleet_names
+  ))
+
+  fleets <- lapply(stats::setNames(fleet_names, fleet_names), function(fleet) {
+    initialize_catch_at_length_fleet(
+      data, parameters, fleet, lengths, length_midpoints, sexes
+    )
+  })
+  fleet_likelihoods <- do.call(c, lapply(fleet_names, function(fleet) {
+    initialize_catch_at_length_likelihoods(data, fleet, fleets[[fleet]])
+  }))
+  population_likelihoods <- do.call(c, lapply(seq_along(sexes), function(i) {
+    initialize_population_likelihoods(sex_data[[i]], sexes[i])
+  }))
+
+  list(
+    model_type = "CatchAtLength",
+    n_years = n_years,
+    start_year = get_start_year(data),
+    ages = numeric(0),
+    n_ages = 0L,
+    lengths = lengths,
+    n_lengths = n_lengths,
+    populations = populations,
+    fleets = fleets,
+    likelihoods = c(fleet_likelihoods, population_likelihoods),
+    adreport = FALSE
+  )
+}
+
+#' The sexes of a catch-at-length model
+#'
+#' The sexes in the data's `sex` column, such as "female" and "male". NA when
+#' there is no such column or every value is NA: a model with 1 sex, or with
+#' the sexes together.
+#' @noRd
+catch_at_length_sexes <- function(data) {
+  rows <- get_data(data)
+  if (!"sex" %in% colnames(rows) || all(is.na(rows[["sex"]]))) {
+    return(NA_character_)
+  }
+  sort(unique(stats::na.omit(rows[["sex"]])))
+}
+
+#' Stop when the inputs of a catch-at-length model do not fit its sexes
+#'
+#' Every parameter row of 1 sex must be read by the model. A model with 1 sex
+#' does not split its recruits by sex, and its spawning_biomass_weight, if
+#' given, is a known proportion. With 2 sexes, each sex needs the Population
+#' labels the model reads, growth increments must say whose growth they
+#' measure, the recruits must be split by sex, and spawning biomass needs
+#' each sex's weight. FIMS assumes none of these.
+#' @noRd
+check_catch_at_length_sexes <- function(parameters, data, sexes) {
+  rows <- get_data(data)
+  if (length(sexes) == 1 && !is.na(sexes)) {
+    cli::cli_abort(c(
+      "x" = "{.arg data} has rows of {.var sex} {.val {sexes}} only.",
+      "i" = "A model with 2 sexes needs data of both {.val female} and
+      {.val male}. For a model with 1 sex, give {.var sex} NA.",
+      "i" = "Count the rows with {.code dplyr::count(data, sex)}."
+    ))
+  }
+  parameters <- add_process_columns(parameters)
+  # A parameter row of a sex the model does not have is not read
+  # (parameters_for_sex()).
+  unknown_sexes <- setdiff(
+    stats::na.omit(parameters[["sex"]]), stats::na.omit(sexes)
+  )
+  if (length(unknown_sexes) > 0) {
+    cli::cli_abort(c(
+      "x" = "{.arg parameters} has rows of {.var sex}
+      {.val {unknown_sexes}}, but the data have no rows of
+      {?that sex/those sexes}.",
+      "i" = "The data's {.var sex} column gives the model its sexes. A model
+      with 1 sex needs {.var sex} NA on every parameter row.",
+      "i" = "Count the rows with {.code dplyr::count(parameters, module_name,
+      label, sex)}."
+    ))
+  }
+  values <- dplyr::filter(parameters, is.na(.data[["target_label"]]))
+  is_population <- values[["module_name"]] == "Population"
+  spawning_weights <- dplyr::filter(
+    values,
+    is_population, .data[["label"]] == "spawning_biomass_weight"
+  )
+  spawning_weight_reason <- "It is the share of each sex's mature biomass
+    in spawning biomass, a known value."
+  if (length(sexes) == 1) {
+    # A model with 1 sex does not split its recruits by sex.
+    split_rows <- dplyr::filter(
+      values,
+      is_population,
+      .data[["label"]] %in% c("proportion_female", "logit_proportion_female")
+    )
+    if (nrow(split_rows) > 0) {
+      cli::cli_abort(c(
+        "x" = "{.arg parameters} has {.val {unique(split_rows[['label']])}}
+        rows, but the model has 1 sex.",
+        "i" = "A model with 1 sex does not split its recruits by sex, so the
+        rows would not be read. Remove them, or give the data a {.var sex}
+        column with {.val female} and {.val male}.",
+        "i" = "Find the rows with {.code dplyr::filter(parameters,
+        module_name == \"Population\")}."
+      ))
+    }
+    check_constant_proportions(spawning_weights, spawning_weight_reason)
+    return(invisible(TRUE))
+  }
+  # Each sex reads its own Population rows and the rows both sexes share
+  # (parameters_for_sex()).
+  for (sex in sexes) {
+    sex_labels <- values[["label"]][
+      is_population & values[["sex"]] %in% c(NA, sex)
+    ]
+    missing_labels <- setdiff(catch_at_length_population_labels, sex_labels)
+    if (length(missing_labels) > 0) {
+      cli::cli_abort(c(
+        "x" = "{.val {sex}} has no Population rows of
+        {.val {missing_labels}}.",
+        "i" = "Each sex reads its own rows and the rows with {.var sex} NA.
+        Give {.val {sex}} its own rows, or rows for both sexes.",
+        "i" = "Count the rows with {.code dplyr::filter(parameters,
+        module_name == \"Population\") |> dplyr::count(label, sex)}."
+      ))
+    }
+  }
+  if (any(rows[["type"]] == "growth_increment" & is.na(rows[["sex"]]))) {
+    cli::cli_abort(c(
+      "x" = "{.arg data} has {.val growth_increment} rows with {.var sex}
+      NA, in a model with 2 sexes.",
+      "i" = "Each sex has its own growth, so give each growth increment the
+      sex it was measured on.",
+      "i" = "Find the rows with {.code dplyr::filter(data,
+      type == \"growth_increment\", is.na(sex))}."
+    ))
+  }
+  # The model reads these once for both sexes: F and discard mortality of
+  # each fleet, the recruits and their split by sex, and
+  # max_recruit_length_bin, which is data.
+  shared_labels <- c(
+    "log_Fmort", "discard_mortality", "log_r", "proportion_female",
+    "logit_proportion_female", "max_recruit_length_bin"
+  )
+  shared_by_sex <- dplyr::filter(
+    values,
+    .data[["label"]] %in% shared_labels, !is.na(.data[["sex"]])
+  )
+  if (nrow(shared_by_sex) > 0) {
+    labels <- unique(shared_by_sex[["label"]])
+    cli::cli_abort(c(
+      "x" = "{.val {labels}} {?has/have} rows of 1 sex.",
+      "i" = "The model reads {.val {shared_labels}} for both sexes together,
+      so their rows need {.var sex} NA.",
+      "i" = "Find the rows with {.code dplyr::filter(parameters,
+      label == \"{labels[1]}\", !is.na(sex))}."
+    ))
+  }
+  # A sex's own rows take the place of the shared rows of the same label
+  # (parameters_for_sex()), so shared rows that each sex replaces are not
+  # read. A Data row with sex NA is also read by data of both sexes
+  # together, so Data rows are checked by data set instead
+  # (check_data_rows_read()).
+  unused_shared <- values |>
+    dplyr::filter(.data[["module_name"]] != "Data") |>
+    dplyr::group_by(dplyr::across(dplyr::all_of(
+      c("module_name", "fleet", "label")
+    ))) |>
+    dplyr::filter(
+      is.na(.data[["sex"]]), all(.env[["sexes"]] %in% .data[["sex"]])
+    ) |>
+    dplyr::ungroup()
+  if (nrow(unused_shared) > 0) {
+    labels <- unique(unused_shared[["label"]])
+    cli::cli_abort(c(
+      "x" = "{.val {labels}} {?has/have} rows for both sexes and rows of
+      each sex.",
+      "i" = "Each sex reads its own rows, so the rows with {.var sex} NA are
+      not used. Remove them.",
+      "i" = "Count the rows with {.code dplyr::filter(parameters,
+      label == \"{labels[1]}\") |> dplyr::count(module_name, fleet, sex)}."
+    ))
+  }
+  # The proportion of each year's recruits that are female is 1 Population
+  # parameter shared by both sexes: proportion_female, an input on the
+  # natural scale, or logit_proportion_female, which can be estimated.
+  proportion_labels <- intersect(
+    c("proportion_female", "logit_proportion_female"),
+    values[["label"]][is_population]
+  )
+  if (length(proportion_labels) != 1) {
+    given <- if (length(proportion_labels) == 2) {
+      "both {.val proportion_female} and {.val logit_proportion_female}"
+    } else {
+      "neither {.val proportion_female} nor {.val logit_proportion_female}"
+    }
+    cli::cli_abort(c(
+      "x" = paste(
+        "A model with 2 sexes has", given, "in {.arg parameters}."
+      ),
+      "i" = "It needs 1 of them to split the recruits by sex:
+      {.val proportion_female} (an input between 0 and 1) or
+      {.val logit_proportion_female} (estimated or not), as 1 value or 1 per
+      year, with {.var sex} NA.",
+      "i" = "Find the rows with {.code dplyr::filter(parameters,
+      module_name == \"Population\")}."
+    ))
+  }
+  check_constant_proportions(
+    dplyr::filter(
+      values,
+      is_population, .data[["label"]] == "proportion_female"
+    ),
+    "It is an input on the natural scale. To estimate the proportion of
+    recruits that are female, give {.val logit_proportion_female} instead."
+  )
+  if (!setequal(spawning_weights[["sex"]], sexes)) {
+    found <- spawning_weights[["sex"]]
+    cli::cli_abort(c(
+      "x" = "A model with 2 sexes needs 1 Population
+      {.val spawning_biomass_weight} row for each sex, but has rows of
+      {.var sex} {.val {found}}.",
+      "i" = "Spawning biomass is the sum over sexes of the weight times mature
+      biomass. For mature male biomass, give 1 for males and 0 for females.",
+      "i" = "Find the rows with {.code dplyr::filter(parameters,
+      label == \"spawning_biomass_weight\")}."
+    ))
+  }
+  check_constant_proportions(spawning_weights, spawning_weight_reason)
+  invisible(TRUE)
+}
+
+#' A FIMSFrame with only the rows of 1 sex
+#'
+#' Rows with `sex` NA are of both sexes together. For a sex, rows of
+#' `shared_types` with `sex` NA are kept when that sex has no rows of that
+#' type, so a life-history input given once applies to both sexes. The rows
+#' are filtered in the `data` slot, so the FIMSFrame is not checked again.
+#'
+#' @param data A FIMSFrame.
+#' @param sex A sex, or NA for the rows of both sexes together.
+#' @param shared_types Data types whose rows with `sex` NA apply to each sex.
+#' @noRd
+rows_of_sex <- function(data, sex, shared_types = character(0)) {
+  rows <- get_data(data)
+  if (!"sex" %in% colnames(rows)) {
+    return(data)
+  }
+  keep <- rows[["sex"]] %in% sex
+  if (!is.na(sex)) {
+    own_types <- unique(rows[["type"]][keep])
+    keep <- keep | (is.na(rows[["sex"]]) &
+      rows[["type"]] %in% setdiff(shared_types, own_types))
+  }
+  data@data <- rows[keep, ]
+  data
+}
+
+#' Weight at length of 1 sex, years by length bins
+#'
+#' The model applies 1 weight at length to both maturity stages, so
+#' different immature weights would be dropped with no error.
+#' @noRd
+catch_at_length_weight_at_length <- function(data, n_years, n_lengths) {
   weight_values <- model_weight_at_length(data, maturity = "mature")
   if (length(weight_values) == 0) {
     weight_values <- model_weight_at_length(data)
   }
-  # The model applies 1 weight at length to both stages, so different
-  # immature weights would be dropped with no error.
   immature_weight_values <- model_weight_at_length(data, maturity = "immature")
   if (length(immature_weight_values) > 0 &&
     !isTRUE(all.equal(immature_weight_values, weight_values))) {
@@ -975,12 +1283,18 @@ initialize_catch_at_length_data <- function(parameters, data) {
       get_data(data), type == \"weight_at_length\"), maturity)}."
     ))
   }
-  weight_at_length <- matrix(
+  matrix(
     weight_values,
     nrow = n_years + 1,
     ncol = n_lengths,
     byrow = TRUE
   )
+}
+
+#' Terminal molt probability of 1 sex, years (plus 1) by length bins
+#' @noRd
+catch_at_length_terminal_molt_probability <- function(data, n_years,
+                                                      n_lengths) {
   terminal_molt_values <- model_terminal_molt_probability_at_length(data)
   if (!length(terminal_molt_values) %in% c(n_lengths, (n_years + 1) * n_lengths)) {
     cli::cli_abort(c(
@@ -995,63 +1309,75 @@ initialize_catch_at_length_data <- function(parameters, data) {
       timing)}."
     ))
   }
-  terminal_molt_probability <- matrix(
+  matrix(
     terminal_molt_values,
     nrow = n_years + 1,
     ncol = n_lengths,
     byrow = TRUE
   )
+}
 
-  recruitment_rows <- dplyr::filter(
-    parameters, .data[["module_name"]] == "Recruitment"
+#' A module's type for 1 sex
+#'
+#' A sex's own rows give its type. Otherwise the rows shared by both sexes
+#' (`sex` NA) do. A sex's module uses its own rows and the shared rows
+#' (parameters_for_sex()), so it stops when the 2 are of different types. It
+#' also stops when the module has rows of the other sex only, so a sex is
+#' never given a module by default.
+#' @noRd
+module_type_for_sex <- function(parameters, module_name, fleet, sex) {
+  parameters <- add_process_columns(parameters)
+  rows <- dplyr::filter(
+    parameters,
+    .data[["module_name"]] == .env[["module_name"]],
+    .data[["fleet"]] %in% .env[["fleet"]]
   )
-
-  populations <- list(population = list(
-    module_types = list(
-      growth = growth_type,
-      recruitment = module_type(parameters, "Recruitment"),
-      recruitment_process = recruitment_process_type(recruitment_rows[["label"]])
-    ),
-    growth_inputs = growth_modules[[growth_type]][["inputs"]](
-      data, parameters, length_edges
-    ),
-    length_edges = length_edges,
-    length_midpoints = length_midpoints,
-    weight_at_length = weight_at_length,
-    terminal_molt_probability = terminal_molt_probability,
-    m_fractions = c(0.62, 0.01, 0.37),
-    fleets = fleet_names
-  ))
-
-  fleets <- lapply(stats::setNames(fleet_names, fleet_names), function(fleet) {
-    initialize_catch_at_length_fleet(
-      data, parameters, fleet, lengths, length_midpoints
-    )
-  })
-  fleet_likelihoods <- do.call(c, lapply(fleet_names, function(fleet) {
-    initialize_catch_at_length_likelihoods(data, fleet, fleets[[fleet]])
-  }))
-  population_likelihoods <- initialize_population_likelihoods(data)
-
-  list(
-    model_type = "CatchAtLength",
-    n_years = n_years,
-    start_year = get_start_year(data),
-    ages = numeric(0),
-    n_ages = 0L,
-    lengths = lengths,
-    n_lengths = n_lengths,
-    populations = populations,
-    fleets = fleets,
-    likelihoods = c(fleet_likelihoods, population_likelihoods),
-    adreport = FALSE
+  module_types <- function(type_rows) {
+    unique(stats::na.omit(type_rows[["module_type"]]))
+  }
+  shared_types <- module_types(dplyr::filter(rows, is.na(.data[["sex"]])))
+  own_types <- module_types(
+    dplyr::filter(rows, .data[["sex"]] %in% .env[["sex"]])
   )
+  if (length(own_types) == 0 && length(shared_types) == 0 && nrow(rows) > 0) {
+    other_sexes <- unique(rows[["sex"]])
+    cli::cli_abort(c(
+      "x" = "{.val {module_name}} of {.val {fleet}} has rows of {.var sex}
+      {.val {other_sexes}} but none for {.val {sex}}.",
+      "i" = "Give {.val {sex}} its own rows, or give rows for both sexes
+      with {.var sex} NA.",
+      "i" = "Count the rows with {.code dplyr::filter(parameters,
+      module_name == \"{module_name}\", fleet == \"{fleet}\") |>
+      dplyr::count(sex, module_type)}."
+    ))
+  }
+  if (length(own_types) == 0) {
+    return(shared_types)
+  }
+  if (length(shared_types) > 0 && !identical(own_types, shared_types)) {
+    cli::cli_abort(c(
+      "x" = "{.val {module_name}} of {.val {fleet}} has {.val {sex}} rows of
+      type {.val {own_types}} and rows for both sexes of type
+      {.val {shared_types}}.",
+      "i" = "A sex uses its own rows and the rows both sexes share, so they
+      must be of 1 type. To give 1 sex its own type, give each sex its own
+      rows, with no rows of {.var sex} NA.",
+      "i" = "Count the rows with {.code dplyr::filter(parameters,
+      module_name == \"{module_name}\", fleet == \"{fleet}\") |>
+      dplyr::count(sex, module_type)}."
+    ))
+  }
+  own_types
 }
 
 #' 1 fleet's data and settings for the catch-at-length model
+#'
+#' `series` has 1 element per sex in the fleet's data, with `sex` NA for both
+#' sexes together. Each has its observed length compositions. `index_maturity`
+#' is the maturity stage of every index of the fleet.
 #' @noRd
 initialize_catch_at_length_fleet <- function(data, parameters, fleet, lengths,
-                                             length_midpoints) {
+                                             length_midpoints, sexes) {
   n_years <- get_n_years(data)
   n_lengths <- length(lengths)
   fleet_rows <- dplyr::filter(
@@ -1112,54 +1438,53 @@ initialize_catch_at_length_fleet <- function(data, parameters, fleet, lengths,
   } else {
     n_years
   }
+  n_composition_years <- if (has_catch) n_years else n_index_years
+  # FIMSFrame() allows 1 maturity value for the index rows of a fleet, so
+  # every index of the fleet, of 1 sex or of both, is of that stage, and the
+  # sexes' indices add to the fleet's index.
   index_maturity <- if ("index" %in% data_types) {
     unique(fleet_rows[["maturity"]][fleet_rows[["type"]] == "index"])[1]
   } else {
     NA_character_
   }
 
-  length_comp_series <- list()
-  if ("length_comp" %in% data_types) {
-    composition_rows <- resolve_length_comp_links(
-      dplyr::filter(fleet_rows, .data[["type"]] == "length_comp")
-    )
-    series_links <- unique(stats::na.omit(composition_rows[["resolved_link"]]))
-    check_length_comp_links(
-      series_links, fleet, has_catch, has_catch_retained, has_catch_discarded
-    )
-    n_composition_years <- if (has_catch) n_years else n_index_years
-    for (link_name in series_links) {
-      series_rows <- dplyr::filter(
-        composition_rows, .data[["resolved_link"]] == .env[["link_name"]]
-      ) |>
-        dplyr::filter(.data[["length"]] %in% lengths) |>
-        dplyr::arrange(.data[["timing"]], match(.data[["length"]], lengths))
-      counts <- series_rows |>
-        dplyr::mutate(
-          sample_size = ifelse(
-            .data[["observed"]] == -999, 1,
-            unlist(parse_data_distribution(.data[["uncertainty"]])[["size"]])
-          ),
-          count = ifelse(
-            .data[["unit"]] == "number", .data[["observed"]],
-            .data[["observed"]] * .data[["sample_size"]]
-          )
-        ) |>
-        dplyr::pull(.data[["count"]])
-      check_comp_dimensions(
-        counts, n_composition_years, n_lengths, "length_comp", fleet, series_rows
-      )
-      length_comp_series[[link_name]] <- matrix(
-        missing_to_na(counts), n_composition_years, n_lengths,
-        byrow = TRUE
-      )
-    }
+  series_sexes <- if ("sex" %in% colnames(fleet_rows)) {
+    unique(fleet_rows[["sex"]])
+  } else {
+    NA_character_
   }
+  if ("length_comp" %in% data_types) {
+    composition_links <- resolve_length_comp_links(
+      dplyr::filter(fleet_rows, .data[["type"]] == "length_comp")
+    )[["resolved_link"]]
+    check_length_comp_links(
+      unique(stats::na.omit(composition_links)), fleet, has_catch,
+      has_catch_retained, has_catch_discarded
+    )
+  }
+  series <- lapply(series_sexes, function(sex) {
+    sex_rows <- if ("sex" %in% colnames(fleet_rows)) {
+      dplyr::filter(fleet_rows, .data[["sex"]] %in% .env[["sex"]])
+    } else {
+      fleet_rows
+    }
+    list(
+      sex = sex,
+      length_comp = read_catch_at_length_comps(
+        sex_rows, fleet, lengths, n_composition_years
+      )
+    )
+  })
 
+  module_types_by_sex <- function(module_name) {
+    lapply(sexes, function(sex) {
+      module_type_for_sex(parameters, module_name, fleet, sex)
+    })
+  }
   list(
     module_types = list(
-      selectivity = module_type(parameters, "Selectivity", fleet),
-      retention = module_type(parameters, "Retention", fleet)
+      selectivity = module_types_by_sex("Selectivity"),
+      retention = module_types_by_sex("Retention")
     ),
     has_catch = has_catch,
     has_catch_retained = has_catch_retained,
@@ -1170,10 +1495,52 @@ initialize_catch_at_length_fleet <- function(data, parameters, fleet, lengths,
     observed_index_units = fleet_units(fleet_rows, "index"),
     n_index_years = n_index_years,
     index_maturity = index_maturity,
+    series = series,
     length_bins = lengths,
-    length_bin_midpoints = length_midpoints,
-    length_comp = length_comp_series
+    length_bin_midpoints = length_midpoints
   )
+}
+
+#' The length composition series of 1 fleet's rows of 1 sex, by link
+#' @noRd
+read_catch_at_length_comps <- function(sex_rows, fleet, lengths,
+                                       n_composition_years) {
+  n_lengths <- length(lengths)
+  length_comp_series <- list()
+  if (!"length_comp" %in% sex_rows[["type"]]) {
+    return(length_comp_series)
+  }
+  composition_rows <- resolve_length_comp_links(
+    dplyr::filter(sex_rows, .data[["type"]] == "length_comp")
+  )
+  series_links <- unique(stats::na.omit(composition_rows[["resolved_link"]]))
+  for (link_name in series_links) {
+    series_rows <- dplyr::filter(
+      composition_rows, .data[["resolved_link"]] == .env[["link_name"]]
+    ) |>
+      dplyr::filter(.data[["length"]] %in% lengths) |>
+      dplyr::arrange(.data[["timing"]], match(.data[["length"]], lengths))
+    counts <- series_rows |>
+      dplyr::mutate(
+        sample_size = ifelse(
+          .data[["observed"]] == -999, 1,
+          unlist(parse_data_distribution(.data[["uncertainty"]])[["size"]])
+        ),
+        count = ifelse(
+          .data[["unit"]] == "number", .data[["observed"]],
+          .data[["observed"]] * .data[["sample_size"]]
+        )
+      ) |>
+      dplyr::pull(.data[["count"]])
+    check_comp_dimensions(
+      counts, n_composition_years, n_lengths, "length_comp", fleet, series_rows
+    )
+    length_comp_series[[link_name]] <- matrix(
+      missing_to_na(counts), n_composition_years, n_lengths,
+      byrow = TRUE
+    )
+  }
+  length_comp_series
 }
 
 #' Refuse catch composition observations in years where a fishing fleet has 0
@@ -1221,81 +1588,99 @@ check_zero_catch_compositions <- function(fleet_rows, fleet) {
 }
 
 #' 1 likelihood entry per data set of a fleet in the catch-at-length model
+#'
+#' Each entry has the `sex` of its series (NA for both sexes together), and
+#' the name of a series of 1 sex includes the sex.
 #' @noRd
 initialize_catch_at_length_likelihoods <- function(data, fleet, fleet_data) {
-  fleet_rows <- dplyr::filter(
-    get_data(data), .data[["fleet"]] %in% .env[["fleet"]]
-  )
-  present_types <- unique(fleet_rows[["type"]])
   likelihoods <- list()
+  for (series in fleet_data[["series"]]) {
+    sex <- series[["sex"]]
+    sex_data <- rows_of_sex(data, sex)
+    fleet_rows <- dplyr::filter(
+      get_data(sex_data), .data[["fleet"]] %in% .env[["fleet"]]
+    )
+    series_name <- function(data_type) {
+      make.names(
+        paste(c(fleet, stats::na.omit(sex), data_type), collapse = "_")
+      )
+    }
+    present_types <- unique(fleet_rows[["type"]])
 
-  for (data_type in intersect(
-    c("index", "catch", "catch_retained", "catch_discarded"),
-    present_types
-  )) {
-    observed <- switch(data_type,
-      index = missing_to_na(model_index(data, fleet)),
-      catch = initialize_catch(data, fleet),
-      catch_retained = {
-        values <- missing_to_na(model_catch_retained(data, fleet))
-        values[values %in% 0] <- NA
-        values
-      },
-      catch_discarded = {
-        values <- missing_to_na(model_catch_discarded(data, fleet))
-        values[values %in% 0] <- NA
-        values
-      }
-    )
-    data_type_rows <- dplyr::filter(fleet_rows, .data[["type"]] == data_type)
-    uncertainty <- parse_data_distribution(data_type_rows[["uncertainty"]])
-    likelihood_family <- unique(stats::na.omit(uncertainty[["family"]]))
-    likelihoods[[length(likelihoods) + 1]] <- list(
-      name = make.names(paste(fleet, data_type, sep = "_")),
-      fleet = fleet,
-      data_type = data_type,
-      family = likelihood_family,
-      link = unique(stats::na.omit(uncertainty[["link"]])),
-      observed = observed,
-      parameters = shape_like_observed(
-        likelihood_families[[likelihood_family]][["parameters"]](uncertainty),
-        observed
-      ),
-      # Filled by link_estimated_family_parameters().
-      estimated_parameters = list()
-    )
-  }
-
-  if ("length_comp" %in% present_types) {
-    composition_rows <- resolve_length_comp_links(
-      dplyr::filter(fleet_rows, .data[["type"]] == "length_comp")
-    )
-    for (link_name in names(fleet_data[["length_comp"]])) {
-      observed <- fleet_data[["length_comp"]][[link_name]]
-      series_rows <- dplyr::filter(
-        composition_rows,
-        .data[["resolved_link"]] == .env[["link_name"]],
-        .data[["length"]] %in% fleet_data[["length_bins"]]
-      ) |>
-        dplyr::arrange(
-          .data[["timing"]],
-          match(.data[["length"]], fleet_data[["length_bins"]])
-        )
-      uncertainty <- parse_data_distribution(series_rows[["uncertainty"]])
+    for (data_type in intersect(
+      c("index", "catch", "catch_retained", "catch_discarded"),
+      present_types
+    )) {
+      observed <- switch(data_type,
+        index = missing_to_na(model_index(sex_data, fleet)),
+        catch = initialize_catch(sex_data, fleet),
+        catch_retained = {
+          values <- missing_to_na(model_catch_retained(sex_data, fleet))
+          values[values %in% 0] <- NA
+          values
+        },
+        catch_discarded = {
+          values <- missing_to_na(model_catch_discarded(sex_data, fleet))
+          values[values %in% 0] <- NA
+          values
+        }
+      )
+      data_type_rows <- dplyr::filter(fleet_rows, .data[["type"]] == data_type)
+      uncertainty <- parse_data_distribution(data_type_rows[["uncertainty"]])
       likelihood_family <- unique(stats::na.omit(uncertainty[["family"]]))
       likelihoods[[length(likelihoods) + 1]] <- list(
-        name = make.names(paste(fleet, link_name, sep = "_")),
+        name = series_name(data_type),
         fleet = fleet,
-        data_type = "length_comp",
+        sex = sex,
+        data_type = data_type,
         family = likelihood_family,
-        link = link_name,
+        link = unique(stats::na.omit(uncertainty[["link"]])),
         observed = observed,
         parameters = shape_like_observed(
-          likelihood_families[[likelihood_family]][["parameters"]](uncertainty),
+          likelihood_families[[likelihood_family]][["parameters"]](
+            uncertainty
+          ),
           observed
         ),
+        # Filled by link_estimated_family_parameters().
         estimated_parameters = list()
       )
+    }
+
+    if ("length_comp" %in% present_types) {
+      composition_rows <- resolve_length_comp_links(
+        dplyr::filter(fleet_rows, .data[["type"]] == "length_comp")
+      )
+      for (link_name in names(series[["length_comp"]])) {
+        observed <- series[["length_comp"]][[link_name]]
+        series_rows <- dplyr::filter(
+          composition_rows,
+          .data[["resolved_link"]] == .env[["link_name"]],
+          .data[["length"]] %in% fleet_data[["length_bins"]]
+        ) |>
+          dplyr::arrange(
+            .data[["timing"]],
+            match(.data[["length"]], fleet_data[["length_bins"]])
+          )
+        uncertainty <- parse_data_distribution(series_rows[["uncertainty"]])
+        likelihood_family <- unique(stats::na.omit(uncertainty[["family"]]))
+        likelihoods[[length(likelihoods) + 1]] <- list(
+          name = series_name(link_name),
+          fleet = fleet,
+          sex = sex,
+          data_type = "length_comp",
+          family = likelihood_family,
+          link = link_name,
+          observed = observed,
+          parameters = shape_like_observed(
+            likelihood_families[[likelihood_family]][["parameters"]](
+              uncertainty
+            ),
+            observed
+          ),
+          estimated_parameters = list()
+        )
+      }
     }
   }
   likelihoods
@@ -1377,8 +1762,12 @@ resolve_length_comp_links <- function(composition_rows) {
 }
 
 #' Population-level likelihood entries (fleet = NA, such as growth_increment)
+#'
+#' @param data A FIMSFrame, with only the rows of 1 sex in a model with 2
+#'   sexes (rows_of_sex()).
+#' @param sex The sex, or NA for a model with 1 sex.
 #' @noRd
-initialize_population_likelihoods <- function(data) {
+initialize_population_likelihoods <- function(data, sex = NA_character_) {
   population_rows <- dplyr::filter(
     get_data(data),
     is.na(.data[["fleet"]]),
@@ -1391,8 +1780,12 @@ initialize_population_likelihoods <- function(data) {
   uncertainty <- parse_data_distribution(population_rows[["uncertainty"]])
   likelihood_family <- unique(stats::na.omit(uncertainty[["family"]]))
   list(list(
-    name = "population_growth_increment",
+    name = make.names(paste(
+      c("population", stats::na.omit(sex), "growth_increment"),
+      collapse = "_"
+    )),
     fleet = NA_character_,
+    sex = sex,
     data_type = "growth_increment",
     family = likelihood_family,
     link = unique(stats::na.omit(uncertainty[["link"]])),

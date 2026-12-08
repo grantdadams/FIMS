@@ -592,8 +592,9 @@ growth_modules <- list(
   LinearGammaIncrement = list(
     evaluate = linear_gamma_increment_growth,
     inputs = function(data, parameters, population_edges) {
-      lengths <- catch_at_length_lengths(data)
-      length_edges <- edges_from_lower_edges(lengths)
+      # The data of 1 sex have no length_bin rows, so the length bins come
+      # from the population edges, not from the data.
+      length_edges <- population_edges
       length_midpoints <- (length_edges[-1] +
         length_edges[-length(length_edges)]) / 2
       # Missing increments (-999) keep their rows, so the expected

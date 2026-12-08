@@ -168,7 +168,13 @@ methods::setMethod("get_input", "FIMSFit", function(x) x@input)
 
 #' @return
 #' [get_report()] returns the model report, with every quantity the model
-#' passes to `REPORT()`.
+#' passes to `REPORT()`. A catch-at-length model with 2 sexes adds each sex's
+#' quantities, named `"<quantity>@<sex>"`. Its mortality, selectivity and
+#' growth increments (`mortality_F`, `mortality_M_immature`,
+#' `mortality_M_mature`, `mortality_Z_immature`, `mortality_Z_mature`,
+#' `sum_selectivity`, `growth_increment_expected` and
+#' `log_growth_increment_expected`) are values of 1 sex, so they are reported
+#' by sex only.
 #' @export
 #' @rdname get_FIMSFit
 #' @keywords fit_fims
@@ -318,12 +324,15 @@ methods::setMethod("get_convergence", "FIMSFit", function(x) {
 #' [get_estimates()] returns a tibble of parameter values and their
 #' uncertainties from a fitted model. The `year` column contains calendar
 #' years; the `age` and `length` columns are the ages and length bins
-#' from the data. `age` is `NA` if populations have different ages. `observed`
-#' is `NA` for missing observations. The multinomial and the robust normal
-#' skip a composition year with any missing bin, so `observed` and `estimated`
-#' are `NA` for every bin of that year, and for every year of a fleet without
-#' composition data. The proportions are reported as `agecomp_proportion` and
-#' `lengthcomp_proportion`. A catch-at-length model also reports
+#' from the data. `age` is `NA` if populations have different ages. `sex` is
+#' `"female"` or `"male"` for a parameter, prediction or data set of 1 sex,
+#' and `NA` for both sexes together, a parameter they share, or a model
+#' without sexes. `observed` is `NA` for missing observations. The
+#' multinomial and the robust normal skip a composition year with any missing
+#' bin, so `observed` and `estimated` are `NA` for every bin of that year, and
+#' for every year of a fleet without composition data. The proportions are
+#' reported as `agecomp_proportion` and `lengthcomp_proportion`. A
+#' catch-at-length model also reports
 #' `lengthcomp_retained_proportion`, `lengthcomp_discarded_proportion`,
 #' `lengthcomp_immature_proportion` and `lengthcomp_mature_proportion`.
 #' @export

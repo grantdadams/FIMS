@@ -28,6 +28,47 @@ test_that("`logistic_selectivity()` works with correct inputs", {
     object = FIMS:::logistic_selectivity(4, 4, 1.7),
     expected = 0.5
   )
+  #' @description Test that a logit_asymptote scales the curve by its inverse logit, so an asymptote of 0.3 gives 0.3 times the logistic function of 4.
+  expect_equal(
+    object = FIMS:::logistic_selectivity(
+      40.5, 20.5, 0.2,
+      logit_asymptote = stats::qlogis(0.3)
+    ),
+    expected = 0.3 * stats::plogis(4)
+  )
+})
+
+## Edge handling ----
+test_that("`logistic_selectivity()` returns correct outputs for edge cases", {
+  #' @description Test that `logistic_selectivity()` approaches its asymptote far above the inflection point.
+  expect_equal(
+    object = FIMS:::logistic_selectivity(
+      1000, 20.5, 0.2,
+      logit_asymptote = stats::qlogis(0.3)
+    ),
+    expected = 0.3
+  )
+})
+
+## Error handling ----
+# No built-in errors to test.
+
+# constant_selectivity ----
+## Setup ----
+# No setup required.
+
+## IO correctness ----
+test_that("`constant_selectivity()` works with correct inputs", {
+  #' @description Test that `constant_selectivity()` returns its proportion at every length.
+  expect_equal(
+    object = FIMS:::constant_selectivity(c(25, 30, 35), 0.25),
+    expected = rep(0.25, 3)
+  )
+  #' @description Test that `constant_selectivity()` with a proportion of 0, such as the retention of a sex that is never kept, returns 0 at every length.
+  expect_equal(
+    object = FIMS:::constant_selectivity(c(25, 30, 35), 0),
+    expected = rep(0, 3)
+  )
 })
 
 ## Edge handling ----

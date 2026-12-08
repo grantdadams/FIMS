@@ -110,6 +110,15 @@ test_that("each selectivity type's tape matches plain R", {
       dplyr::bind_rows(selectivity) |>
       expect_tape_matches_plain_r(fims_frame, selectivity_type)
   }
+  # The Logistic asymptote is optional, so the defaults do not have it.
+  #' @description Test that the tape with an estimated Logistic asymptote matches plain R near its starting values.
+  default_parameters |>
+    dplyr::bind_rows(tibble::tibble(
+      module_name = "Selectivity", fleet = "fleet1", module_type = "Logistic",
+      label = "logit_asymptote", value = stats::qlogis(0.8),
+      estimation_type = "fixed_effects"
+    )) |>
+    expect_tape_matches_plain_r(data_4_model, "Logistic with an asymptote")
 })
 
 test_that("each maturity type's tape matches plain R", {

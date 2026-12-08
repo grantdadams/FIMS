@@ -72,6 +72,24 @@ test_that("`setup_default_Selectivity()` works with edge cases", {
   clear()
 })
 
+test_that("`setup_default_Selectivity()` works with edge cases", {
+  result <- setup_default_Selectivity(
+    data = data,
+    fleet = fleet,
+    module_type = "Constant"
+  )
+
+  #' @description Test that Constant returns 1 proportion of 1 that is not estimated.
+  expect_equal(
+    object = result[c("label", "value", "estimation_type")],
+    expected = tibble::tibble(
+      label = "proportion", value = 1, estimation_type = "constant"
+    )
+  )
+
+  clear()
+})
+
 ## Error handling ----
 test_that("`setup_default_Selectivity()` returns correct error messages", {
   #' @description Test that unknown fleet names return expected error.

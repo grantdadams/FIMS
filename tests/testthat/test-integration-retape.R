@@ -169,6 +169,10 @@ test_that("each selectivity type's tape is valid away from the start", {
   # A catch-at-age model gives selectivity ages, so a type by length, which
   # has a `length` argument, is checked in the catch-at-length model.
   for (selectivity_type in names(FIMS:::selectivity_functions)) {
+    # A Constant curve has no estimated parameter, so it has no tape to check.
+    if (selectivity_type == "Constant") {
+      next
+    }
     is_by_length <- "length" %in%
       names(formals(FIMS:::selectivity_functions[[selectivity_type]]))
     fims_frame <- if (is_by_length) cal_frame else data_4_model
@@ -193,6 +197,20 @@ test_that("each selectivity type's tape is valid away from the start", {
       label = selectivity_type
     )
   }
+  # The Logistic asymptote is optional, so the defaults do not have it.
+  retape <- default_parameters |>
+    dplyr::bind_rows(tibble::tibble(
+      module_name = "Selectivity", fleet = "fleet1", module_type = "Logistic",
+      label = "logit_asymptote", value = stats::qlogis(0.8),
+      estimation_type = "fixed_effects"
+    )) |>
+    retape_difference(data_4_model)
+  #' @description Test that the tape with an estimated Logistic asymptote equals a new tape at a perturbed point.
+  expect_retape_matches(
+    retape,
+    nonzero_gradient = "Selectivity.fleet1.logit_asymptote",
+    label = "Logistic with an asymptote"
+  )
 })
 
 test_that("each maturity type's tape is valid away from the start", {

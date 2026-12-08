@@ -118,15 +118,10 @@ redraw_random_effects <- function(parameters, input) {
 draw_observations <- function(model, model_data) {
   draws <- list()
   for (component in model_data[["likelihoods"]]) {
-    predicted <- if (is.na(component[["fleet"]])) {
-      model[["population"]][[component[["link"]]]]
-    } else {
-      model[["fleets"]][[component[["fleet"]]]][[component[["link"]]]]
-    }
     draws[[component[["name"]]]] <- do.call(
       likelihood_families[[component[["family"]]]][["draw"]],
       c(
-        list(component[["observed"]], predicted),
+        list(component[["observed"]], component_predictions(component, model)),
         family_parameters(component, model[["parameters"]])
       )
     )
@@ -137,8 +132,8 @@ draw_observations <- function(model, model_data) {
 #' Put simulated observations into a copy of the model's data tibble
 #'
 #' Each data set's simulated values are matched to its rows by fleet, type,
-#' year, and age, length bin or both. Compositions given as proportions are
-#' returned as proportions of the simulated row total. Values that were
+#' sex, year, and age, length bin or both. Compositions given as proportions
+#' are returned as proportions of the simulated row total. Values that were
 #' missing stay as they were.
 #' @noRd
 write_simulated_data <- function(input, simulated) {
@@ -153,14 +148,27 @@ write_simulated_data <- function(input, simulated) {
     values <- simulated[[component[["name"]]]]
     fleet <- component[["fleet"]]
     data_type <- component[["data_type"]]
+    # A data set of 1 sex has only that sex's rows. A data set of both sexes
+    # together, in a model with 1 or 2 sexes, has the rows with sex NA.
+    is_sex_row <- if ("sex" %in% colnames(data)) {
+      sex <- if (utils::hasName(component, "sex")) component[["sex"]] else NA
+      data[["sex"]] %in% sex
+    } else {
+      TRUE
+    }
     if (is.na(fleet) && data_type == "growth_increment") {
-      is_row <- which(is.na(data[["fleet"]]) & data[["type"]] == "growth_increment")
+      is_row <- which(
+        is.na(data[["fleet"]]) & data[["type"]] == "growth_increment" &
+          is_sex_row
+      )
       rows <- dplyr::slice(data, is_row)
       new_values <- as.vector(values)
       data[["observed"]][is_row] <- dplyr::coalesce(new_values, rows[["observed"]])
       next
     }
-    is_row <- which(data[["fleet"]] %in% fleet & data[["type"]] == data_type)
+    is_row <- which(
+      data[["fleet"]] %in% fleet & data[["type"]] == data_type & is_sex_row
+    )
     if (is_catch_at_length && data_type == "length_comp") {
       resolved <- resolve_length_comp_links(dplyr::slice(data, is_row))
       is_row <- is_row[resolved[["resolved_link"]] %in% component[["link"]]]
