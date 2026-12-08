@@ -346,7 +346,8 @@ check_shared_values <- function(name, value, map_level) {
 #' again from the map that RTMB uses. A parameter with no map entry has 1
 #' level per value. Each row's estimation type follows RTMB too, so a
 #' constant row given a level in the map is estimated. It stops when the map
-#' changes the levels of a parameter with a prior.
+#' changes the levels of a parameter with a prior, or which values of a
+#' process are constant.
 #'
 #' @param input The input to fit_fims(), with the `parameters`, `map` and
 #'   `random` given to RTMB::MakeADFun().
@@ -371,24 +372,33 @@ levels_from_map <- function(input) {
     parameter_table[["rtmb_level"]][rows] <- map_level[position]
   }
   # A prior scores each estimate once, by the levels initialize_fims() set,
-  # so it would not follow a map edited by hand. A process scores every
-  # value, so it gives the same objective however the values are shared.
-  prior_targets <- unlist(lapply(
-    input[["model_data"]][["densities"]],
-    function(density) {
-      if (density[["distribution_type"]] == "prior") density[["target"]]
-    }
-  ))
-  remapped_targets <- purrr::keep(unique(prior_targets), function(target) {
+  # and a process scores the values initialize_fims() set as estimated, so
+  # neither follows a map edited by hand. A process scores every estimated
+  # value, so sharing them in the map does not change it, but holding a
+  # value or estimating a constant one does.
+  densities <- input[["model_data"]][["densities"]]
+  density_type <- purrr::map_chr(densities, "distribution_type")
+  density_target <- purrr::map_chr(densities, "target")
+  prior_targets <- unique(density_target[density_type == "prior"])
+  process_targets <- unique(density_target[density_type == "process"])
+  remapped_priors <- purrr::keep(prior_targets, function(target) {
     rows <- parameter_table[["name"]] == target
     !identical(stored_level[rows], parameter_table[["rtmb_level"]][rows])
   })
+  remapped_processes <- purrr::keep(process_targets, function(target) {
+    rows <- parameter_table[["name"]] == target
+    !identical(
+      is.na(stored_level[rows]), is.na(parameter_table[["rtmb_level"]][rows])
+    )
+  })
+  remapped_targets <- unique(c(remapped_priors, remapped_processes))
   if (length(remapped_targets) > 0) {
     cli::cli_abort(c(
       "x" = "{.code input[[\"map\"]]} was edited for {.val {remapped_targets}},
-      which {?has a prior/have priors}.",
-      "i" = "A prior is scored once per estimate, as {.fn initialize_fims}
-      set them, so it does not follow an edited map.",
+      which {?has a prior or process/have priors or processes}.",
+      "i" = "A prior is scored once per estimate, and a process leaves out its
+      constant values, as {.fn initialize_fims} set them. Neither follows an
+      edited map.",
       "i" = "Share values with the {.var map_group} column, or hold them
       constant with {.var estimation_type} {.val constant}, in the parameter
       tibble. Then run {.fn initialize_fims} again."
