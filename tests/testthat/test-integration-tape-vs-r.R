@@ -389,6 +389,22 @@ test_that("each likelihood family's tape matches plain R", {
 ## Edge handling ----
 # No edge cases to test.
 
+test_that("each depletion type's surplus production tape matches plain R", {
+  # The surplus production model of the tuna data, with every Depletion
+  # parameter estimated, as in test-integration-retape.R.
+  tuna_frame <- FIMSFrame(data_limited_tuna)
+  for (depletion_type in names(FIMS:::depletion_functions)) {
+    #' @description Test that the surplus production tape with each depletion type, every Depletion parameter estimated, matches plain R near its starting values.
+    setup_default_Depletion(tuna_frame, depletion_type) |>
+      dplyr::mutate(
+        estimation_type = dplyr::if_else(
+          label == "log_depletion", estimation_type, "fixed_effects"
+        )
+      ) |>
+      expect_tape_matches_plain_r(tuna_frame, depletion_type)
+  }
+})
+
 ## Error handling ----
 # The comparison has no built-in errors. test-seeded-errors.R shows that it
 # fails for a value fixed on the tape and for a value with no derivative on
