@@ -174,7 +174,7 @@ check_covariate <- function(parameters, formula, family, standardize) {
       {.val year}."
     ))
   }
-  check_covariate_name(parameters, name)
+  check_covariate_name(parameters, name, random[["structure"]])
   if (!inherits(family, "covariate_family")) {
     cli::cli_abort(c(
       "x" = "{.arg family} for {.val {name}} is {.cls {class(family)}}, not a
@@ -204,8 +204,11 @@ check_covariate <- function(parameters, formula, family, standardize) {
 #' a label or fleet already in the model. It is also a variable that a
 #' formula could name, so it cannot be a name FIMS reserves, such as `year`,
 #' or a partition axis.
+#'
+#' @param structure The structure of the covariate's random term ("iid",
+#'   "ar1" or "rw").
 #' @noRd
-check_covariate_name <- function(parameters, name) {
+check_covariate_name <- function(parameters, name, structure) {
   if (!grepl("^[A-Za-z][A-Za-z0-9_]*$", name)) {
     cli::cli_abort(c(
       "x" = "The covariate name {.val {name}} is not valid.",
@@ -245,13 +248,17 @@ check_covariate_name <- function(parameters, name) {
       {.fn add_covariate}."
     ))
   }
-  # A path from the covariate to itself with a lag of 1 is named
-  # <name>_logit_rho (bound_ar1_paths()), which no other path can be named.
-  ar1_name <- paste0(name, "_logit_rho")
-  if (ar1_name %in% sem_path_name(parameters[is_sem_path(parameters), ])) {
+  # The covariate's path to itself (write_covariate()) cannot share the name
+  # of another path, which would be read as the same parameter.
+  path_name <- switch(structure,
+    ar1 = paste0(name, "_logit_rho"),
+    rw = paste0(name, "_rho")
+  )
+  if (!is.null(path_name) &&
+    path_name %in% sem_path_name(parameters[is_sem_path(parameters), ])) {
     cli::cli_abort(c(
-      "x" = "{.val {ar1_name}} is already the name of an SEM path.",
-      "i" = "The AR1 path of the covariate {.val {name}} would have this
+      "x" = "{.val {path_name}} is already the name of an SEM path.",
+      "i" = "The path of the covariate {.val {name}} to itself would have this
       name. Give the covariate another name, in the data and in
       {.fn add_covariate}.",
       "i" = "Print the paths with {.fn get_sem}."

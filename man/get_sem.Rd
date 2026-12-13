@@ -16,16 +16,32 @@ The path text, invisibly.
 Prints each path in the text form of \code{\link[=add_sem]{add_sem()}}, \verb{from -> to, lag, name},
 in the order of the parameter tibble, with a path fixed at a value as
 \verb{from -> to, lag, NA, value}. Each node with no path follows on a line of
-its own. The text includes the paths from a node to itself that
-\code{\link[=add_covariate]{add_covariate()}} and \code{\link[=add_sem]{add_sem()}} write for AR1 covariates and random
-walks. \code{\link[=add_sem]{add_sem()}} refuses those on a tibble that already has them, so
-remove their lines before reading the text back. An AR1 path is named
-\verb{<label>_logit_rho}, its label in \code{\link[=get_estimates]{get_estimates()}}. When it is fixed, its
-value is printed as rho, not on the logit scale.
+its own. An AR1 path is named \verb{<label>_logit_rho}, its label in
+\code{\link[=get_estimates]{get_estimates()}}, so the AR1 paths of \code{log_q[survey1]} and
+\code{log_q[fleet1]} are both printed as \code{log_q_logit_rho}. A fixed AR1 path's
+value is printed as rho, not on the logit scale, to 15 significant
+digits. When \code{logit_rho} is beyond about -37 or 37, rho rounds to -1 or 1,
+which \code{\link[=add_sem]{add_sem()}} refuses.
 }
 \details{
+To read the text back with \code{\link[=add_sem]{add_sem()}}, onto a tibble made by the same
+calls to \code{\link[=add_covariate]{add_covariate()}} and \code{\link[=add_process]{add_process()}}, replace each line of a
+path that FIMS writes itself with the node alone:
+\itemize{
+\item The path of an \code{ar1(1 | year)} or \code{rw(1 | year)} covariate to itself,
+such as \verb{SST -> SST, 1, SST_logit_rho}. \code{\link[=add_covariate]{add_covariate()}} wrote it.
+\item The path of a random walk process to itself, such as
+\verb{log_q[survey1] -> log_q[survey1], 1, NA, 1}. \code{\link[=add_sem]{add_sem()}} writes it
+when it reads the node.
+}
+
+\code{\link[=add_sem]{add_sem()}} refuses these lines, as their paths are already in the SEM.
+Keep every other line, including an AR1 path written in \code{\link[=add_sem]{add_sem()}} for a
+process with \code{(1 | year)}, such as
+\verb{log_q[survey1] -> log_q[survey1], 1, log_q_logit_rho}.
+
 The text does not carry a starting value back, only the value of a fixed
-path. When the line of a fixed AR1 covariate path is removed, the path is
+path. When the line of a fixed AR1 covariate path is replaced, the path is
 estimated again from rho = 0. To fix it again, set its row, with label
 \code{logit_rho} and the covariate's name in \code{target_label}, to
 \code{value = logit(-1, 1, rho)} and \code{estimation_type = "constant"}.

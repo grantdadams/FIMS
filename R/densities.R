@@ -51,24 +51,29 @@ prior_densities <- function(parameter_table) {
     .data[["distribution_type"]] %in% "prior",
     !is.na(.data[["target_label"]])
   )
+  # The target is named as in the model, after its fleet or transition, such
+  # as SEM.SexChange.inflection_point_logit_rho for a transition's AR1 path.
+  prior_owner <- parameter_owner(prior_rows)
   groups <- dplyr::distinct(
-    prior_rows, .data[["module_name"]], .data[["fleet"]], .data[["target_label"]]
+    dplyr::mutate(prior_rows, owner = prior_owner),
+    .data[["module_name"]], .data[["owner"]], .data[["target_label"]]
   )
   lapply(seq_len(nrow(groups)), function(group) {
     module_name <- groups[["module_name"]][group]
-    fleet <- groups[["fleet"]][group]
+    owner <- groups[["owner"]][group]
     target_label <- groups[["target_label"]][group]
-    target <- if (is.na(fleet)) {
+    target <- if (is.na(owner)) {
       paste(module_name, target_label, sep = ".")
     } else {
-      paste(module_name, fleet, target_label, sep = ".")
+      paste(module_name, owner, target_label, sep = ".")
     }
     target_rows <- dplyr::filter(parameter_table, .data[["name"]] == target)
     if (nrow(target_rows) == 0) {
       cli::cli_abort(c(
         "x" = "The prior on {.val {target}} has no target in the model.",
         "i" = "A prior's {.var target_label} names a parameter of the same
-        module and fleet. {.fn add_priors} writes priors and checks the name.",
+        module and fleet or transition. {.fn add_priors} writes priors and
+        checks the name.",
         "i" = "Find the prior rows with {.code dplyr::filter(parameters,
         distribution_type == \"prior\")}."
       ))
@@ -85,7 +90,7 @@ prior_densities <- function(parameter_table) {
     rows <- dplyr::filter(
       prior_rows,
       .data[["module_name"]] == .env[["module_name"]],
-      .data[["fleet"]] %in% .env[["fleet"]],
+      .env[["prior_owner"]] %in% .env[["owner"]],
       .data[["target_label"]] == .env[["target_label"]]
     )
     name_of <- function(label) rows[["name"]][rows[["label"]] == label][1]

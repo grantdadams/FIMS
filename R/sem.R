@@ -46,7 +46,10 @@
 #' prior on an AR1 path (rule 3) is on the logit scale. It names the node's
 #' fleet when the node has 1, such as
 #' `add_priors(parameters, log_q_logit_rho ~ normal(0, 1),
-#' module_name = "SEM", fleet = "survey1")`.
+#' module_name = "SEM", fleet = "survey1")`. The AR1 path of a transition's
+#' process needs only `module_name = "SEM"`, as [add_priors()] does not
+#' take a transition. So when more than 1 transition has an AR1 path on the
+#' same label, those paths cannot take a prior yet.
 #'
 #' Paths are written as in the dsem package, 1 per line:
 #' `from -> to, lag, name`. Unlike dsem, a path has only `->`. There are no
@@ -110,8 +113,10 @@
 #'    value the year before, and has no effect in its first year. A path has
 #'    no effect in year t when `from` has no value in year t - k, such as
 #'    before its first year.
-#' 6. Each combination of `from`, `to` and `lag` is given once, and each
-#'    name is used once.
+#' 6. Each combination of `from`, `to` and `lag` is given once. Each path
+#'    name is used once, except that an AR1 path is named by its node's
+#'    label. So the AR1 paths of `log_q[survey1]` and `log_q[fleet1]` are
+#'    both `log_q_logit_rho`, 2 parameters told apart by their fleets.
 #'
 #' Use [get_sem()] to print the paths.
 #'
@@ -158,10 +163,25 @@ add_sem <- function(parameters, model) {
     ),
     dplyr::coalesce(paths[["start"]], 0),
     dplyr::if_else(is_fixed, "constant", "fixed_effects")
-  ) |>
-    bound_ar1_paths(parameters)
-  check_sem_paths(parameters, path_rows)
-  dplyr::bind_rows(parameters, path_rows)
+  )
+  # A path given twice is refused first, so a random walk's own line read
+  # back from get_sem() is not mistaken for an AR1 path that starts at 1.
+  check_repeated_paths(parameters, path_rows)
+  ar1_rows <- bound_ar1_paths(path_rows, parameters)
+  check_path_names(parameters, ar1_rows)
+  given_name <- path_rows[["label"]]
+  is_renamed <- ar1_rows[["label"]] %in% "logit_rho" &
+    path_rows[["estimation_type"]] != "constant" &
+    given_name != flat_label(ar1_rows)
+  if (any(is_renamed)) {
+    cli::cli_inform(c(
+      "i" = "A path from a node to itself with a lag of 1 is an AR1
+      correlation, estimated as {.val logit_rho} between -1 and 1, as in
+      {.fn add_process}. {.val {given_name[is_renamed]}} {?is/are} named
+      {.val {flat_label(ar1_rows)[is_renamed]}}."
+    ))
+  }
+  dplyr::bind_rows(parameters, ar1_rows)
 }
 
 #' Write each path from a node to itself with a lag of 1 as an AR1 path
@@ -180,23 +200,23 @@ bound_ar1_paths <- function(path_rows, parameters) {
   if (!any(is_ar1)) {
     return(path_rows)
   }
+  start <- path_rows[["value"]][is_ar1]
+  is_outside <- abs(start) >= 1
+  if (any(is_outside)) {
+    cli::cli_abort(c(
+      "x" = "The path from {.val {path_rows[['from']][is_ar1][is_outside]}}
+      to itself with a lag of 1 starts at {.val {start[is_outside]}}.",
+      "i" = "This path is an AR1 correlation, rho, which is between -1 and
+      1. Give a starting value between -1 and 1.",
+      "i" = "For a random walk, use {.code rw(1 | year)} in
+      {.fn add_covariate} or {.fn add_process}."
+    ))
+  }
   nodes <- sem_node_table(parameters)
   node_row <- match(path_rows[["from"]][is_ar1], nodes[["node"]])
   node_label <- nodes[["label"]][node_row]
   owner <- nodes[["owner"]][node_row]
   is_transition <- nodes[["module_name"]][node_row] %in% "Transition"
-  ar1_name <- paste0(node_label, "_logit_rho")
-  given_name <- path_rows[["label"]][is_ar1]
-  is_renamed <- path_rows[["estimation_type"]][is_ar1] != "constant" &
-    given_name != ar1_name
-  if (any(is_renamed)) {
-    cli::cli_inform(c(
-      "i" = "A path from a node to itself with a lag of 1 is an AR1
-      correlation, estimated as {.val logit_rho} between -1 and 1, as in
-      {.fn add_process}. {.val {given_name[is_renamed]}} {?is/are} named
-      {.val {ar1_name[is_renamed]}}."
-    ))
-  }
   path_rows[["label"]][is_ar1] <- "logit_rho"
   path_rows[["target_label"]][is_ar1] <- node_label
   path_rows[["fleet"]][is_ar1] <- dplyr::if_else(
@@ -217,15 +237,29 @@ bound_ar1_paths <- function(path_rows, parameters) {
 #' Prints each path in the text form of [add_sem()], `from -> to, lag, name`,
 #' in the order of the parameter tibble, with a path fixed at a value as
 #' `from -> to, lag, NA, value`. Each node with no path follows on a line of
-#' its own. The text includes the paths from a node to itself that
-#' [add_covariate()] and [add_sem()] write for AR1 covariates and random
-#' walks. [add_sem()] refuses those on a tibble that already has them, so
-#' remove their lines before reading the text back. An AR1 path is named
-#' `<label>_logit_rho`, its label in [get_estimates()]. When it is fixed, its
-#' value is printed as rho, not on the logit scale.
+#' its own. An AR1 path is named `<label>_logit_rho`, its label in
+#' [get_estimates()], so the AR1 paths of `log_q[survey1]` and
+#' `log_q[fleet1]` are both printed as `log_q_logit_rho`. A fixed AR1 path's
+#' value is printed as rho, not on the logit scale, to 15 significant
+#' digits. When `logit_rho` is beyond about -37 or 37, rho rounds to -1 or 1,
+#' which [add_sem()] refuses.
+#'
+#' To read the text back with [add_sem()], onto a tibble made by the same
+#' calls to [add_covariate()] and [add_process()], replace each line of a
+#' path that FIMS writes itself with the node alone:
+#' - The path of an `ar1(1 | year)` or `rw(1 | year)` covariate to itself,
+#'   such as `SST -> SST, 1, SST_logit_rho`. [add_covariate()] wrote it.
+#' - The path of a random walk process to itself, such as
+#'   `log_q[survey1] -> log_q[survey1], 1, NA, 1`. [add_sem()] writes it
+#'   when it reads the node.
+#'
+#' [add_sem()] refuses these lines, as their paths are already in the SEM.
+#' Keep every other line, including an AR1 path written in [add_sem()] for a
+#' process with `(1 | year)`, such as
+#' `log_q[survey1] -> log_q[survey1], 1, log_q_logit_rho`.
 #'
 #' The text does not carry a starting value back, only the value of a fixed
-#' path. When the line of a fixed AR1 covariate path is removed, the path is
+#' path. When the line of a fixed AR1 covariate path is replaced, the path is
 #' estimated again from rho = 0. To fix it again, set its row, with label
 #' `logit_rho` and the covariate's name in `target_label`, to
 #' `value = logit(-1, 1, rho)` and `estimation_type = "constant"`.
@@ -374,27 +408,25 @@ parse_sem_line <- function(line) {
     ))
   }
   # A path from a node to itself with a lag of 1 is an AR1 correlation,
-  # estimated as logit_rho (bound_ar1_paths()). Its starting value is rho,
-  # and the SEM reads only these paths on the logit scale.
+  # estimated as logit_rho and named <label>_logit_rho (bound_ar1_paths()),
+  # so no other path can have a name like it.
   is_ar1 <- arrow[1] == arrow[2] && lag == 1
-  if (is_ar1 && !is.na(start) && abs(start) >= 1) {
-    cli::cli_abort(c(
-      "x" = "The path {.val {line}} from a node to itself with a lag of 1
-      starts at {.val {start}}.",
-      "i" = "This path is an AR1 correlation, rho, which is between -1 and
-      1. Give a starting value between -1 and 1.",
-      "i" = "For a random walk, use {.code rw(1 | year)} in
-      {.fn add_covariate} or {.fn add_process}."
-    ))
-  }
   if (!is_ar1 && !is.na(name) && grepl("logit_rho$", name)) {
+    hint <- if (arrow[1] == arrow[2]) {
+      "A path from a node to itself with a lag of {lag} is not an AR1
+      correlation. Only a lag of 1 is, so give this path another name."
+    } else {
+      "Give this path another name. For the AR1 correlation of a node,
+      write a path from the node to itself with a lag of 1, or use
+      {.code ar1(1 | year)} in {.fn add_covariate}."
+    }
     cli::cli_abort(c(
       "x" = "The path name {.val {name}} ends in {.val logit_rho}.",
-      "i" = "FIMS names only an AR1 correlation, a path from a node to
-      itself with a lag of 1, {.val <label>_logit_rho}, as it is estimated
-      on the logit scale. Give the path another name.",
-      "i" = "For an AR1 covariate, use {.code ar1(1 | year)} in
-      {.fn add_covariate}."
+      "i" = "FIMS gives this ending only to an AR1 correlation, a path from a
+      node to itself with a lag of 1, as it is estimated on the logit
+      scale.",
+      "i" = hint,
+      "i" = "Print the paths so far with {.fn get_sem}."
     ))
   }
   tibble::tibble(
@@ -402,12 +434,12 @@ parse_sem_line <- function(line) {
   )
 }
 
-#' Stop for a path that is given twice or a name that is used twice
+#' Stop for a path that is given twice
 #'
 #' @param parameters The parameter tibble, with the SEM rows so far.
 #' @param path_rows The new path rows.
 #' @noRd
-check_sem_paths <- function(parameters, path_rows) {
+check_repeated_paths <- function(parameters, path_rows) {
   existing <- dplyr::filter(parameters, is_sem_path(parameters))
   key <- function(rows) paste(rows[["from"]], rows[["to"]], rows[["lag"]])
   new_keys <- key(path_rows)
@@ -426,8 +458,19 @@ check_sem_paths <- function(parameters, path_rows) {
       "i" = "Print the paths with {.fn get_sem}."
     ))
   }
-  # An AR1 path is named by its node, such as SST_logit_rho or
-  # survey1.log_q_logit_rho, as its parameter is.
+  invisible(TRUE)
+}
+
+#' Stop for a path name that is used twice
+#'
+#' An AR1 path is named by its node, such as `SST_logit_rho` or
+#' `survey1.log_q_logit_rho`, as its parameter is. So the AR1 paths of
+#' `log_q[survey1]` and `log_q[fleet1]` have different names.
+#'
+#' @inheritParams check_repeated_paths
+#' @noRd
+check_path_names <- function(parameters, path_rows) {
+  existing <- dplyr::filter(parameters, is_sem_path(parameters))
   new_names <- sem_path_name(path_rows)
   reused <- new_names %in% sem_path_name(existing) | duplicated(new_names)
   if (any(reused)) {
@@ -634,7 +677,8 @@ join_sem_node <- function(parameters, node) {
   path <- sem_path_rows(
     node, node, 1, paste0(sem_label_part(node), "_rho"), 1, "constant"
   )
-  check_sem_paths(parameters, path)
+  check_repeated_paths(parameters, path)
+  check_path_names(parameters, path)
   dplyr::bind_rows(parameters, path)
 }
 
@@ -677,7 +721,8 @@ sem_density_spec <- function(parameter_table) {
     c(node, sem_node_cells(parameter_table, node))
   })
   node_names <- vapply(nodes, `[[`, character(1), "node")
-  paths <- sem_paths(parameter_table, node_names)
+  is_random_walk <- vapply(nodes, `[[`, character(1), "structure") == "rw"
+  paths <- sem_paths(parameter_table, node_names, node_names[is_random_walk])
   cells <- tibble::tibble(
     node = rep(seq_along(nodes), vapply(nodes, function(node) {
       length(node[["cell_years"]])
@@ -691,7 +736,8 @@ sem_density_spec <- function(parameter_table) {
   # An AR1 path is estimated as logit_rho, from a node to itself with a lag
   # of 1 (bound_ar1_paths(), write_covariate()).
   is_logit_rho <- paths[["label"]] %in% "logit_rho"
-  is_ar1 <- is_logit_rho & paths[["from"]] == paths[["to"]]
+  is_ar1 <- is_logit_rho & paths[["from"]] == paths[["to"]] &
+    paths[["lag"]] == 1
   stationary_cell <- integer(0)
   stationary_path <- integer(0)
   for (path in seq_len(nrow(paths))) {
@@ -775,17 +821,22 @@ sem_node_cells <- function(parameter_table, node) {
 #' The checks of add_sem() run again here, as the tibble can be edited by
 #' hand. 2 paths with the same name would be read as 1 parameter, and 2
 #' paths on the same pair of cells would be summed into 1 entry of the
-#' template, with no message.
+#' template, with no message. A path from a node to itself with a lag of 1
+#' that is not a logit_rho row would be scored with no bounds and without
+#' the stationary first year.
 #'
 #' @param parameter_table The parameter table.
 #' @param node_names The names of the nodes.
+#' @param random_walks The names of the nodes that are random walks.
 #' @return A tibble with 1 row per path: its flat `name`, tibble `label`,
-#'   `from`, `to` and `lag`.
+#'   `from`, `to`, `lag`, `value` and `estimation_type`.
 #' @noRd
-sem_paths <- function(parameter_table, node_names) {
+sem_paths <- function(parameter_table, node_names, random_walks) {
   paths <- parameter_table |>
     dplyr::filter(is_sem_path(parameter_table)) |>
-    dplyr::select(dplyr::all_of(c("name", "label", "from", "to", "lag")))
+    dplyr::select(dplyr::all_of(c(
+      "name", "label", "from", "to", "lag", "value", "estimation_type"
+    )))
   unknown <- setdiff(c(paths[["from"]], paths[["to"]]), node_names)
   if (length(unknown) > 0) {
     cli::cli_abort(c(
@@ -823,6 +874,37 @@ sem_paths <- function(parameter_table, node_names) {
       "x" = "The SEM path{?s} {.val {paths[['name']][repeated]}} {?repeats/repeat}
       the from, to and lag of another path.",
       "i" = "Give each combination of from, to and lag once.",
+      "i" = "Print the paths with {.fn get_sem}."
+    ))
+  }
+  # add_sem() and add_covariate() write a path from a node to itself with a
+  # lag of 1 as a logit_rho row (bound_ar1_paths()), except a random walk's
+  # path, which is fixed at 1.
+  is_self_lag_1 <- paths[["from"]] == paths[["to"]] & paths[["lag"]] %in% 1
+  is_logit_rho <- paths[["label"]] %in% "logit_rho"
+  is_random_walk_path <- paths[["to"]] %in% random_walks &
+    paths[["estimation_type"]] %in% "constant" & paths[["value"]] %in% 1
+  is_unbounded <- is_self_lag_1 & !is_logit_rho & !is_random_walk_path
+  if (any(is_unbounded)) {
+    cli::cli_abort(c(
+      "x" = "The SEM path{?s} {.val {paths[['name']][is_unbounded]}}
+      {?goes/go} from a node to itself with a lag of 1 but {?is/are} not
+      labeled {.val logit_rho}.",
+      "i" = "This path is an AR1 correlation. {.fn add_sem} labels it
+      {.val logit_rho}, with the node's label in {.var target_label}, so rho
+      is between -1 and 1 and the node's first year has the stationary SD.
+      Remove the row and write the path again with {.fn add_sem}.",
+      "i" = "Print the paths with {.fn get_sem}."
+    ))
+  }
+  is_misplaced <- is_logit_rho & !is_self_lag_1
+  if (any(is_misplaced)) {
+    cli::cli_abort(c(
+      "x" = "The SEM path{?s} {.val {paths[['name']][is_misplaced]}}
+      {?is/are} labeled {.val logit_rho} but {?does/do} not go from a node to
+      itself with a lag of 1.",
+      "i" = "Only an AR1 path, from a node to itself with a lag of 1, is
+      labeled {.val logit_rho}. Give the row another label.",
       "i" = "Print the paths with {.fn get_sem}."
     ))
   }

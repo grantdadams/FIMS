@@ -569,6 +569,20 @@ prior_target_rows <- function(parameters, target, module_name, fleet) {
   }
   check_target_rows(parameters, is_target, target, module_name, fleet)
   # A transition is found by its name, which add_priors() does not take yet.
+  # So it cannot pick 1 transition's SEM path when more than 1 has the label.
+  target_transitions <- unique(stats::na.omit(
+    parameter_owner(parameters)[is_target & is.na(parameters[["fleet"]])]
+  ))
+  if (length(target_transitions) > 1) {
+    cli::cli_abort(c(
+      "x" = "{.val {target}} is in more than 1 transition:
+      {.val {target_transitions}}.",
+      "i" = "{.fn add_priors} does not take a transition yet, so it cannot
+      put a prior on 1 of them. Estimate them with no prior.",
+      "i" = "List them with {.code dplyr::distinct(parameters, module_name,
+      transition_name, label, target_label)}."
+    ))
+  }
   if (module_name == "Transition") {
     cli::cli_abort(c(
       "x" = "Priors on transition parameters are a later stage.",
@@ -838,8 +852,20 @@ check_target_rows <- function(parameters, is_target, target, module_name,
                               fleet) {
   if (!any(is_target)) {
     where <- if (is.na(fleet)) module_name else c(module_name, fleet)
+    # An SEM path, such as the AR1 path log_q_logit_rho, is in module SEM,
+    # not in its node's module.
+    other_modules <- unique(parameters[["module_name"]][
+      flat_label(parameters) %in% target
+    ])
+    found <- if (length(other_modules) > 0) {
+      cli::format_inline(
+        "{.val {target}} is in module {.val {other_modules}}. Give that
+        {.arg module_name}."
+      )
+    }
     cli::cli_abort(c(
       "x" = "There are no {.val {target}} rows for {.val {where}}.",
+      "i" = found,
       "i" = "Check the label, {.arg module_name} and {.arg fleet}, e.g., with
       {.code dplyr::distinct(parameters, module_name, fleet, label)}."
     ))
