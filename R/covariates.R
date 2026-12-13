@@ -39,14 +39,18 @@
 #'    variation: `(1 | year)` for independent (iid) values around a mean,
 #'    `ar1(1 | year)` for an AR1 process around a mean, or `rw(1 | year)` for
 #'    a random walk. Effects of other covariates go in [add_sem()].
-#' 3. An AR1 covariate has a path to itself with a lag of 1. Its row is
-#'    labeled `logit_rho`, with the covariate's name in `target_label`, as
-#'    for an AR1 process from [add_process()]. So rho is estimated on the
-#'    logit scale, and rho = `inv_logit(-1, 1, logit_rho)` is between -1
-#'    and 1. It starts at rho = 0 and is reported as `<name>_logit_rho` by
-#'    [get_estimates()], on the logit scale. A random walk has the path
-#'    fixed at 1, named `<name>_rho`, and its first year is a fixed effect
-#'    with no density, as in [add_process()].
+#' 3. An AR1 covariate has a path to itself with a lag of 1, the AR1 path of
+#'    [add_sem()]. Its row has `module_name` "SEM" and is labeled
+#'    `logit_rho`, with the covariate's name in `target_label`, as for an
+#'    AR1 process from [add_process()]. So rho is estimated on the logit
+#'    scale, and rho = `inv_logit(-1, 1, logit_rho)` is between -1 and 1. It
+#'    starts at rho = 0 and is reported as `<name>_logit_rho` by
+#'    [get_estimates()]. A prior on it is on the logit scale, such as
+#'    `add_priors(parameters, SST_logit_rho ~ normal(0, 1),
+#'    module_name = "SEM")`. Its first year has the stationary SD of an AR1
+#'    process, given its other parents. A random walk has the path fixed at
+#'    1, named `<name>_rho`, and its first year is a fixed effect with no
+#'    density, as in [add_process()].
 #' 4. Its mean is its `expected_mean` row (none for a random walk), and the
 #'    log of its SD given its parents is its `log_sd` row. Each has the
 #'    covariate's name in `target_label`. The mean starts at 0 and the SD at
@@ -239,6 +243,18 @@ check_covariate_name <- function(parameters, name) {
       {.val SST_log_sd}.",
       "i" = "Give the covariate another name, in the data and in
       {.fn add_covariate}."
+    ))
+  }
+  # A path from the covariate to itself with a lag of 1 is named
+  # <name>_logit_rho (bound_ar1_paths()), which no other path can be named.
+  ar1_name <- paste0(name, "_logit_rho")
+  if (ar1_name %in% sem_path_name(parameters[is_sem_path(parameters), ])) {
+    cli::cli_abort(c(
+      "x" = "{.val {ar1_name}} is already the name of an SEM path.",
+      "i" = "The AR1 path of the covariate {.val {name}} would have this
+      name. Give the covariate another name, in the data and in
+      {.fn add_covariate}.",
+      "i" = "Print the paths with {.fn get_sem}."
     ))
   }
   if (name %in% c(parameters[["label"]], parameters[["fleet"]])) {

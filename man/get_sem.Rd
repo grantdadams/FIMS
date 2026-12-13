@@ -19,9 +19,16 @@ in the order of the parameter tibble, with a path fixed at a value as
 its own. The text includes the paths from a node to itself that
 \code{\link[=add_covariate]{add_covariate()}} and \code{\link[=add_sem]{add_sem()}} write for AR1 covariates and random
 walks. \code{\link[=add_sem]{add_sem()}} refuses those on a tibble that already has them, so
-remove their lines before reading the text back. An AR1 covariate's path
-is named \verb{<name>_logit_rho}, its label in \code{\link[=get_estimates]{get_estimates()}}. When it is
-fixed, its value is printed as rho, not on the logit scale.
+remove their lines before reading the text back. An AR1 path is named
+\verb{<label>_logit_rho}, its label in \code{\link[=get_estimates]{get_estimates()}}. When it is fixed, its
+value is printed as rho, not on the logit scale.
+}
+\details{
+The text does not carry a starting value back, only the value of a fixed
+path. When the line of a fixed AR1 covariate path is removed, the path is
+estimated again from rho = 0. To fix it again, set its row, with label
+\code{logit_rho} and the covariate's name in \code{target_label}, to
+\code{value = logit(-1, 1, rho)} and \code{estimation_type = "constant"}.
 }
 \examples{
 \dontrun{

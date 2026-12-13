@@ -31,10 +31,15 @@ mean, or minus its first year's value for a random walk. \eqn{P} holds the
 path coefficients, and the diagonal of \eqn{D} holds each node's SD. So
 \eqn{x} has the precision
 \deqn{Q = (I - P)^T D^{-2} (I - P).}
+This is the density of dsem, except in the first year of a node with an
+AR1 path (rule 4).
 
 Each path is a row of the parameter tibble with \code{module_name} "SEM", its
 name as the \code{label}, and \code{from}, \code{to} and \code{lag} columns. So
-\code{\link[=add_priors]{add_priors()}} puts a prior on a path with \code{module_name = "SEM"}.
+\code{\link[=add_priors]{add_priors()}} puts a prior on a path with \code{module_name = "SEM"}. The
+prior on an AR1 path (rule 3) is on the logit scale. It names the node's
+fleet when the node has 1, such as
+\code{add_priors(parameters, log_q_logit_rho ~ normal(0, 1), module_name = "SEM", fleet = "survey1")}.
 
 Paths are written as in the dsem package, 1 per line:
 \verb{from -> to, lag, name}. Unlike dsem, a path has only \verb{->}. There are no
@@ -53,8 +58,8 @@ year in \code{\link[=get_estimates]{get_estimates()}}, the year the recruits ent
 starts with a letter and has only letters, numbers and \verb{_}. The
 coefficient starts at 0 and is estimated. A 4th field is its starting
 value. With \code{NA} as the name, the path is fixed at its starting value,
-such as \verb{SST -> log_devs, 0, NA, 0.5}. \code{logit_rho} is reserved for the
-path of an AR1 covariate (\code{\link[=add_covariate]{add_covariate()}}).
+such as \verb{SST -> log_devs, 0, NA, 0.5}. Only an AR1 path (rule 3) has a
+name that ends in \code{logit_rho}.
 \item A coefficient is the change in \code{to} for a change of 1 in \code{from}, on the
 scales in \code{\link[=get_estimates]{get_estimates()}}.
 \item A line with only a node puts the node in the SEM with no path.
@@ -75,14 +80,27 @@ density is not added, and its mean and SD are the node's mean and SD.
 A random walk process becomes a path from the node to itself with a
 lag of 1, named after the node and \verb{_rho}, such as \code{log_q_survey1_rho},
 and fixed at 1.
-\item An AR1 process is not a node, because its rho has bounds and its first
-year has the stationary SD. Give the process \code{(1 | year)} instead, and
-write the path from the node to itself, such as
-\verb{log_q[survey1] -> log_q[survey1], 1, rho_q}. A path written here has
-no bounds, unlike the \code{logit_rho} path of an AR1 covariate.
+\item A path from a node to itself with a lag of 1 is an AR1 path. Its
+coefficient is the correlation rho of an AR1 process. As in
+\code{\link[=add_process]{add_process()}}, rho is estimated as \code{logit_rho}, so it is between -1
+and 1. The row is labeled \code{logit_rho}, with the node's label in
+\code{target_label} and its fleet or transition. So \code{\link[=get_estimates]{get_estimates()}}
+reports it as \verb{<label>_logit_rho}, such as \code{log_q_logit_rho} for
+\code{log_q[survey1]}, and a path given another name is renamed, with a
+message. Its starting value is rho, between -1 and 1. For a random
+walk, use \code{rw(1 | year)}. An AR1 covariate (\code{\link[=add_covariate]{add_covariate()}}) has
+this path already. An AR1 process is not a node. Give the process
+\code{(1 | year)} instead and write its AR1 path, such as
+\verb{log_q[survey1] -> log_q[survey1], 1, log_q_logit_rho}. With no other
+path, this is the density of the AR1 process. A path from a node to
+itself with a lag of 2 or more has no bounds.
 \item Every year of a node, except a random walk's first, has the node's SD
-given its parents, as in dsem. So an AR1 covariate's first year does
-not get the stationary SD.
+given its parents, as in dsem. The first year of a node with an AR1
+path has no value the year before. So it has the SD
+\eqn{\sigma / \sqrt{1 - \rho^2}} given its other parents, the
+stationary SD of an AR1 process. dsem gives it \eqn{\sigma}. rho
+rounds to -1 or 1 when \code{logit_rho} is beyond about -37 or 37. There the
+SD is infinite and the density is not finite, as for an AR1 process.
 \item A path from a random walk passes on its value minus its first year's
 value. A path into a random walk acts on its step, its value minus its
 value the year before, and has no effect in its first year. A path has
