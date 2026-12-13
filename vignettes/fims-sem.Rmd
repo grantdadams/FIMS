@@ -101,7 +101,7 @@ Each covariate has 1 value per year, with its name as the `label`. The values ar
 
 The rows that name a covariate in `target_label` are its own. `expected_mean` is its mean, and `log_sd` is the log of its SD given its parents in the SEM. The mean starts at 0 and the SD at 1 (log SD 0), the scale of standardized data. Both are estimated. A random walk has no mean.
 
-The AR1 correlation of NGAO is a path from NGAO to itself with a lag of 1. As for an AR1 process from `add_process()`, its row is labeled `logit_rho`, with NGAO in `target_label`. So rho is estimated on the logit scale, and rho = `inv_logit(-1, 1, logit_rho)` is between -1 and 1. It starts at rho = 0. A random walk has the same path, named `<name>_rho` and fixed at 1. A random walk's first year is a fixed effect with no density.
+The AR1 correlation of NGAO is a path from NGAO to itself with a lag of 1. As for an AR1 process from `add_process()`, its row is labeled `logit_rho`, with NGAO in `target_label`. So rho is estimated on the logit scale, and rho = `inv_logit(-1, 1, logit_rho)` is between -1 and 1. It starts at rho = 0. NGAO's first year has the stationary SD of an AR1 process (see the lag rule below). A random walk has a path to itself with a lag of 1, named `<name>_rho` and fixed at 1. A random walk's first year is a fixed effect with no density.
 
 The `standardize` and `observation_log_sd` rows are settings. `initialize_fims()` reads them with the data and removes them.
 
@@ -128,7 +128,7 @@ get_sem(parameters)
 
 * `from` and `to` are nodes. A covariate is its name. A process by year is its label, such as `log_devs`. A process with a fleet or transition has it in brackets, such as `log_q[survey1]`.
 * `lag` is a whole number of years, 0 or more.
-* `name` is the path coefficient's label in the parameter tibble. It starts with a letter and has only letters, numbers and `_`. The coefficient starts at 0 and is estimated. `logit_rho` is reserved for the path of an AR1 covariate.
+* `name` is the path coefficient's label in the parameter tibble. It starts with a letter and has only letters, numbers and `_`. The coefficient starts at 0 and is estimated. Only an AR1 path, from a node to itself with a lag of 1, has a name that ends in `logit_rho`.
 * A 4th field is the starting value.
 * `NA` as the name fixes the path at its 4th field, such as `SST -> log_devs, 1, NA, 0.3`.
 
@@ -138,23 +138,23 @@ A line with only a node, such as `log_devs`, puts the node in the SEM with no pa
 
 With a lag of k, `from` in year t - k affects `to` in year t. The year of a process is its year in `get_estimates()`. For `log_devs`, year t is the year the recruits enter the model, at age 1 in `data_big`. So `SST -> log_devs, 1` links SST in year t - 1 to the recruits that enter in year t.
 
-A path has no effect in year t when `from` has no value in year t - k, such as before its first year. The first year of `log_devs` is year 2. Every year of a node, except a random walk's first, has the node's SD given its parents, as in dsem. So an AR1 covariate's first year does not get the stationary SD. A path into a random walk acts on its step, its value minus its value the year before, and has no effect in its first year.
+A path has no effect in year t when `from` has no value in year t - k, such as before its first year. The first year of `log_devs` is year 2. Every year of a node, except a random walk's first, has the node's SD given its parents, as in dsem. The first year of a node with an AR1 path has no value the year before. So, as in an AR1 process, its SD given its other parents is the stationary SD, $\sigma / \sqrt{1 - \rho^2}$. dsem gives it $\sigma$. A path into a random walk acts on its step, its value minus its value the year before, and has no effect in its first year.
 
 ### Processes in the SEM
 
 A process by year joins the SEM when a line names it. Its variance then comes only from the SEM, so its own density is not added. Its mean and SD rows become the node's mean and SD. So the recruitment `log_sd` is now the SD of the deviations given SST. A process by age and year, or by level and year, is not a node.
 
-`add_sem()` refuses a process whose random term is AR1. Give the process `(1 | year)` in `add_process()`, as the default deviations do, and write the self-path in `add_sem()`. That path has no bounds, unlike the `logit_rho` path of an AR1 covariate. This model is not fit here.
+`add_sem()` refuses a process whose random term is AR1. Give the process `(1 | year)` in `add_process()`, as the default deviations do, and write its AR1 path in `add_sem()`, from the node to itself with a lag of 1. As for an AR1 covariate, rho is estimated as `logit_rho`, and the first year has the stationary SD. With no other path into the node, this is the density of the AR1 process. The path is named `<label>_logit_rho`, such as `log_q_logit_rho` for `log_q[survey1]`, whatever name is written. Its starting value is rho. This model is not fit here.
 
 ```{r ar1-process}
 parameters |>
-  add_sem("log_devs -> log_devs, 1, log_devs_rho") |>
+  add_sem("log_devs -> log_devs, 1, log_devs_logit_rho") |>
   get_sem()
 ```
 
 ### Priors
 
-`add_priors()` puts a prior on a path coefficient, with `module_name = "SEM"`. A prior on a node's values is refused, as the SEM is their density. This model is built but not fit here. Its densities include the prior, beside `sem`.
+`add_priors()` puts a prior on a path coefficient, with `module_name = "SEM"`. A prior on an AR1 path, such as `NGAO_logit_rho`, is on the logit scale. A path of a process with a fleet needs the fleet too, such as `fleet = "survey1"` for `log_q_logit_rho`. A prior on a node's values is refused, as the SEM is their density. This model is built but not fit here. Its densities include the prior, beside `sem`.
 
 ```{r path-prior}
 with_prior <- parameters |>
@@ -194,7 +194,7 @@ path_value <- function(path_label) {
 }
 ```
 
-`uncertainty` is the standard error. `NGAO_logit_rho` and its standard error are on the logit scale. The estimated correlation of NGAO is `inv_logit(-1, 1, NGAO_logit_rho)`, `r sprintf("%.2f", inv_logit(-1, 1, path_value("NGAO_logit_rho")))`, near the 0.6 it was simulated with. A path coefficient is the change in its `to` node for 1 unit of its `from` node. SST is standardized, so 1 SD of SST in year t - 1 adds `r sprintf("%.2f", path_value("SST_to_recruitment"))` to the log recruitment deviation of year t.
+`uncertainty` is the standard error. `NGAO_logit_rho` and its standard error are on the logit scale. The estimated correlation of NGAO, `inv_logit(-1, 1, NGAO_logit_rho)`, is `r sprintf("%.2f", inv_logit(-1, 1, path_value("NGAO_logit_rho")))`, near the 0.6 it was simulated with. A path coefficient is the change in its `to` node for 1 unit of its `from` node. SST is standardized, so 1 SD of SST in year t - 1 adds `r sprintf("%.2f", path_value("SST_to_recruitment"))` to the log recruitment deviation of year t.
 
 ### Node means and SDs
 
@@ -277,7 +277,13 @@ $$
 \mathbf{Q} = (\mathbf{I} - \mathbf{P})^\top \mathbf{D}^{-2} (\mathbf{I} - \mathbf{P}).
 $$
 
-At the same parameter values, FIMS gives the same log density as dsem 3.0.0, with no difference in double precision. That comparison had 3 covariates with `fixed()` and no standardization: 1 with a missing year, 1 AR1, and paths with lags of 0 and 1. FIMS's `logit_rho` was set to `logit(-1, 1, rho)` of dsem's rho.
+This is dsem's density, except in the first year of a node with an AR1 path, which follows FIMS's AR1 process. There FIMS divides the node's SD, $\sigma$, by $\sqrt{1 - \rho^2}$. Only that row of $\mathbf{D}^{-1} (\mathbf{I} - \mathbf{P})$ changes, so the negative log densities differ by
+
+$$
+-\frac{1}{2} \log(1 - \rho^2) - \frac{\rho^2 r^2}{2 \sigma^2},
+$$
+
+where $r$ is the node's first-year value minus its mean and the effects of its parents in that year. At the same parameter values, FIMS gave the log density of dsem 3.0.0 to within 1e-13 once this term was taken out. That comparison had 3 covariates with `fixed()` and no standardization: 1 AR1 with a missing year, and paths with lags of 0 and 1. `logit_rho` was set to `logit(-1, 1, rho)`, with rho from dsem.
 
 | dsem | FIMS |
 |---|---|
@@ -292,7 +298,7 @@ At the same parameter values, FIMS gives the same log density as dsem 3.0.0, wit
 | `A <-> A, 0, sd_A`, or `covs` | No `<->` lines. A node's SD is its `log_sd` row, on the log scale. |
 | `A <-> B`, a covariance | Not available |
 | A name used twice, an equality constraint | Refused. Each name is used once. |
-| `X -> X, 1, rho`, with no bounds | An `ar1()` random term in `add_covariate()` writes `X -> X, 1, X_logit_rho`. Its rho is estimated as `logit_rho`, so it is between -1 and 1. For a process, write the line in `add_sem()`, with no bounds. |
+| `X -> X, 1, rho`, with no bounds | An `ar1()` random term in `add_covariate()`. `get_sem()` prints it as `X -> X, 1, X_logit_rho`. Its rho is estimated as `logit_rho`, so it is between -1 and 1. For a process, write the same line in `add_sem()`. The first year has the stationary SD, as in an AR1 process. |
 | `X -> X, 1, NA, 1`, a random walk | An `rw()` random term in `add_covariate()`. The path `X_rho` is fixed at 1, and the first year is a fixed effect with no density. This differs from dsem, which scores the first year around its mean. |
 | A parent passes on its value minus its mean `mu` | The same. A random walk has no mean, so it passes on its value minus its first year's value. |
 | `mu` for each column with data | The `expected_mean` row of each covariate, none for a random walk |
@@ -326,7 +332,7 @@ dsem_fit <- dsem::dsem(
 )
 ```
 
-The same SEM in FIMS writes the AR1 path from `add_covariate()`:
+The same SEM in FIMS writes the AR1 path from `add_covariate()`. Its density differs from that of dsem only in the first year of NGAO.
 
 ```{r fims-unstandardized}
 setup_default_parameters(data_4_model) |>
@@ -344,5 +350,5 @@ setup_default_parameters(data_4_model) |>
 * Nodes by age, or by level and year.
 * Covariances between nodes, and paths that share 1 coefficient.
 * Families other than `fixed()` and `gaussian_fixed_sd()`, such as a normal family with an estimated SD.
-* Bounds on path coefficients, other than the AR1 correlation of a covariate. A path from a process to itself, written in `add_sem()`, can be outside -1 to 1.
+* Bounds on path coefficients other than an AR1 path. A path from a node to itself with a lag of 2 or more can be outside -1 to 1.
 * Redrawing the random effects in `simulate_fims()`. `random_effects = "keep"` works. It simulates data for `gaussian_fixed_sd()` covariates, in the units of the data.
