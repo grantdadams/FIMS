@@ -154,7 +154,7 @@ parameters |>
 
 ### Priors
 
-`add_priors()` puts a prior on a path coefficient, with `module_name = "SEM"`. A prior on an AR1 path, such as `NGAO_logit_rho`, is on the logit scale. A path of a process with a fleet needs the fleet too, such as `fleet = "survey1"` for `log_q_logit_rho`. A prior on a node's values is refused, as the SEM is their density. This model is built but not fit here. Its densities include the prior, beside `sem`.
+`add_priors()` puts a prior on a path coefficient, with `module_name = "SEM"`. A prior on an AR1 path, such as `NGAO_logit_rho`, is on the logit scale. A path of a process with a fleet needs the fleet too, such as `fleet = "survey1"` for `log_q_logit_rho`. A path of a transition's process needs only `module_name = "SEM"`, as `add_priors()` does not take a transition. A prior on a node's values is refused, as the SEM is their density. This model is built but not fit here. Its densities include the prior, beside `sem`.
 
 ```{r path-prior}
 with_prior <- parameters |>
@@ -283,7 +283,7 @@ $$
 -\frac{1}{2} \log(1 - \rho^2) - \frac{\rho^2 r^2}{2 \sigma^2},
 $$
 
-where $r$ is the node's first-year value minus its mean and the effects of its parents in that year. At the same parameter values, FIMS gave the log density of dsem 3.0.0 to within 1e-13 once this term was taken out. That comparison had 3 covariates with `fixed()` and no standardization: 1 AR1 with a missing year, and paths with lags of 0 and 1. `logit_rho` was set to `logit(-1, 1, rho)`, with rho from dsem.
+where $r$ is the node's first-year value minus its mean and the effects of its parents in that year. At the same parameter values, FIMS gave the log density of dsem 3.0.0 to within 1e-13 once this term was taken out, in 3 comparisons. Together they had `fixed()` and `gaussian_fixed_sd()` covariates, AR1 nodes with and without a parent in the same year, missing years, and paths with lags of 0, 1 and 2. `logit_rho` was set to `logit(-1, 1, rho)`, with rho from dsem.
 
 | dsem | FIMS |
 |---|---|
@@ -297,7 +297,7 @@ where $r$ is the node's first-year value minus its mean and the effects of its p
 | `B <- A` | Not read. Write `A -> B`. |
 | `A <-> A, 0, sd_A`, or `covs` | No `<->` lines. A node's SD is its `log_sd` row, on the log scale. |
 | `A <-> B`, a covariance | Not available |
-| A name used twice, an equality constraint | Refused. Each name is used once. |
+| A name used twice, an equality constraint | Refused. Each name is used once. An AR1 path is named by its node's label, so the paths of `log_q[survey1]` and `log_q[fleet1]` are both `log_q_logit_rho`, 2 parameters told apart by fleet. |
 | `X -> X, 1, rho`, with no bounds | An `ar1()` random term in `add_covariate()`. `get_sem()` prints it as `X -> X, 1, X_logit_rho`. Its rho is estimated as `logit_rho`, so it is between -1 and 1. For a process, write the same line in `add_sem()`. The first year has the stationary SD, as in an AR1 process. |
 | `X -> X, 1, NA, 1`, a random walk | An `rw()` random term in `add_covariate()`. The path `X_rho` is fixed at 1, and the first year is a fixed effect with no density. This differs from dsem, which scores the first year around its mean. |
 | A parent passes on its value minus its mean `mu` | The same. A random walk has no mean, so it passes on its value minus its first year's value. |
