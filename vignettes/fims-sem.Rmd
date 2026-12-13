@@ -138,7 +138,7 @@ A line with only a node, such as `log_devs`, puts the node in the SEM with no pa
 
 With a lag of k, `from` in year t - k affects `to` in year t. The year of a process is its year in `get_estimates()`. For `log_devs`, year t is the year the recruits enter the model, at age 1 in `data_big`. So `SST -> log_devs, 1` links SST in year t - 1 to the recruits that enter in year t.
 
-A path has no effect in year t when `from` has no value in year t - k, such as before its first year. The first year of `log_devs` is year 2. Every year of a node has the node's SD given its parents, as in dsem. So an AR1 node's first year does not get the stationary SD.
+A path has no effect in year t when `from` has no value in year t - k, such as before its first year. The first year of `log_devs` is year 2. Every year of a node, except a random walk's first, has the node's SD given its parents, as in dsem. So an AR1 covariate's first year does not get the stationary SD. A path into a random walk acts on its step, its value minus its value the year before, and has no effect in its first year.
 
 ### Processes in the SEM
 
@@ -267,11 +267,11 @@ nll_labels <- purrr::map_chr(input[["model_data"]][["densities"]], "nll_label")
 stats::setNames(get_report(fit)[["nll_components"]], nll_labels)
 ```
 
-`sem` is the negative log density of the GMRF, over every node in every year: NGAO, SST and the recruitment deviations. It replaces the deviations' own component. `NGAO_covariate` is the measurement likelihood of NGAO's data. SST uses `fixed()`, so it has no data component.
+`sem` is the negative log density of the GMRF, over every year of each node: NGAO and SST in years 1 to 30, and the recruitment deviations in years 2 to 30. It replaces the deviations' own component. `NGAO_covariate` is the measurement likelihood of NGAO's data. SST uses `fixed()`, so it has no data component.
 
 ## From dsem to FIMS
 
-FIMS builds the SEM as dsem does with `gmrf_parameterization = "full"` and `constant_variance = "conditional"`. With the paths in $\mathbf{P}$ and the node SDs on the diagonal of $\mathbf{D}$, the values of every node in every year have the precision
+FIMS builds the SEM as dsem does with `gmrf_parameterization = "full"` and `constant_variance = "conditional"`. With the paths in $\mathbf{P}$ and the node SDs on the diagonal of $\mathbf{D}$, the values of each node in each of its years have the precision
 
 $$
 \mathbf{Q} = (\mathbf{I} - \mathbf{P})^\top \mathbf{D}^{-2} (\mathbf{I} - \mathbf{P}).
