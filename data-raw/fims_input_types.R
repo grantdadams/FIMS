@@ -4,6 +4,7 @@ fims_input_types <- c(
   "ageing_error",
   "index",
   "catch",
+  "covariate",
   "fecundity_at_age",
   "length_bin",
   "length_comp",

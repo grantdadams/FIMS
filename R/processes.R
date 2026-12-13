@@ -64,6 +64,9 @@
 #' use calendar years, `year` is a calendar year, e.g.,
 #' `cut(year, c(-Inf, 2000, Inf))`.
 #'
+#' A covariate ([add_covariate()]) is not a formula variable. Its effect on a
+#' parameter with a random term by year is a path, added with [add_sem()].
+#'
 #' @param parameters The parameter tibble.
 #' @param formula `target ~ fixed term + random term`. See Details for the
 #'   forms.
@@ -178,6 +181,21 @@ check_process <- function(parameters, formula, module_name, fleet,
     ))
   }
   variables <- c(formula_terms[["fixed_variables"]], formula_terms[["random_variables"]])
+  # A covariate's effect on a process is a path of the SEM, which scores the
+  # covariate and the process together.
+  covariate_terms <- intersect(variables, covariate_names(parameters))
+  if (length(covariate_terms) > 0) {
+    node <- sem_node_name(target, parameter_owner(old_rows)[1])
+    path_name <- sem_path_label(covariate_terms[1], node, 0)
+    cli::cli_abort(c(
+      "x" = "The formula for {.val {target}} uses the covariate{?s}
+      {.val {covariate_terms}}.",
+      "i" = "A covariate's effect is a path of the SEM. Give {.val {target}}
+      a random term by year here, then add the path with {.fn add_sem}, such
+      as {.code add_sem(parameters, \"{covariate_terms[1]} -> {node}, 0,
+      {path_name}\")}."
+    ))
+  }
   uses_age <- "age" %in% variables
   # Axes of the partition are variables too, beside year and age. On a
   # transition, so are `from` and `to`, the levels of each flow.
@@ -567,10 +585,15 @@ prior_target_rows <- function(parameters, target, module_name, fleet) {
     ))
   }
   hyperparameter_labels <- c("expected_mean", "log_sd", "logit_rho")
-  if (any(parameters[["distribution_type"]][is_target] %in% "process") &&
+  # The values of a process or of an SEM node already have a density, so a
+  # prior would count their variance twice. SEM paths are not values.
+  has_density <- parameters[["distribution_type"]][is_target] %in%
+    c("process", "sem") & !parameters[["module_name"]][is_target] %in% "SEM"
+  if (any(has_density) &&
     !any(parameters[["label"]][is_target] %in% hyperparameter_labels)) {
     cli::cli_abort(c(
-      "x" = "{.val {target}} has a process, so it cannot also take a prior.",
+      "x" = "{.val {target}} has a process or is a node of the SEM, so it
+      cannot also take a prior.",
       "i" = "Put a prior on the process's parameters instead, e.g.,
       {.code {target}_log_sd ~ normal(...)}."
     ))

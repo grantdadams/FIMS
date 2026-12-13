@@ -294,8 +294,8 @@ evaluate_density <- function(density, inputs) {
   )
 }
 
-#' Negative log-likelihood: priors, then processes (random effects), then
-#' data
+#' Negative log-likelihood: priors, then processes (random effects), the
+#' SEM, then data
 #'
 #' The order is the order of `nll_components`, which label_nll_components()
 #' names.
@@ -317,6 +317,14 @@ model_likelihood <- function(parameters, model_data, model) {
   # `uncertainty` column. For example "~ dlnorm(meanlog = log_catch_expected,
   # sdlog = 0.01)" compares catch with log_catch_expected.
   for (density in model_data[["densities"]]) {
+    # The SEM scores all its nodes together, as 1 log density.
+    if (density[["distribution_type"]] == "sem") {
+      nll_components <- c(
+        nll_components,
+        -sem_log_density(density, parameters, model, model_data)
+      )
+      next
+    }
     inputs <- density_inputs(density, parameters, model, model_data)
     log_density <- evaluate_density(density, inputs)
     nll_components <- c(nll_components, -sum(log_density))

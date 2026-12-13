@@ -15,9 +15,10 @@
 # Densities are in the order of nll_components: priors, processes, then data
 # sets.
 
-#' 1 density spec per parameter with a prior or a process
+#' 1 density spec per parameter with a prior or a process, and 1 for the SEM
 #'
-#' Priors come first, as they are first in nll_components.
+#' Priors come first, as they are first in nll_components, then processes and
+#' the SEM (sem_density_spec()).
 #'
 #' @param parameter_table The `parameter_table` from initialize_parameters().
 #' @return A list of density specs, each with its type, nll_components label,
@@ -25,7 +26,10 @@
 #'   name.
 #' @noRd
 initialize_densities <- function(parameter_table) {
-  c(prior_densities(parameter_table), process_densities(parameter_table))
+  c(
+    prior_densities(parameter_table), process_densities(parameter_table),
+    sem_density_spec(parameter_table)
+  )
 }
 
 #' 1 density spec per prior
@@ -149,13 +153,20 @@ prior_family <- function(rows, target) {
 #' scores its `deviation` rows, with mean 0. Its expected_mean rows are not
 #' the mean of the density but part of the target's values
 #' (derive_parameters()).
+#'
+#' The nodes of the SEM are read the same way from the rows whose
+#' distribution_type is "sem" (sem_density_spec()), leaving out the path
+#' rows (module_name "SEM").
+#'
+#' @param distribution_type The distribution_type of the rows to read.
 #' @noRd
-process_densities <- function(parameter_table) {
+process_densities <- function(parameter_table, distribution_type = "process") {
   hyperparameter_labels <- c("expected_mean", "log_sd", "logit_rho")
-  is_process <- parameter_table[["distribution_type"]] %in% "process"
+  is_process <- parameter_table[["distribution_type"]] %in% distribution_type
   targets <- dplyr::filter(
     parameter_table,
-    is_process & !.data[["label"]] %in% hyperparameter_labels
+    is_process & !.data[["label"]] %in% hyperparameter_labels &
+      !.data[["module_name"]] %in% "SEM"
   )
   densities <- list()
   owner <- parameter_owner(parameter_table)
@@ -164,7 +175,11 @@ process_densities <- function(parameter_table) {
     is_deviation <- rows[["label"]][1] == "deviation"
     label <- if (is_deviation) rows[["target_label"]][1] else rows[["label"]][1]
     target_owner <- parameter_owner(rows)[1]
-    check_estimated_process(rows, target)
+    # A covariate with data in every year has only constant values, which
+    # still inform the paths of the SEM.
+    if (rows[["module_name"]][1] != "Covariate") {
+      check_estimated_process(rows, target)
+    }
     distribution <- unique(stats::na.omit(rows[["distribution"]]))
     if (length(distribution) > 0 && !distribution %in% "Dnorm") {
       cli::cli_abort(c(
@@ -246,7 +261,7 @@ process_densities <- function(parameter_table) {
       0
     }
     densities[[length(densities) + 1]] <- list(
-      distribution_type = "process",
+      distribution_type = distribution_type,
       nll_label = target,
       family = if (process_structure == "iid") "dnorm" else process_structure,
       target = target,
@@ -478,6 +493,9 @@ density_name_table <- function(parameter_names, model_type, fleets,
 #' @noRd
 resolve_densities <- function(specs, name_table) {
   densities <- lapply(specs, function(spec) {
+    if (spec[["distribution_type"]] == "sem") {
+      return(resolve_sem_density(spec, name_table))
+    }
     check_density_arguments(spec)
     list(
       distribution_type = spec[["distribution_type"]],
@@ -691,9 +709,9 @@ check_shared_expected_rows <- function(densities) {
 #' A density's mean and own parameters are read by flat name and are not
 #' passed to the modules (not_module_parameter_names in initialize_fims()),
 #' so the module would no longer get one of its parameters. A density's own
-#' rows have a target_label, are Data rows, or are a process's
-#' expected_mean, log_sd or logit_rho, such as the recruitment log_sd from
-#' setup_default_parameters().
+#' rows have a target_label, are Data rows, covariates or SEM paths, or are
+#' a process's expected_mean, log_sd or logit_rho, such as the recruitment
+#' log_sd from setup_default_parameters().
 #'
 #' @param specs Density specs, from initialize_densities() and
 #'   data_density_specs().
@@ -701,7 +719,7 @@ check_shared_expected_rows <- function(densities) {
 #' @noRd
 check_density_parameters <- function(specs, parameter_table) {
   is_module_row <- is.na(parameter_table[["target_label"]]) &
-    !parameter_table[["module_name"]] %in% "Data" &
+    !parameter_table[["module_name"]] %in% c("Data", "Covariate", "SEM") &
     !parameter_table[["label"]] %in% c("expected_mean", "log_sd", "logit_rho")
   module_parameter_names <- parameter_table[["name"]][is_module_row]
   for (spec in specs) {

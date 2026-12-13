@@ -93,6 +93,9 @@ alone. Random walks and AR1 processes by level are a later stage.
 These breaks fit data with years 1 to 30, as in \code{data_big}. When the data
 use calendar years, \code{year} is a calendar year, e.g.,
 \code{cut(year, c(-Inf, 2000, Inf))}.
+
+A covariate (\code{\link[=add_covariate]{add_covariate()}}) is not a formula variable. Its effect on a
+parameter with a random term by year is a path, added with \code{\link[=add_sem]{add_sem()}}.
 }
 \examples{
 \dontrun{
