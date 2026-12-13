@@ -26,8 +26,9 @@ from the other nodes.
 }
 \details{
 Paths are written as in the dsem package, 1 per line:
-\verb{from -> to, lag, name}. Unlike dsem, there are no \verb{<-} or \verb{<->} lines,
-as a node's SD is its \code{log_sd} row, and 2 paths cannot share a name.
+\verb{from -> to, lag, name}. Unlike dsem, a path has only \verb{->}. There are no
+\verb{<->} lines, as a node's SD is its \code{log_sd} row. 2 paths cannot share a
+name.
 \itemize{
 \item \code{from} and \code{to} are nodes. A covariate is its name, such as \code{SST}. A
 process by year is its label, such as \code{log_devs} for recruitment
@@ -67,12 +68,11 @@ and fixed at 1.
 year has the stationary SD. Give the process \code{(1 | year)} instead, and
 write the path from the node to itself, such as
 \verb{log_q[survey1] -> log_q[survey1], 1, rho_q}.
-\item A node's first year has no value from the year before to depend on,
-so its SD is the node's SD, as in dsem. A random walk's first year is
-a fixed effect with no density.
+\item Every year of a node has the node's SD given its parents, as in dsem.
+So an AR1 node's first year does not get the stationary SD.
 \item A path from a random walk passes on its value minus its first year's
 value. A path has no effect in year t when \code{from} has no value in year
-t - k, which is before its first year.
+t - k, such as before its first year.
 \item Each combination of \code{from}, \code{to} and \code{lag} is given once, and each
 name is used once.
 }

@@ -19,7 +19,7 @@
 #' [add_sem()], where paths link it to other covariates and to processes by
 #' year. Its values are rows of the parameter tibble, 1 per model year, with
 #' `module_name` "Covariate" and the covariate's name as the `label`, so
-#' [get_estimates()] reports them with their standard errors.
+#' [get_estimates()] reports them.
 #'
 #' The data are FIMSFrame rows with `type = "covariate"`, the covariate's
 #' name in `fleet`, the year in `timing` and the value in `observed`. Its
@@ -42,11 +42,11 @@
 #'    with no bounds, so it can be outside -1 to 1. A random walk has that
 #'    path fixed at 1, and its first year is a fixed effect with no density,
 #'    as in [add_process()].
-#' 4. The covariate's mean is its `<name>_expected_mean` row (none for a
-#'    random walk) and its SD is its `<name>_log_sd` row. The mean starts at
-#'    0 and the SD at 1 (log SD 0), the scale of standardized data. Both are
-#'    estimated.
-#' 5. Add each covariate once, before [add_sem()] names it.
+#' 4. Its mean is its `expected_mean` row (none for a random walk), and the
+#'    log of its SD given its parents is its `log_sd` row. Each has the
+#'    covariate's name in `target_label`. The mean starts at 0 and the SD at
+#'    1 (log SD 0), the scale of standardized data. Both are estimated.
+#' 5. Add each covariate once.
 #'
 #' Families:
 #' - `fixed()`: the data are the exact values. Each year with data is a
@@ -60,10 +60,13 @@
 #' the SD of the years with data, so the data have mean 0 and SD 1, and path
 #' coefficients are on the same scale for every covariate. A vector of years,
 #' such as a reference period, uses the mean and SD of the years with data
-#' among them. `FALSE` uses the data as they are. The covariate's `center`
-#' and `scale` rows in [get_estimates()] are the mean and SD used (0 and 1
-#' for `FALSE`), so a value in the units of the data is
-#' `center + scale * value`.
+#' among them. `FALSE` uses the data as they are. [get_estimates()] reports
+#' `<name>_center` and `<name>_scale`, the mean and SD used (0 and 1 for
+#' `FALSE`), so a value in the units of the data is
+#' `center + scale * value`. In a retrospective, each peel standardizes its
+#' own data, so path coefficients are on slightly different scales between
+#' peels. A `standardize` period that ends before the peeled years keeps the
+#' same scale.
 #'
 #' @param parameters The parameter tibble.
 #' @param formula `name ~ random term`, such as `SST ~ ar1(1 | year)`.
@@ -201,17 +204,33 @@ check_covariate_name <- function(parameters, name) {
       numbers and {.val _}, as it is a label and a node of the SEM."
     ))
   }
-  # The labels of a covariate's own rows, which read_covariates() finds by
-  # label.
-  covariate_row_labels <- c(
-    "expected_mean", "standardize", "observation_log_sd", "center", "scale"
+  # Labels the code finds rows by: a covariate's own rows and settings
+  # (read_covariates()) and a process's rows (sem_node_table()).
+  row_labels <- c(
+    "expected_mean", "standardize", "observation_log_sd", "center", "scale",
+    "logit_rho", "deviation"
   )
   if (name %in% c(
-    partition_reserved_names, partition_axes(parameters), covariate_row_labels
+    partition_reserved_names, partition_axes(parameters), row_labels
   )) {
     cli::cli_abort(c(
       "x" = "The covariate name {.val {name}} is a name FIMS reserves or a
       partition axis.",
+      "i" = "Give the covariate another name, in the data and in
+      {.fn add_covariate}."
+    ))
+  }
+  # A covariate's own rows have flat names such as SST_log_sd, which another
+  # covariate's values cannot share.
+  own_names <- function(names) {
+    suffixes <- c("_expected_mean", "_log_sd", "_center", "_scale")
+    as.vector(outer(names, suffixes, paste0))
+  }
+  covariates <- covariate_names(parameters)
+  if (name %in% own_names(covariates) || any(covariates %in% own_names(name))) {
+    cli::cli_abort(c(
+      "x" = "The covariate name {.val {name}} is a covariate's name plus the
+      name of its own row, such as {.val SST_log_sd} for {.val SST}.",
       "i" = "Give the covariate another name, in the data and in
       {.fn add_covariate}."
     ))
@@ -443,7 +462,7 @@ validate_covariate_data <- function(data, fleets, years) {
   if (length(shared) > 0) {
     cli::cli_abort(c(
       "x" = "{.val {shared}} {?is/are} both a fleet and a covariate.",
-      "i" = "A covariate is not a fleet, so it needs a name no fleet has.",
+      "i" = "Give the covariate a name no fleet has.",
       "i" = "Count the rows with {.code dplyr::count(data, fleet, type)}."
     ))
   }
@@ -470,7 +489,7 @@ validate_covariate_data <- function(data, fleets, years) {
       "x" = "{cli::qty(length(repeated_names))}Covariate{?s}
       {.val {repeated_names}} {?has/have} more than 1
       row in {cli::qty(length(repeated_years))}year{?s} {.val {repeated_years}}.",
-      "i" = "A covariate has 1 value per year.",
+      "i" = "Give each covariate 1 row per year.",
       "i" = "Count the rows with {.code dplyr::count(dplyr::filter(data,
       type == \"covariate\"), fleet, timing)}."
     ))

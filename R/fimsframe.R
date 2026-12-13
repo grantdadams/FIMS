@@ -2108,11 +2108,9 @@ validate_population_length_bins <- function(data, fleet_length_bins) {
 #' age-4 fish in your composition data.
 #' ### Covariates
 #' A covariate, such as sea surface temperature, has rows with
-#' `type = "covariate"`, its name in `fleet`, the year in `timing` and its
-#' value in `observed`, with -999 for a missing year. A covariate is not a
-#' fleet, so it is not in [get_fleets()], and its years must be within the
-#' years of the other data. Its measurement SD goes in [add_covariate()], not
-#' in `uncertainty`.
+#' `type = "covariate"` and its name in `fleet`. It is not a fleet, so it is
+#' not in [get_fleets()]. See [add_covariate()] for its rows and its
+#' measurement SD, which does not go in `uncertainty`.
 #' ### Uncertainty
 #' Uncertainty information for your data contains information for fitting the
 #' model and for creating bootstrapped data sets. Right-handed formulas are

@@ -27,8 +27,9 @@
 #' from the other nodes.
 #'
 #' Paths are written as in the dsem package, 1 per line:
-#' `from -> to, lag, name`. Unlike dsem, there are no `<-` or `<->` lines,
-#' as a node's SD is its `log_sd` row, and 2 paths cannot share a name.
+#' `from -> to, lag, name`. Unlike dsem, a path has only `->`. There are no
+#' `<->` lines, as a node's SD is its `log_sd` row. 2 paths cannot share a
+#' name.
 #' - `from` and `to` are nodes. A covariate is its name, such as `SST`. A
 #'   process by year is its label, such as `log_devs` for recruitment
 #'   deviations, with its fleet or transition in brackets when it has 1,
@@ -65,12 +66,11 @@
 #'    year has the stationary SD. Give the process `(1 | year)` instead, and
 #'    write the path from the node to itself, such as
 #'    `log_q[survey1] -> log_q[survey1], 1, rho_q`.
-#' 4. A node's first year has no value from the year before to depend on,
-#'    so its SD is the node's SD, as in dsem. A random walk's first year is
-#'    a fixed effect with no density.
+#' 4. Every year of a node has the node's SD given its parents, as in dsem.
+#'    So an AR1 node's first year does not get the stationary SD.
 #' 5. A path from a random walk passes on its value minus its first year's
 #'    value. A path has no effect in year t when `from` has no value in year
-#'    t - k, which is before its first year.
+#'    t - k, such as before its first year.
 #' 6. Each combination of `from`, `to` and `lag` is given once, and each
 #'    name is used once.
 #'
@@ -240,7 +240,7 @@ parse_sem_line <- function(line) {
     cli::cli_abort(c(
       "x" = "The path {.val {line}} goes from a node to itself in the same
       year.",
-      "i" = "A path from a node to itself needs a lag of 1 or more."
+      "i" = "Give the path a lag of 1 or more."
     ))
   }
   name <- if (fields[3] == "NA") NA_character_ else fields[3]
@@ -252,14 +252,14 @@ parse_sem_line <- function(line) {
   if (length(fields) == 4 && fields[4] != "NA" && !is.finite(start)) {
     cli::cli_abort(c(
       "x" = "The starting value of {.val {line}} is {.val {fields[4]}}.",
-      "i" = "The 4th field is a number, the path's starting value."
+      "i" = "Give a number as the 4th field, the path's starting value."
     ))
   }
   if (is.na(name) && is.na(start)) {
     cli::cli_abort(c(
       "x" = "The path {.val {line}} has no name and no value.",
-      "i" = "A path with {.val NA} as its name is fixed, so it needs a value,
-      such as {.code SST -> log_devs, 0, NA, 0.5}."
+      "i" = "Give a fixed path a value as its 4th field, such as
+      {.code SST -> log_devs, 0, NA, 0.5}."
     ))
   }
   if (!is.na(name) && !grepl("^[A-Za-z][A-Za-z0-9_]*$", name)) {
@@ -303,7 +303,7 @@ check_sem_paths <- function(parameters, path_rows) {
     cli::cli_abort(c(
       "x" = "The path name{?s} {.val {path_rows[['label']][reused]}} {?is/are}
       already used.",
-      "i" = "Each path has its own name, its label in the parameter tibble.",
+      "i" = "Give each path its own name, its label in the parameter tibble.",
       "i" = "Print the paths with {.fn get_sem}."
     ))
   }
@@ -516,13 +516,13 @@ sem_density_spec <- function(parameter_table) {
   structures <- unique(stats::na.omit(parameter_table[["re_structure"]][
     parameter_table[["distribution_type"]] %in% "sem"
   ]))
-  if (!all(structures %in% "rw")) {
+  if (!all(structures %in% c("iid", "rw"))) {
     cli::cli_abort(c(
       "x" = "Rows in the SEM have the {.var re_structure}
-      {.val {setdiff(structures, 'rw')}}.",
-      "i" = "In the SEM, a node is iid ({.code NA}) or a random walk
-      ({.val rw}). An AR1 correlation is a path from the node to itself,
-      written with {.fn add_sem}."
+      {.val {setdiff(structures, c('iid', 'rw'))}}.",
+      "i" = "Give each node of the SEM an iid ({.val iid} or {.code NA}) or
+      random walk ({.val rw}) structure. Write an AR1 correlation as a path
+      from the node to itself with {.fn add_sem}."
     ))
   }
   nodes <- process_densities(parameter_table, distribution_type = "sem")
@@ -628,8 +628,8 @@ sem_paths <- function(parameter_table, node_names) {
   unknown <- setdiff(c(paths[["from"]], paths[["to"]]), node_names)
   if (length(unknown) > 0) {
     cli::cli_abort(c(
-      "x" = "SEM paths name {.val {unknown}}, which {?is not a node/are not
-      nodes} of the SEM.",
+      "x" = "{.val {unknown}} {?is/are} named by SEM paths but {?is not a
+      node/are not nodes} of the SEM.",
       "i" = "The nodes are {.val {node_names}}. {.fn add_sem} adds the nodes
       that its paths name.",
       "i" = "Print the paths with {.fn get_sem}."
@@ -638,14 +638,21 @@ sem_paths <- function(parameter_table, node_names) {
   is_bad_lag <- is.na(paths[["lag"]]) | paths[["lag"]] < 0 |
     paths[["lag"]] != round(paths[["lag"]]) |
     (paths[["lag"]] == 0 & paths[["from"]] == paths[["to"]])
-  repeated <- duplicated(paste(paths[["from"]], paths[["to"]], paths[["lag"]]))
-  if (any(is_bad_lag | repeated)) {
+  if (any(is_bad_lag)) {
     cli::cli_abort(c(
-      "x" = "The SEM paths {.val {paths[['name']][is_bad_lag | repeated]}}
-      have a lag that is not a whole number of years, 0 or more, or repeat
-      another path.",
-      "i" = "Give each combination of from, to and lag once. A path from a
-      node to itself has a lag of 1 or more.",
+      "x" = "The SEM path{?s} {.val {paths[['name']][is_bad_lag]}} {?has/have}
+      a lag that is not a whole number of years, 0 or more.",
+      "i" = "Give each path a lag of 0 or more, and a path from a node to
+      itself a lag of 1 or more.",
+      "i" = "Print the paths with {.fn get_sem}."
+    ))
+  }
+  repeated <- duplicated(paste(paths[["from"]], paths[["to"]], paths[["lag"]]))
+  if (any(repeated)) {
+    cli::cli_abort(c(
+      "x" = "The SEM path{?s} {.val {paths[['name']][repeated]}} {?repeats/repeat}
+      the from, to and lag of another path.",
+      "i" = "Give each combination of from, to and lag once.",
       "i" = "Print the paths with {.fn get_sem}."
     ))
   }
@@ -734,7 +741,10 @@ sem_log_density <- function(density, parameters, model, model_data) {
           "x" = "The random walk {.val {node[['nll_label']]}} in the SEM has
           {.val {length(node_log_sd)}} SD values.",
           "i" = "A random walk has 1 SD for every step. Give 1 {.val log_sd}
-          row with no {.var timing}."
+          row with no {.var timing}.",
+          "i" = "Count the rows with {.code dplyr::filter(parameters,
+          label == \"log_sd\") |> dplyr::count(module_name, fleet,
+          target_label)}."
         ))
       }
       deviation <- values[-1] - values[1]

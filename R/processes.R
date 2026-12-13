@@ -188,7 +188,8 @@ check_process <- function(parameters, formula, module_name, fleet,
     node <- sem_node_name(target, parameter_owner(old_rows)[1])
     path_name <- sem_path_label(covariate_terms[1], node, 0)
     cli::cli_abort(c(
-      "x" = "The formula for {.val {target}} uses the covariate{?s}
+      "x" = "The formula for {.val {target}} uses the
+      {cli::qty(covariate_terms)}covariate{?s}
       {.val {covariate_terms}}.",
       "i" = "A covariate's effect is a path of the SEM. Give {.val {target}}
       a random term by year here, then add the path with {.fn add_sem}, such
@@ -594,7 +595,7 @@ prior_target_rows <- function(parameters, target, module_name, fleet) {
     cli::cli_abort(c(
       "x" = "{.val {target}} has a process or is a node of the SEM, so it
       cannot also take a prior.",
-      "i" = "Put a prior on the process's parameters instead, e.g.,
+      "i" = "Put a prior on the process's parameters instead, such as
       {.code {target}_log_sd ~ normal(...)}."
     ))
   }

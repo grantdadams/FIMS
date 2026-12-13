@@ -34,7 +34,7 @@ is a node, or variable, of the structural equation model (SEM) built with
 \code{\link[=add_sem]{add_sem()}}, where paths link it to other covariates and to processes by
 year. Its values are rows of the parameter tibble, 1 per model year, with
 \code{module_name} "Covariate" and the covariate's name as the \code{label}, so
-\code{\link[=get_estimates]{get_estimates()}} reports them with their standard errors.
+\code{\link[=get_estimates]{get_estimates()}} reports them.
 }
 \details{
 The data are FIMSFrame rows with \code{type = "covariate"}, the covariate's
@@ -49,7 +49,7 @@ Rules:
 \item The left side of the formula is the covariate's name in the data. It
 starts with a letter and has only letters, numbers and \verb{_}. It cannot
 be a label or fleet already in the parameter tibble, a partition axis,
-or a name FIMS reserves, such as \code{year}.
+or a name FIMS reserves, such as \code{year} or \code{scale}.
 \item The right side is 1 random term by year, the covariate's own
 variation: \code{(1 | year)} for independent (iid) values around a mean,
 \code{ar1(1 | year)} for an AR1 process around a mean, or \code{rw(1 | year)} for
@@ -59,11 +59,11 @@ a random walk. Effects of other covariates go in \code{\link[=add_sem]{add_sem()
 with no bounds, so it can be outside -1 to 1. A random walk has that
 path fixed at 1, and its first year is a fixed effect with no density,
 as in \code{\link[=add_process]{add_process()}}.
-\item The covariate's mean is its \verb{<name>_expected_mean} row (none for a
-random walk) and its SD is its \verb{<name>_log_sd} row. The mean starts at
-0 and the SD at 1 (log SD 0), the scale of standardized data. Both are
-estimated.
-\item Add each covariate once, before \code{\link[=add_sem]{add_sem()}} names it.
+\item Its mean is its \code{expected_mean} row (none for a random walk), and the
+log of its SD given its parents is its \code{log_sd} row. Each has the
+covariate's name in \code{target_label}. The mean starts at 0 and the SD at
+1 (log SD 0), the scale of standardized data. Both are estimated.
+\item Add each covariate once.
 }
 
 Families:
@@ -80,10 +80,13 @@ Standardization: \code{standardize = TRUE} subtracts the mean and divides by
 the SD of the years with data, so the data have mean 0 and SD 1, and path
 coefficients are on the same scale for every covariate. A vector of years,
 such as a reference period, uses the mean and SD of the years with data
-among them. \code{FALSE} uses the data as they are. The covariate's \code{center}
-and \code{scale} rows in \code{\link[=get_estimates]{get_estimates()}} are the mean and SD used (0 and 1
-for \code{FALSE}), so a value in the units of the data is
-\code{center + scale * value}.
+among them. \code{FALSE} uses the data as they are. \code{\link[=get_estimates]{get_estimates()}} reports
+\verb{<name>_center} and \verb{<name>_scale}, the mean and SD used (0 and 1 for
+\code{FALSE}), so a value in the units of the data is
+\code{center + scale * value}. In a retrospective, each peel standardizes its
+own data, so path coefficients are on slightly different scales between
+peels. A \code{standardize} period that ends before the peeled years keeps the
+same scale.
 }
 \examples{
 \dontrun{

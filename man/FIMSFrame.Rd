@@ -48,11 +48,9 @@ age-4 fish in your composition data.
 \subsection{Covariates}{
 
 A covariate, such as sea surface temperature, has rows with
-\code{type = "covariate"}, its name in \code{fleet}, the year in \code{timing} and its
-value in \code{observed}, with -999 for a missing year. A covariate is not a
-fleet, so it is not in \code{\link[=get_fleets]{get_fleets()}}, and its years must be within the
-years of the other data. Its measurement SD goes in \code{\link[=add_covariate]{add_covariate()}}, not
-in \code{uncertainty}.
+\code{type = "covariate"} and its name in \code{fleet}. It is not a fleet, so it is
+not in \code{\link[=get_fleets]{get_fleets()}}. See \code{\link[=add_covariate]{add_covariate()}} for its rows and its
+measurement SD, which does not go in \code{uncertainty}.
 }
 
 \subsection{Uncertainty}{
