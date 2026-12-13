@@ -13,11 +13,13 @@ get_sem(x)
 The path text, invisibly.
 }
 \description{
-Prints each path as \code{\link[=add_sem]{add_sem()}} reads it, \verb{from -> to, lag, name}, in the
-order of the parameter tibble, with a path fixed at a value as
-\verb{from -> to, lag, NA, value}. This includes the paths from a node to
-itself that \code{\link[=add_covariate]{add_covariate()}} and \code{\link[=add_sem]{add_sem()}} write for AR1 covariates
-and random walks. Each node with no path follows on a line of its own.
+Prints each path in the text form of \code{\link[=add_sem]{add_sem()}}, \verb{from -> to, lag, name},
+in the order of the parameter tibble, with a path fixed at a value as
+\verb{from -> to, lag, NA, value}. Each node with no path follows on a line of
+its own. The text includes the paths from a node to itself that
+\code{\link[=add_covariate]{add_covariate()}} and \code{\link[=add_sem]{add_sem()}} write for AR1 covariates and random
+walks. \code{\link[=add_sem]{add_sem()}} refuses those on a tibble that already has them, so
+remove their lines before reading the text back.
 }
 \examples{
 \dontrun{

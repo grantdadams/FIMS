@@ -25,10 +25,20 @@ values in every year together, so a missing covariate year is estimated
 from the other nodes.
 }
 \details{
+The density is that of \eqn{x = P x + e}, with
+\eqn{e \sim N(0, D^2)}. Here \eqn{x} holds each node's values minus its
+mean, or minus its first year's value for a random walk. \eqn{P} holds the
+path coefficients, and the diagonal of \eqn{D} holds each node's SD. So
+\eqn{x} has the precision
+\deqn{Q = (I - P)^T D^{-2} (I - P).}
+
+Each path is a row of the parameter tibble with \code{module_name} "SEM", its
+name as the \code{label}, and \code{from}, \code{to} and \code{lag} columns. So
+\code{\link[=add_priors]{add_priors()}} puts a prior on a path with \code{module_name = "SEM"}.
+
 Paths are written as in the dsem package, 1 per line:
 \verb{from -> to, lag, name}. Unlike dsem, a path has only \verb{->}. There are no
-\verb{<->} lines, as a node's SD is its \code{log_sd} row. 2 paths cannot share a
-name.
+\verb{<->} lines, as a node's SD is its \code{log_sd} row.
 \itemize{
 \item \code{from} and \code{to} are nodes. A covariate is its name, such as \code{SST}. A
 process by year is its label, such as \code{log_devs} for recruitment
@@ -68,11 +78,14 @@ and fixed at 1.
 year has the stationary SD. Give the process \code{(1 | year)} instead, and
 write the path from the node to itself, such as
 \verb{log_q[survey1] -> log_q[survey1], 1, rho_q}.
-\item Every year of a node has the node's SD given its parents, as in dsem.
-So an AR1 node's first year does not get the stationary SD.
+\item Every year of a node, except a random walk's first, has the node's SD
+given its parents, as in dsem. So an AR1 covariate's first year does
+not get the stationary SD.
 \item A path from a random walk passes on its value minus its first year's
-value. A path has no effect in year t when \code{from} has no value in year
-t - k, such as before its first year.
+value. A path into a random walk acts on its step, its value minus its
+value the year before, and has no effect in its first year. A path has
+no effect in year t when \code{from} has no value in year t - k, such as
+before its first year.
 \item Each combination of \code{from}, \code{to} and \code{lag} is given once, and each
 name is used once.
 }

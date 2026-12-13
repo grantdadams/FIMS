@@ -49,7 +49,9 @@ Rules:
 \item The left side of the formula is the covariate's name in the data. It
 starts with a letter and has only letters, numbers and \verb{_}. It cannot
 be a label or fleet already in the parameter tibble, a partition axis,
-or a name FIMS reserves, such as \code{year} or \code{scale}.
+or a name FIMS reserves, such as \code{year} or \code{scale}. It also cannot
+differ from another covariate's name only by the name of an own row,
+as \code{SST} and \code{SST_log_sd} do, in either order.
 \item The right side is 1 random term by year, the covariate's own
 variation: \code{(1 | year)} for independent (iid) values around a mean,
 \code{ar1(1 | year)} for an AR1 process around a mean, or \code{rw(1 | year)} for

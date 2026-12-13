@@ -1,8 +1,9 @@
-# Densities: priors, processes and data, by name
+# Densities: priors, processes, the SEM and data, by name
 #
 # initialize_fims() builds the densities in 2 steps:
 # 1. initialize_densities() writes 1 spec per prior and process from the
-#    parameter tibble, and data_density_specs() 1 per data set. A spec names
+#    parameter tibble and 1 for the SEM (sem_density_spec()), and
+#    data_density_specs() 1 per data set. A spec names
 #    what the density scores (`target`), its expected values (`expected`)
 #    and its own parameters (`hyperparameters`). A character value is a name
 #    and a number is a constant.
@@ -12,8 +13,8 @@
 #    (density_inputs() in R/model.R), as C++ FIMS links each density to the
 #    fields of a module when the model is set up.
 #
-# Densities are in the order of nll_components: priors, processes, then data
-# sets.
+# Densities are in the order of nll_components: priors, processes, the SEM,
+# then data sets.
 
 #' 1 density spec per parameter with a prior or a process, and 1 for the SEM
 #'

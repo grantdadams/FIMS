@@ -312,7 +312,8 @@ model_likelihood <- function(parameters, model_data, model) {
   "c" <- RTMB::ADoverload("c")
   nll_components <- numeric(0)
   observation_lpdf <- numeric(0)
-  # Priors, processes, then data sets (initialize_fims() keeps this order).
+  # Priors, processes, the SEM, then data sets (initialize_fims() keeps this
+  # order).
   # Each data set is compared with the quantity named in the data's
   # `uncertainty` column. For example "~ dlnorm(meanlog = log_catch_expected,
   # sdlog = 0.01)" compares catch with log_catch_expected.

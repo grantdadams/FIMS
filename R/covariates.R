@@ -32,7 +32,9 @@
 #' 1. The left side of the formula is the covariate's name in the data. It
 #'    starts with a letter and has only letters, numbers and `_`. It cannot
 #'    be a label or fleet already in the parameter tibble, a partition axis,
-#'    or a name FIMS reserves, such as `year` or `scale`.
+#'    or a name FIMS reserves, such as `year` or `scale`. It also cannot
+#'    differ from another covariate's name only by the name of an own row,
+#'    as `SST` and `SST_log_sd` do, in either order.
 #' 2. The right side is 1 random term by year, the covariate's own
 #'    variation: `(1 | year)` for independent (iid) values around a mean,
 #'    `ar1(1 | year)` for an AR1 process around a mean, or `rw(1 | year)` for
@@ -109,7 +111,7 @@ add_covariate <- function(parameters, formula, family = fixed(),
 #' @rdname add_covariate
 #' @export
 fixed <- function() {
-  structure(list(family = "fixed"), class = "covariate_family")
+  structure(list(family = "Fixed"), class = "covariate_family")
 }
 
 #' @rdname add_covariate
@@ -124,7 +126,7 @@ gaussian_fixed_sd <- function(sd) {
     ))
   }
   structure(
-    list(family = "gaussian_fixed_sd", sd = sd),
+    list(family = "GaussianFixedSD", sd = sd),
     class = "covariate_family"
   )
 }
@@ -229,8 +231,9 @@ check_covariate_name <- function(parameters, name) {
   covariates <- covariate_names(parameters)
   if (name %in% own_names(covariates) || any(covariates %in% own_names(name))) {
     cli::cli_abort(c(
-      "x" = "The covariate name {.val {name}} is a covariate's name plus the
-      name of its own row, such as {.val SST_log_sd} for {.val SST}.",
+      "x" = "The covariate name {.val {name}} and another covariate's name
+      differ only by the name of an own row, such as {.val SST} and
+      {.val SST_log_sd}.",
       "i" = "Give the covariate another name, in the data and in
       {.fn add_covariate}."
     ))
@@ -285,7 +288,7 @@ write_covariate <- function(parameters, covariate, family, standardize) {
     label = "standardize", target_label = name, timing = window, value = 1,
     estimation_type = "constant"
   )
-  if (family[["family"]] == "gaussian_fixed_sd") {
+  if (family[["family"]] == "GaussianFixedSD") {
     settings <- dplyr::bind_rows(settings, tibble::tibble(
       module_name = "Covariate", module_type = family[["family"]],
       label = "observation_log_sd", target_label = name,
@@ -418,7 +421,7 @@ read_covariate <- function(parameters, data_rows, name, years) {
   parameters[["value"]][value_rows[has_data]] <- data_value[has_data]
   family <- unique(parameters[["module_type"]][value_rows])
   likelihood <- NULL
-  if (family == "fixed") {
+  if (family == "Fixed") {
     parameters[["estimation_type"]][value_rows[has_data]] <- "constant"
   } else {
     # The measurement SD is in the units of the data, so standardizing

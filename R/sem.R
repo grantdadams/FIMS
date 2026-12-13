@@ -26,10 +26,20 @@
 #' values in every year together, so a missing covariate year is estimated
 #' from the other nodes.
 #'
+#' The density is that of \eqn{x = P x + e}, with
+#' \eqn{e \sim N(0, D^2)}. Here \eqn{x} holds each node's values minus its
+#' mean, or minus its first year's value for a random walk. \eqn{P} holds the
+#' path coefficients, and the diagonal of \eqn{D} holds each node's SD. So
+#' \eqn{x} has the precision
+#' \deqn{Q = (I - P)^T D^{-2} (I - P).}
+#'
+#' Each path is a row of the parameter tibble with `module_name` "SEM", its
+#' name as the `label`, and `from`, `to` and `lag` columns. So
+#' [add_priors()] puts a prior on a path with `module_name = "SEM"`.
+#'
 #' Paths are written as in the dsem package, 1 per line:
 #' `from -> to, lag, name`. Unlike dsem, a path has only `->`. There are no
-#' `<->` lines, as a node's SD is its `log_sd` row. 2 paths cannot share a
-#' name.
+#' `<->` lines, as a node's SD is its `log_sd` row.
 #' - `from` and `to` are nodes. A covariate is its name, such as `SST`. A
 #'   process by year is its label, such as `log_devs` for recruitment
 #'   deviations, with its fleet or transition in brackets when it has 1,
@@ -66,11 +76,14 @@
 #'    year has the stationary SD. Give the process `(1 | year)` instead, and
 #'    write the path from the node to itself, such as
 #'    `log_q[survey1] -> log_q[survey1], 1, rho_q`.
-#' 4. Every year of a node has the node's SD given its parents, as in dsem.
-#'    So an AR1 node's first year does not get the stationary SD.
+#' 4. Every year of a node, except a random walk's first, has the node's SD
+#'    given its parents, as in dsem. So an AR1 covariate's first year does
+#'    not get the stationary SD.
 #' 5. A path from a random walk passes on its value minus its first year's
-#'    value. A path has no effect in year t when `from` has no value in year
-#'    t - k, such as before its first year.
+#'    value. A path into a random walk acts on its step, its value minus its
+#'    value the year before, and has no effect in its first year. A path has
+#'    no effect in year t when `from` has no value in year t - k, such as
+#'    before its first year.
 #' 6. Each combination of `from`, `to` and `lag` is given once, and each
 #'    name is used once.
 #'
@@ -126,11 +139,13 @@ add_sem <- function(parameters, model) {
 
 #' Print the structural equation model as path text
 #'
-#' Prints each path as [add_sem()] reads it, `from -> to, lag, name`, in the
-#' order of the parameter tibble, with a path fixed at a value as
-#' `from -> to, lag, NA, value`. This includes the paths from a node to
-#' itself that [add_covariate()] and [add_sem()] write for AR1 covariates
-#' and random walks. Each node with no path follows on a line of its own.
+#' Prints each path in the text form of [add_sem()], `from -> to, lag, name`,
+#' in the order of the parameter tibble, with a path fixed at a value as
+#' `from -> to, lag, NA, value`. Each node with no path follows on a line of
+#' its own. The text includes the paths from a node to itself that
+#' [add_covariate()] and [add_sem()] write for AR1 covariates and random
+#' walks. [add_sem()] refuses those on a tibble that already has them, so
+#' remove their lines before reading the text back.
 #'
 #' @param x A parameter tibble, or the output of [initialize_fims()].
 #' @return The path text, invisibly.
@@ -292,8 +307,9 @@ check_sem_paths <- function(parameters, path_rows) {
     cli::cli_abort(c(
       "x" = "The path{?s} {.val {repeated_paths}} {?is/are} given twice or
       already in the SEM.",
-      "i" = "Give each combination of from, to and lag once. An AR1 or
-      random walk covariate already has a path to itself with a lag of 1.",
+      "i" = "Give each combination of from, to and lag once. An AR1 covariate
+      or a random walk in the SEM already has a path to itself with a lag of
+      1.",
       "i" = "Print the paths with {.fn get_sem}."
     ))
   }
@@ -641,7 +657,7 @@ sem_paths <- function(parameter_table, node_names) {
   if (any(is_bad_lag)) {
     cli::cli_abort(c(
       "x" = "The SEM path{?s} {.val {paths[['name']][is_bad_lag]}} {?has/have}
-      a lag that is not a whole number of years, 0 or more.",
+      a lag that is not valid.",
       "i" = "Give each path a lag of 0 or more, and a path from a node to
       itself a lag of 1 or more.",
       "i" = "Print the paths with {.fn get_sem}."

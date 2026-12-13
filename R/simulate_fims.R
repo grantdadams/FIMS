@@ -74,8 +74,6 @@ simulate_fims <- function(fit, number_of_simulations = 1,
 redraw_random_effects <- function(parameters, input) {
   splits <- input[["model_data"]][["split_parameters"]]
   whole <- assemble_split_parameters(parameters, splits)
-  # The SEM's nodes are drawn together, from 1 multivariate density, which
-  # has no draw function yet.
   is_sem <- vapply(input[["model_data"]][["densities"]], function(density) {
     density[["distribution_type"]] == "sem"
   }, logical(1))
