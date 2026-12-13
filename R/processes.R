@@ -569,7 +569,14 @@ prior_target_rows <- function(parameters, target, module_name, fleet) {
   }
   check_target_rows(parameters, is_target, target, module_name, fleet)
   # A transition is found by its name, which add_priors() does not take yet.
-  # So it cannot pick 1 transition's SEM path when more than 1 has the label.
+  if (module_name == "Transition") {
+    cli::cli_abort(c(
+      "x" = "Priors on transition parameters are a later stage.",
+      "i" = "Fix the transition's values, or estimate them with no prior."
+    ))
+  }
+  # Without the name, it cannot pick 1 transition's SEM path when more than
+  # 1 transition has the label.
   target_transitions <- unique(stats::na.omit(
     parameter_owner(parameters)[is_target & is.na(parameters[["fleet"]])]
   ))
@@ -581,12 +588,6 @@ prior_target_rows <- function(parameters, target, module_name, fleet) {
       put a prior on 1 of them. Estimate them with no prior.",
       "i" = "List them with {.code dplyr::distinct(parameters, module_name,
       transition_name, label, target_label)}."
-    ))
-  }
-  if (module_name == "Transition") {
-    cli::cli_abort(c(
-      "x" = "Priors on transition parameters are a later stage.",
-      "i" = "Fix the transition's values, or estimate them with no prior."
     ))
   }
   # Derived values are a mean plus a deviation, so a prior on them would
@@ -852,20 +853,32 @@ check_target_rows <- function(parameters, is_target, target, module_name,
                               fleet) {
   if (!any(is_target)) {
     where <- if (is.na(fleet)) module_name else c(module_name, fleet)
-    # An SEM path, such as the AR1 path log_q_logit_rho, is in module SEM,
+    # The label may be in another fleet of the module, or in another module:
+    # an SEM path, such as the AR1 path log_q_logit_rho, is in module SEM,
     # not in its node's module.
-    other_modules <- unique(parameters[["module_name"]][
-      flat_label(parameters) %in% target
-    ])
-    found <- if (length(other_modules) > 0) {
+    has_label <- flat_label(parameters) %in% target
+    label_fleets <- unique(stats::na.omit(parameters[["fleet"]][
+      has_label & parameters[["module_name"]] == module_name
+    ]))
+    other_modules <- setdiff(
+      unique(parameters[["module_name"]][has_label]), module_name
+    )
+    in_fleets <- if (length(label_fleets) > 0) {
       cli::format_inline(
-        "{.val {target}} is in module {.val {other_modules}}. Give that
-        {.arg module_name}."
+        "In module {.val {module_name}}, {.val {target}} is in
+        {cli::qty(label_fleets)}fleet{?s} {.val {label_fleets}}."
+      )
+    }
+    in_modules <- if (length(other_modules) > 0) {
+      cli::format_inline(
+        "{.val {target}} is in {cli::qty(other_modules)}module{?s}
+        {.val {other_modules}}."
       )
     }
     cli::cli_abort(c(
       "x" = "There are no {.val {target}} rows for {.val {where}}.",
-      "i" = found,
+      "i" = in_fleets,
+      "i" = in_modules,
       "i" = "Check the label, {.arg module_name} and {.arg fleet}, e.g., with
       {.code dplyr::distinct(parameters, module_name, fleet, label)}."
     ))
