@@ -80,6 +80,20 @@ test_that("add_covariate() works with correct inputs", {
       dplyr::select(label, estimated),
     expected = tibble::tibble(label = "SST_logit_rho", estimated = log(3))
   )
+  rho_parameters <- add_covariate(parameters, NGAO ~ (1 | year)) |>
+    dplyr::mutate(value = dplyr::if_else(
+      module_name == "SEM" & label == "logit_rho", log(3), value
+    ))
+  rho_prior <- add_priors(
+    rho_parameters, SST_logit_rho ~ normal(0, 1),
+    module_name = "SEM"
+  )
+  prior_nll <- rtmb_objective(rho_prior, covariate_frame)[["obj"]][["fn"]]() -
+    rtmb_objective(rho_parameters, covariate_frame)[["obj"]][["fn"]]()
+  #' @description Test that add_priors() with module_name "SEM" puts a prior on an AR1 covariate's logit_rho, on the logit scale.
+  expect_equal(
+    object = prior_nll, expected = -stats::dnorm(log(3), 0, 1, log = TRUE)
+  )
   values <- covariate_values(input, "SST")
   has_data <- values[["timing"]] != 5
   standardized <- (sst_data[["observed"]] - mean(sst_data[["observed"]])) /
@@ -286,6 +300,22 @@ test_that("add_covariate() returns correct error messages", {
       add_covariate(SST ~ (1 | year)) |>
       add_covariate(SST ~ ar1(1 | year)),
     regexp = "already a covariate"
+  )
+  #' @description Test that add_sem() refuses a path named as the AR1 path of a covariate added later, so 2 rows cannot share the name SEM.SST_logit_rho.
+  expect_error(
+    object = with_ngao |>
+      add_sem("NGAO -> log_devs, 1, SST_logit_rho, 0.5") |>
+      add_covariate(SST ~ ar1(1 | year)),
+    regexp = "ends in"
+  )
+  # A tibble edited by hand can still have the name.
+  hand_edited <- add_sem(with_ngao, "NGAO -> log_devs, 1, NGAO_to_devs, 0.5")
+  hand_edited[["label"]][hand_edited[["label"]] %in% "NGAO_to_devs"] <-
+    "SST_logit_rho"
+  #' @description Test that add_covariate() refuses a covariate whose AR1 path name, <name>_logit_rho, is already the name of an SEM path.
+  expect_error(
+    object = add_covariate(hand_edited, SST ~ ar1(1 | year)),
+    regexp = "already the name of an SEM path"
   )
   #' @description Test that add_covariate() refuses a family that is not a covariate family.
   expect_error(

@@ -106,7 +106,8 @@ test_that("add_sem() works with correct inputs", {
   ngao <- as.vector(values[["Covariate.NGAO"]])
   devs <- as.vector(values[["Recruitment.log_devs"]])
   # Cells: SST in years 1 to 30, NGAO in years 1 to 30, and the deviations
-  # in years 2 to 30, the years they carry in get_estimates().
+  # in years 2 to 30, the years they carry in get_estimates(). SST's first
+  # year has the stationary SD of its AR1 path, given NGAO.
   sem_path_matrix <- function(rho) {
     P <- matrix(0, 89, 89)
     for (year in 1:30) {
@@ -121,22 +122,23 @@ test_that("add_sem() works with correct inputs", {
   dense_nll <- function(rho) {
     dense_sem_nll(
       c(sst - 0.2, ngao + 0.1, devs), sem_path_matrix(rho),
-      c(rep(0.7, 30), rep(1.3, 30), rep(0.6, 29))
+      c(0.7 / sqrt(1 - rho^2), rep(0.7, 29), rep(1.3, 30), rep(0.6, 29))
     )
   }
-  #' @description Test that the SEM's log density equals a dense multivariate normal by hand, with a same-year path, a lag-1 path, an AR1 path given as logit_rho and a missing covariate year.
+  #' @description Test that the SEM's log density equals a dense multivariate normal by hand, with a same-year path, a lag-1 path, an AR1 path given as logit_rho whose first year has the stationary SD given its other parent, and a missing covariate year.
   expect_equal(object = sem_nll(input), expected = dense_nll(-0.4))
-  # logit_rho = 20 is rho = 1 - 4e-9, inside the bound, and its density is
-  # that at the bound to well within the tolerance. An unbounded path of 20
-  # would give a density far from it.
-  at_bound <- vapply(c(-20, 20), function(logit_rho) {
-    extreme <- input
-    extreme[["parameters"]][["SEM.SST_logit_rho"]][] <- logit_rho
-    sem_nll(extreme)
+  # logit_rho = 20 is rho = 1 - 4e-9, inside the bounds, where the first
+  # year's SD is about 1e4 times the SD. An unbounded path of 20 would give
+  # no density at all, as 1 - rho^2 would be below 0.
+  extreme <- vapply(c(-20, 20), function(logit_rho) {
+    moved_input <- input
+    moved_input[["parameters"]][["SEM.SST_logit_rho"]][] <- logit_rho
+    sem_nll(moved_input)
   }, numeric(1))
-  #' @description Test that extreme values of an AR1 covariate's logit_rho give rho at its bounds of -1 and 1, by the dense multivariate normal density there.
+  #' @description Test that extreme values of an AR1 covariate's logit_rho keep rho between -1 and 1, with a finite density equal to the dense multivariate normal there.
   expect_equal(
-    object = at_bound, expected = c(dense_nll(-1), dense_nll(1)),
+    object = extreme,
+    expected = c(dense_nll(inv_logit(-1, 1, -20)), dense_nll(inv_logit(-1, 1, 20))),
     tolerance = 1e-6
   )
 
@@ -207,25 +209,136 @@ test_that("add_sem() works with correct inputs", {
 
 ## Edge handling ----
 test_that("add_sem() returns correct outputs for edge cases", {
-  q_with_rho <- default_parameters |>
-    add_process(log_q ~ 1 + (1 | year), module_name = "Fleet", fleet = "survey1") |>
-    add_sem("log_q[survey1] -> log_q[survey1], 1, rho_q")
-  #' @description Test that a path from a process to itself, written by the user in place of AR1, is an estimated path with a lag of 1.
+  # log_q of survey1 away from its mean, so the AR1 path changes the density.
+  moved_q <- function(parameters) {
+    dplyr::mutate(parameters, value = dplyr::if_else(
+      label == "log_q" & fleet %in% "survey1", -1 + 0.05 * sin(timing), value
+    ))
+  }
+  iid_q <- default_parameters |>
+    add_process(log_q ~ 1 + (1 | year),
+      module_name = "Fleet", fleet = "survey1", sd = list(value = 0.3)
+    ) |>
+    moved_q()
+  ar1_q_text <- "log_q[survey1] -> log_q[survey1], 1, log_q_logit_rho, 0.5"
+  sem_ar1_q <- add_sem(iid_q, ar1_q_text)
+  #' @description Test that a path from a process to itself with a lag of 1, written in add_sem(), is a logit_rho row with the process's label and fleet, as from add_process(), and its starting rho on the logit scale.
   expect_equal(
-    object = q_with_rho |>
+    object = sem_ar1_q |>
       dplyr::filter(module_name == "SEM") |>
-      dplyr::select(label, from, to, lag, value, estimation_type),
+      dplyr::select(
+        fleet, label, target_label, from, to, lag, value, estimation_type
+      ),
     expected = tibble::tibble(
-      label = "rho_q", from = "log_q[survey1]", to = "log_q[survey1]",
-      lag = 1, value = 0, estimation_type = "fixed_effects"
+      fleet = "survey1", label = "logit_rho", target_label = "log_q",
+      from = "log_q[survey1]", to = "log_q[survey1]", lag = 1,
+      value = logit(-1, 1, 0.5), estimation_type = "fixed_effects"
     )
+  )
+  renamed_text <- "log_q[survey1] -> log_q[survey1], 1, rho_q, 0.5"
+  #' @description Test that add_sem() tells the user that a path from a node to itself with a lag of 1 and another name is named <label>_logit_rho.
+  expect_message(
+    object = withr::with_options(
+      list(rlib_message_verbosity = "default"), add_sem(iid_q, renamed_text)
+    ),
+    regexp = "log_q_logit_rho"
+  )
+  #' @description Test that a path from a node to itself with a lag of 1 and another name gives the same rows as one named <label>_logit_rho.
+  expect_equal(
+    object = suppressMessages(add_sem(iid_q, renamed_text)),
+    expected = sem_ar1_q
+  )
+  ar1_q <- default_parameters |>
+    add_process(log_q ~ 1 + ar1(1 | year),
+      module_name = "Fleet", fleet = "survey1", rho = list(value = 0.5),
+      sd = list(value = 0.3)
+    ) |>
+    moved_q()
+  own_obj <- rtmb_objective(ar1_q, base_frame)[["obj"]]
+  sem_obj <- rtmb_objective(sem_ar1_q, base_frame)[["obj"]]
+  #' @description Test that an iid process with an AR1 path in the SEM gives the same objective as the AR1 process from add_process(), including its stationary first year.
+  expect_equal(object = sem_obj[["fn"]](), expected = own_obj[["fn"]]())
+  # The logit_rho row is in module SEM in the SEM and in module Fleet in the
+  # AR1 process, so each gradient is keyed by its name without the module.
+  gradient_by_name <- function(obj) {
+    split(as.vector(obj[["gr"]]()), sub("^[^.]+[.]", "", names(obj[["par"]])))
+  }
+  #' @description Test that an iid process with an AR1 path in the SEM gives the same gradient as the AR1 process from add_process().
+  expect_equal(
+    object = gradient_by_name(sem_obj), expected = gradient_by_name(own_obj)
+  )
+  ar1_q_input <- initialize_fims(sem_ar1_q, base_frame)
+  ar1_nll <- vapply(c(-20, 20), function(logit_rho) {
+    ar1_q_input[["parameters"]][["SEM.survey1.log_q_logit_rho"]][] <- logit_rho
+    values <- FIMS:::assemble_split_parameters(
+      ar1_q_input[["parameters"]],
+      ar1_q_input[["model_data"]][["split_parameters"]]
+    )
+    c(
+      sem = sem_nll(ar1_q_input),
+      ar1 = -FIMS:::ar1_process_lpdf(
+        as.vector(values[["Fleet.survey1.log_q"]]),
+        as.vector(values[["Fleet.survey1.log_q_expected_mean"]]),
+        log(0.3), logit_rho
+      )
+    )
+  }, numeric(2))
+  #' @description Test that the SEM density of a node with only an AR1 path equals ar1_process_lpdf() at extreme values of logit_rho, where rho is near -1 and 1.
+  expect_equal(object = ar1_nll["sem", ], expected = ar1_nll["ar1", ])
+
+  fixed_ar1_text <- paste(
+    "log_q[survey1] -> log_q[survey1], 1, log_q_logit_rho",
+    "log_devs -> log_devs, 1, NA, 0.3",
+    sep = "\n"
+  )
+  fixed_ar1 <- add_sem(iid_q, fixed_ar1_text)
+  #' @description Test that add_sem() writes a fixed path from a node to itself with a lag of 1 as a constant logit_rho row.
+  expect_equal(
+    object = fixed_ar1 |>
+      dplyr::filter(module_name == "SEM", target_label == "log_devs") |>
+      dplyr::select(label, value, estimation_type),
+    expected = tibble::tibble(
+      label = "logit_rho", value = logit(-1, 1, 0.3),
+      estimation_type = "constant"
+    )
+  )
+  #' @description Test that get_sem() prints a path from a process to itself by its label in get_estimates(), and a fixed one as rho.
+  expect_equal(
+    object = utils::capture.output(fixed_ar1_sem <- get_sem(fixed_ar1)),
+    expected = strsplit(fixed_ar1_text, "\n")[[1]]
+  )
+  #' @description Test that the text from get_sem() gives the same tibble with AR1 paths when read again by add_sem().
+  expect_equal(object = add_sem(iid_q, fixed_ar1_sem), expected = fixed_ar1)
+  ar1_q_estimates <- get_estimates(fit_fims(ar1_q_input, optimize = FALSE))
+  #' @description Test that get_estimates() reports a path from a process to itself with a lag of 1 as <label>_logit_rho in module SEM, with the process's fleet.
+  expect_equal(
+    object = ar1_q_estimates |>
+      dplyr::filter(module_name == "SEM") |>
+      dplyr::select(fleet, label, estimated),
+    expected = tibble::tibble(
+      fleet = "survey1", label = "log_q_logit_rho",
+      estimated = logit(-1, 1, 0.5)
+    )
+  )
+  ar1_q_prior <- add_priors(sem_ar1_q, log_q_logit_rho ~ normal(0, 1),
+    module_name = "SEM", fleet = "survey1"
+  )
+  #' @description Test that add_priors() with module_name "SEM" and the process's fleet puts a prior on a path from the process to itself, on the logit scale.
+  expect_equal(
+    object = rtmb_objective(ar1_q_prior, base_frame)[["obj"]][["fn"]]() -
+      sem_obj[["fn"]](),
+    expected = -stats::dnorm(logit(-1, 1, 0.5), 0, 1, log = TRUE)
   )
 
   q_node <- covariates |>
     add_process(log_q ~ 1 + (1 | year), module_name = "Fleet", fleet = "survey1") |>
-    add_sem("SST -> log_q[survey1], 0, SST_to_q\nlog_q[survey1] -> log_q[survey1], 1, rho_q") |>
+    add_sem(paste(
+      "SST -> log_q[survey1], 0, SST_to_q",
+      "log_q[survey1] -> log_q[survey1], 1, log_q_logit_rho",
+      sep = "\n"
+    )) |>
     set_value("SEM", "SST_to_q", 0.4) |>
-    set_value("SEM", "rho_q", 0.5) |>
+    set_value("SEM", "logit_rho", logit(-1, 1, 0.5), "log_q") |>
     set_value("Fleet", "expected_mean", -0.8, "log_q") |>
     set_value("Fleet", "log_sd", log(0.4), "log_q") |>
     dplyr::mutate(value = dplyr::if_else(
@@ -237,6 +350,8 @@ test_that("add_sem() returns correct outputs for edge cases", {
   )
   # Cells: SST, NGAO and log_q of survey1, each in years 1 to 30. SST's AR1
   # path starts at logit_rho = 0, which is rho = 0, so only its SD matters.
+  # log_q's first year has the stationary SD of its AR1 path with rho = 0.5,
+  # given SST.
   q_P <- matrix(0, 90, 90)
   for (year in 1:30) {
     q_P[60 + year, year] <- 0.4
@@ -244,7 +359,7 @@ test_that("add_sem() returns correct outputs for edge cases", {
   for (year in 2:30) {
     q_P[60 + year, 60 + year - 1] <- 0.5
   }
-  #' @description Test that a process from add_process() builds as a node of the SEM, with a path from a covariate and a path to itself, and gives the dense multivariate normal density.
+  #' @description Test that a process from add_process() builds as a node of the SEM, with a path from a covariate and an AR1 path, and gives the dense multivariate normal density.
   expect_equal(
     object = sem_nll(q_input),
     expected = dense_sem_nll(
@@ -253,7 +368,7 @@ test_that("add_sem() returns correct outputs for edge cases", {
         as.vector(q_values[["Covariate.NGAO"]]),
         as.vector(q_values[["Fleet.survey1.log_q"]]) + 0.8
       ),
-      q_P, c(rep(1, 60), rep(0.4, 30))
+      q_P, c(rep(1, 60), 0.4 / sqrt(1 - 0.5^2), rep(0.4, 29))
     )
   )
 
@@ -442,15 +557,39 @@ test_that("add_sem() returns correct error messages", {
     object = add_sem(covariates, "SST -> SST, 1, b"),
     regexp = "already in"
   )
-  #' @description Test that add_sem() refuses a path name that is already used, such as an AR1 covariate's SST_logit_rho.
+  #' @description Test that add_sem() refuses a path name that is already used.
   expect_error(
-    object = add_sem(covariates, "SST -> log_devs, 1, SST_logit_rho"),
+    object = add_sem(covariates, "SST -> log_devs, 1, a\nNGAO -> log_devs, 1, a"),
     regexp = "already used"
   )
-  #' @description Test that add_sem() refuses logit_rho as a path name, which the SEM reads on the logit scale.
+  #' @description Test that add_sem() refuses a name that ends in logit_rho, such as an AR1 covariate's SST_logit_rho, on a path that is not from a node to itself with a lag of 1.
+  expect_error(
+    object = add_sem(covariates, "NGAO -> log_devs, 1, SST_logit_rho"),
+    regexp = "ends in"
+  )
+  #' @description Test that add_sem() refuses logit_rho as the name of a path that is not AR1 and points to ar1() in add_covariate().
   expect_error(
     object = add_sem(covariates, "SST -> log_devs, 1, logit_rho"),
-    regexp = "reserves"
+    regexp = "ar1\\(1 \\| year\\)"
+  )
+  #' @description Test that add_sem() refuses a path from a node to itself with a lag of 1 that starts at rho = 1 and points to rw() for a random walk.
+  expect_error(
+    object = add_sem(covariates, "NGAO -> NGAO, 1, NA, 1"),
+    regexp = "rw\\(1 \\| year\\)"
+  )
+  #' @description Test that add_sem() refuses a path from a node to itself with a lag of 1 that starts below rho = -1.
+  expect_error(
+    object = add_sem(covariates, "NGAO -> NGAO, 1, NGAO_logit_rho, -1.2"),
+    regexp = "between -1 and 1"
+  )
+  shared_name <- add_sem(covariates, "NGAO -> log_devs, 1, NGAO_to_devs")
+  is_edited <- shared_name[["label"]] %in% "NGAO_to_devs"
+  shared_name[["label"]][is_edited] <- "logit_rho"
+  shared_name[["target_label"]][is_edited] <- "SST"
+  #' @description Test that initialize_fims() refuses 2 SEM paths with the same name in a tibble edited by hand, which would be read as 1 parameter.
+  expect_error(
+    object = initialize_fims(shared_name, covariate_frame),
+    regexp = "More than 1 SEM path"
   )
   #' @description Test that add_sem() refuses a node that is not a covariate or a process by year.
   expect_error(
