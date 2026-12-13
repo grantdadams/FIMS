@@ -53,7 +53,8 @@
 #'   starts with a letter and has only letters, numbers and `_`. The
 #'   coefficient starts at 0 and is estimated. A 4th field is its starting
 #'   value. With `NA` as the name, the path is fixed at its starting value,
-#'   such as `SST -> log_devs, 0, NA, 0.5`.
+#'   such as `SST -> log_devs, 0, NA, 0.5`. `logit_rho` is reserved for the
+#'   path of an AR1 covariate ([add_covariate()]).
 #' - A coefficient is the change in `to` for a change of 1 in `from`, on the
 #'   scales in [get_estimates()].
 #' - A line with only a node puts the node in the SEM with no path.
@@ -75,7 +76,8 @@
 #' 3. An AR1 process is not a node, because its rho has bounds and its first
 #'    year has the stationary SD. Give the process `(1 | year)` instead, and
 #'    write the path from the node to itself, such as
-#'    `log_q[survey1] -> log_q[survey1], 1, rho_q`.
+#'    `log_q[survey1] -> log_q[survey1], 1, rho_q`. A path written here has
+#'    no bounds, unlike the `logit_rho` path of an AR1 covariate.
 #' 4. Every year of a node, except a random walk's first, has the node's SD
 #'    given its parents, as in dsem. So an AR1 covariate's first year does
 #'    not get the stationary SD.
@@ -145,7 +147,9 @@ add_sem <- function(parameters, model) {
 #' its own. The text includes the paths from a node to itself that
 #' [add_covariate()] and [add_sem()] write for AR1 covariates and random
 #' walks. [add_sem()] refuses those on a tibble that already has them, so
-#' remove their lines before reading the text back.
+#' remove their lines before reading the text back. An AR1 covariate's path
+#' is named `<name>_logit_rho`, its label in [get_estimates()]. When it is
+#' fixed, its value is printed as rho, not on the logit scale.
 #'
 #' @param x A parameter tibble, or the output of [initialize_fims()].
 #' @return The path text, invisibly.
@@ -173,6 +177,12 @@ get_sem <- function(x) {
   }
   parameters <- add_sem_columns(add_process_columns(parameters))
   paths <- dplyr::filter(parameters, is_sem_path(parameters))
+  # An AR1 covariate's path is its logit_rho row. Its name is the one in
+  # get_estimates(), and a fixed value is printed as rho, the value in P.
+  is_logit_rho <- paths[["label"]] %in% "logit_rho"
+  paths[["value"]][is_logit_rho] <- inv_logit(
+    -1, 1, paths[["value"]][is_logit_rho]
+  )
   path_text <- dplyr::if_else(
     paths[["estimation_type"]] %in% "constant",
     paste0(
@@ -181,7 +191,7 @@ get_sem <- function(x) {
     ),
     paste0(
       paths[["from"]], " -> ", paths[["to"]], ", ", paths[["lag"]], ", ",
-      paths[["label"]]
+      flat_label(paths)
     )
   )
   nodes <- sem_node_table(parameters)
@@ -284,6 +294,15 @@ parse_sem_line <- function(line) {
       letter and has only letters, numbers and {.val _}."
     ))
   }
+  # The SEM reads a path labeled logit_rho on the logit scale, as an AR1
+  # covariate's rho.
+  if (name %in% "logit_rho") {
+    cli::cli_abort(c(
+      "x" = "The path name {.val logit_rho} is a name FIMS reserves.",
+      "i" = "It labels an AR1 covariate's path to itself, which is estimated
+      on the logit scale. Give the path another name."
+    ))
+  }
   tibble::tibble(
     from = arrow[1], to = arrow[2], lag = lag, name = name, start = start
   )
@@ -313,7 +332,9 @@ check_sem_paths <- function(parameters, path_rows) {
       "i" = "Print the paths with {.fn get_sem}."
     ))
   }
-  reused <- path_rows[["label"]] %in% existing[["label"]] |
+  # An AR1 covariate's path is named by its flat label, such as
+  # SST_logit_rho. A new path has no target_label, so its label is its name.
+  reused <- path_rows[["label"]] %in% flat_label(existing) |
     duplicated(path_rows[["label"]])
   if (any(reused)) {
     cli::cli_abort(c(
@@ -474,8 +495,8 @@ join_sem_node <- function(parameters, node) {
     cli::cli_abort(c(
       "x" = "The process on {.val {node}} is {.val {node_row[['structure']]}},
       which cannot be a node of the SEM.",
-      "i" = "In the SEM, an AR1 correlation is a path from the node to
-      itself, with no bounds, and the first year has the node's SD.",
+      "i" = "In the SEM, the correlation of a process is a path from the
+      node to itself, with no bounds, and the first year has the node's SD.",
       "i" = "Give the process {.code (1 | year)} in {.fn add_process}, then
       add the path, such as {.code {node} -> {node}, 1,
       {sem_label_part(node)}_rho}."
@@ -592,6 +613,8 @@ sem_density_spec <- function(parameter_table) {
       }))),
       path = paths[["name"]]
     ),
+    # An AR1 covariate's path is estimated as logit_rho (add_covariate()).
+    is_logit_rho = paths[["label"]] %in% "logit_rho",
     fleet = NA_character_,
     nodes = nodes,
     template = template,
@@ -634,13 +657,13 @@ sem_node_cells <- function(parameter_table, node) {
 #'
 #' @param parameter_table The parameter table.
 #' @param node_names The names of the nodes.
-#' @return A tibble with 1 row per path: its flat `name`, `from`, `to` and
-#'   `lag`.
+#' @return A tibble with 1 row per path: its flat `name`, tibble `label`,
+#'   `from`, `to` and `lag`.
 #' @noRd
 sem_paths <- function(parameter_table, node_names) {
   paths <- parameter_table |>
     dplyr::filter(is_sem_path(parameter_table)) |>
-    dplyr::select(dplyr::all_of(c("name", "from", "to", "lag")))
+    dplyr::select(dplyr::all_of(c("name", "label", "from", "to", "lag")))
   unknown <- setdiff(c(paths[["from"]], paths[["to"]]), node_names)
   if (length(unknown) > 0) {
     cli::cli_abort(c(
@@ -720,6 +743,7 @@ resolve_sem_density <- function(spec, name_table) {
       }), recursive = FALSE),
       path = paths
     ),
+    is_logit_rho = spec[["is_logit_rho"]],
     nodes = nodes,
     template = spec[["template"]],
     entry_term = spec[["entry_term"]],
@@ -772,9 +796,18 @@ sem_log_density <- function(density, parameters, model, model_data) {
   }
   z <- do.call(c, cells)
   cell_sd <- exp(do.call(c, log_sd))
-  coefficients <- lapply(density[["hyperparameters"]][["path"]], function(path) {
-    -density_source_value(path, density, parameters, model, model_data)
-  })
+  coefficients <- Map(function(path, is_logit_rho) {
+    coefficient <- density_source_value(
+      path, density, parameters, model, model_data
+    )
+    # An AR1 covariate's rho is estimated as logit_rho, as in
+    # ar1_process_lpdf(), so it stays between -1 and 1. The branch is on a
+    # setup flag, not on an estimate.
+    if (is_logit_rho) {
+      coefficient <- inv_logit(-1, 1, coefficient)
+    }
+    -coefficient
+  }, density[["hyperparameters"]][["path"]], density[["is_logit_rho"]])
   terms <- do.call(c, c(list(1), coefficients))
   B <- RTMB::AD(density[["template"]])
   B@x <- terms[density[["entry_term"]]] / cell_sd[density[["entry_row"]]]

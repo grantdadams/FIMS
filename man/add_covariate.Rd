@@ -56,11 +56,14 @@ as \code{SST} and \code{SST_log_sd} do, in either order.
 variation: \code{(1 | year)} for independent (iid) values around a mean,
 \code{ar1(1 | year)} for an AR1 process around a mean, or \code{rw(1 | year)} for
 a random walk. Effects of other covariates go in \code{\link[=add_sem]{add_sem()}}.
-\item An AR1 covariate has a path to itself with a lag of 1, named
-\verb{<name>_rho}. It starts at 0 and is estimated as a path coefficient,
-with no bounds, so it can be outside -1 to 1. A random walk has that
-path fixed at 1, and its first year is a fixed effect with no density,
-as in \code{\link[=add_process]{add_process()}}.
+\item An AR1 covariate has a path to itself with a lag of 1. Its row is
+labeled \code{logit_rho}, with the covariate's name in \code{target_label}, as
+for an AR1 process from \code{\link[=add_process]{add_process()}}. So rho is estimated on the
+logit scale, and rho = \code{inv_logit(-1, 1, logit_rho)} is between -1
+and 1. It starts at rho = 0 and is reported as \verb{<name>_logit_rho} by
+\code{\link[=get_estimates]{get_estimates()}}, on the logit scale. A random walk has the path
+fixed at 1, named \verb{<name>_rho}, and its first year is a fixed effect
+with no density, as in \code{\link[=add_process]{add_process()}}.
 \item Its mean is its \code{expected_mean} row (none for a random walk), and the
 log of its SD given its parents is its \code{log_sd} row. Each has the
 covariate's name in \code{target_label}. The mean starts at 0 and the SD at

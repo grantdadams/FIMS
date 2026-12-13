@@ -53,7 +53,8 @@ year in \code{\link[=get_estimates]{get_estimates()}}, the year the recruits ent
 starts with a letter and has only letters, numbers and \verb{_}. The
 coefficient starts at 0 and is estimated. A 4th field is its starting
 value. With \code{NA} as the name, the path is fixed at its starting value,
-such as \verb{SST -> log_devs, 0, NA, 0.5}.
+such as \verb{SST -> log_devs, 0, NA, 0.5}. \code{logit_rho} is reserved for the
+path of an AR1 covariate (\code{\link[=add_covariate]{add_covariate()}}).
 \item A coefficient is the change in \code{to} for a change of 1 in \code{from}, on the
 scales in \code{\link[=get_estimates]{get_estimates()}}.
 \item A line with only a node puts the node in the SEM with no path.
@@ -77,7 +78,8 @@ and fixed at 1.
 \item An AR1 process is not a node, because its rho has bounds and its first
 year has the stationary SD. Give the process \code{(1 | year)} instead, and
 write the path from the node to itself, such as
-\verb{log_q[survey1] -> log_q[survey1], 1, rho_q}.
+\verb{log_q[survey1] -> log_q[survey1], 1, rho_q}. A path written here has
+no bounds, unlike the \code{logit_rho} path of an AR1 covariate.
 \item Every year of a node, except a random walk's first, has the node's SD
 given its parents, as in dsem. So an AR1 covariate's first year does
 not get the stationary SD.

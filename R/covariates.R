@@ -39,11 +39,14 @@
 #'    variation: `(1 | year)` for independent (iid) values around a mean,
 #'    `ar1(1 | year)` for an AR1 process around a mean, or `rw(1 | year)` for
 #'    a random walk. Effects of other covariates go in [add_sem()].
-#' 3. An AR1 covariate has a path to itself with a lag of 1, named
-#'    `<name>_rho`. It starts at 0 and is estimated as a path coefficient,
-#'    with no bounds, so it can be outside -1 to 1. A random walk has that
-#'    path fixed at 1, and its first year is a fixed effect with no density,
-#'    as in [add_process()].
+#' 3. An AR1 covariate has a path to itself with a lag of 1. Its row is
+#'    labeled `logit_rho`, with the covariate's name in `target_label`, as
+#'    for an AR1 process from [add_process()]. So rho is estimated on the
+#'    logit scale, and rho = `inv_logit(-1, 1, logit_rho)` is between -1
+#'    and 1. It starts at rho = 0 and is reported as `<name>_logit_rho` by
+#'    [get_estimates()], on the logit scale. A random walk has the path
+#'    fixed at 1, named `<name>_rho`, and its first year is a fixed effect
+#'    with no density, as in [add_process()].
 #' 4. Its mean is its `expected_mean` row (none for a random walk), and the
 #'    log of its SD given its parents is its `log_sd` row. Each has the
 #'    covariate's name in `target_label`. The mean starts at 0 and the SD at
@@ -295,10 +298,15 @@ write_covariate <- function(parameters, covariate, family, standardize) {
       value = log(family[["sd"]]), estimation_type = "constant"
     ))
   }
-  path_label <- paste0(name, "_rho")
+  # rho is estimated as logit_rho, as in an AR1 process (add_process()), so
+  # it stays between -1 and 1. It starts at rho = 0. A random walk's rho of
+  # 1 is on the bound, so its path is fixed at 1 on the scale of P.
   paths <- switch(covariate[["structure"]],
-    ar1 = sem_path_rows(name, name, 1, path_label, 0, "fixed_effects"),
-    rw = sem_path_rows(name, name, 1, path_label, 1, "constant"),
+    ar1 = sem_path_rows(
+      name, name, 1, "logit_rho", logit(-1, 1, 0), "fixed_effects"
+    ) |>
+      dplyr::mutate(target_label = name),
+    rw = sem_path_rows(name, name, 1, paste0(name, "_rho"), 1, "constant"),
     NULL
   )
   dplyr::bind_rows(parameters, values, own, settings, paths)
