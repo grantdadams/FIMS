@@ -309,6 +309,54 @@ test_that("add_sem() returns correct outputs for edge cases", {
   )
   #' @description Test that the text from get_sem() gives the same tibble with AR1 paths when read again by add_sem().
   expect_equal(object = add_sem(iid_q, fixed_ar1_sem), expected = fixed_ar1)
+  two_fleets <- iid_q |>
+    add_process(log_q ~ 1 + (1 | year), module_name = "Fleet", fleet = "fleet1")
+  two_ar1 <- add_sem(two_fleets, paste(
+    "log_q[survey1] -> log_q[survey1], 1, log_q_logit_rho",
+    "log_q[fleet1] -> log_q[fleet1], 1, NA, -0.3",
+    sep = "\n"
+  ))
+  two_ar1_text <- utils::capture.output(two_ar1_sem <- get_sem(two_ar1))
+  #' @description Test that get_sem() prints the AR1 paths of 2 fleets by the same label, log_q_logit_rho.
+  expect_equal(
+    object = two_ar1_text,
+    expected = c(
+      "log_q[survey1] -> log_q[survey1], 1, log_q_logit_rho",
+      "log_q[fleet1] -> log_q[fleet1], 1, NA, -0.3"
+    )
+  )
+  #' @description Test that the text from get_sem() with the AR1 paths of 2 fleets gives the same tibble when read again by add_sem().
+  expect_equal(object = add_sem(two_fleets, two_ar1_sem), expected = two_ar1)
+  # Covariates with ar1() and rw(), a random walk process, and an AR1 path
+  # written for an iid process.
+  mixed_base <- default_parameters |>
+    add_covariate(SST ~ ar1(1 | year)) |>
+    add_covariate(NGAO ~ rw(1 | year)) |>
+    add_process(log_q ~ 1 + (1 | year), module_name = "Fleet", fleet = "survey1") |>
+    add_process(log_q ~ rw(1 | year), module_name = "Fleet", fleet = "fleet1")
+  mixed <- add_sem(mixed_base, paste(
+    "SST -> log_q[survey1], 0, SST_to_q",
+    "log_q[survey1] -> log_q[survey1], 1, log_q_logit_rho",
+    "NGAO -> log_q[fleet1], 1, NGAO_to_q",
+    sep = "\n"
+  ))
+  mixed_text <- utils::capture.output(get_sem(mixed))
+  # The paths FIMS writes itself, of the ar1() and rw() covariates and of the
+  # random walk process, are replaced by their nodes, as get_sem() says.
+  own_paths <- c(
+    "SST -> SST, 1, SST_logit_rho", "NGAO -> NGAO, 1, NA, 1",
+    "log_q[fleet1] -> log_q[fleet1], 1, NA, 1"
+  )
+  #' @description Test that get_sem() prints the paths that add_covariate() and add_sem() write themselves beside the paths the user wrote.
+  expect_true(object = all(own_paths %in% mixed_text))
+  read_back <- dplyr::if_else(
+    mixed_text %in% own_paths, sub(" ->.*$", "", mixed_text), mixed_text
+  )
+  #' @description Test that the text from get_sem() gives the same tibble when read again by add_sem(), with the paths FIMS writes itself replaced by their nodes and an AR1 path written for a process kept.
+  expect_equal(
+    object = add_sem(mixed_base, paste(read_back, collapse = "\n")),
+    expected = mixed
+  )
   ar1_q_estimates <- get_estimates(fit_fims(ar1_q_input, optimize = FALSE))
   #' @description Test that get_estimates() reports a path from a process to itself with a lag of 1 as <label>_logit_rho in module SEM, with the process's fleet.
   expect_equal(
@@ -536,6 +584,30 @@ test_that("add_sem() returns correct outputs for edge cases", {
       label = "SST_to_log_devs_lag1", value = 0.5, estimation_type = "constant"
     )
   )
+
+  # Transitions are built in the schedule core.
+  withr::local_options(fims.core = "schedule")
+  sex_frame <- FIMSFrame(data_with_axis())
+  sex_change <- uniform_partition(default_parameters) |>
+    add_transition("SexChange", "sex", "female", "male", "Logistic") |>
+    add_process(inflection_point ~ 1 + (1 | year),
+      module_name = "Transition", transition_name = "SexChange",
+      sd = list(value = 0.4)
+    ) |>
+    add_sem(paste(
+      "inflection_point[SexChange] -> inflection_point[SexChange], 1,",
+      "inflection_point_logit_rho, 0.6"
+    ))
+  transition_prior <- add_priors(sex_change,
+    inflection_point_logit_rho ~ normal(0, 1),
+    module_name = "SEM"
+  )
+  #' @description Test that add_priors() with module_name "SEM" puts a prior on the AR1 path of a transition's process, on the logit scale.
+  expect_equal(
+    object = rtmb_objective(transition_prior, sex_frame)[["obj"]][["fn"]]() -
+      rtmb_objective(sex_change, sex_frame)[["obj"]][["fn"]](),
+    expected = -stats::dnorm(logit(-1, 1, 0.6), 0, 1, log = TRUE)
+  )
 })
 
 ## Error handling ----
@@ -581,6 +653,81 @@ test_that("add_sem() returns correct error messages", {
   expect_error(
     object = add_sem(covariates, "NGAO -> NGAO, 1, NGAO_logit_rho, -1.2"),
     regexp = "between -1 and 1"
+  )
+  #' @description Test that add_sem() refuses a random walk's own line from get_sem() as a path already in the SEM, not as an AR1 path that starts at 1.
+  expect_error(
+    object = default_parameters |>
+      add_covariate(NGAO ~ rw(1 | year)) |>
+      add_sem("NGAO -> NGAO, 1, NA, 1"),
+    regexp = "already in"
+  )
+  duplicate_messages <- testthat::capture_messages(try(
+    withr::with_options(
+      list(rlib_message_verbosity = "default"),
+      add_sem(covariates, "SST -> SST, 1, b")
+    ),
+    silent = TRUE
+  ))
+  #' @description Test that add_sem() refuses a path from a node to itself that is already in the SEM before it would tell the user the path's AR1 name.
+  expect_equal(object = duplicate_messages, expected = character(0))
+  #' @description Test that add_sem() refuses a name that ends in logit_rho on a path from a node to itself with a lag of 2 and says only a lag of 1 is AR1.
+  expect_error(
+    object = add_sem(covariates, "NGAO -> NGAO, 2, NGAO_logit_rho"),
+    regexp = "lag of 2"
+  )
+  #' @description Test that add_priors() says an AR1 path is in module SEM when it is given another module.
+  expect_error(
+    object = add_priors(covariates, SST_logit_rho ~ normal(0, 1),
+      module_name = "Covariate"
+    ),
+    regexp = "in module"
+  )
+  two_transitions <- uniform_partition(default_parameters) |>
+    add_transition("SexChange", "sex", "female", "male", "Logistic") |>
+    add_transition("SexBack", "sex", "male", "female", "Logistic") |>
+    add_process(inflection_point ~ 1 + (1 | year),
+      module_name = "Transition", transition_name = "SexChange"
+    ) |>
+    add_process(inflection_point ~ 1 + (1 | year),
+      module_name = "Transition", transition_name = "SexBack"
+    ) |>
+    add_sem(paste(
+      "inflection_point[SexChange] -> inflection_point[SexChange], 1, NA, 0.2",
+      "inflection_point[SexBack] -> inflection_point[SexBack], 1, NA, 0.4",
+      sep = "\n"
+    ))
+  #' @description Test that add_priors() refuses a prior on an AR1 path label that more than 1 transition has, as it does not take a transition.
+  expect_error(
+    object = add_priors(two_transitions, inflection_point_logit_rho ~ normal(0, 1),
+      module_name = "SEM"
+    ),
+    regexp = "more than 1 transition"
+  )
+  # Tibbles edited by hand, or written before AR1 paths were logit_rho rows.
+  is_ar1_row <- covariates[["module_name"]] %in% "SEM"
+  unbounded <- covariates
+  unbounded[["label"]][is_ar1_row] <- "SST_rho"
+  unbounded[["target_label"]][is_ar1_row] <- NA
+  unbounded[["value"]][is_ar1_row] <- 0.5
+  #' @description Test that initialize_fims() refuses a path from a node to itself with a lag of 1 that is not a logit_rho row, which would have no bounds and no stationary first year.
+  expect_error(
+    object = initialize_fims(unbounded, covariate_frame),
+    regexp = "not[[:space:]]+labeled"
+  )
+  lag_2 <- covariates
+  lag_2[["lag"]][is_ar1_row] <- 2
+  #' @description Test that initialize_fims() refuses a logit_rho row with a lag of 2, which is not an AR1 path.
+  expect_error(
+    object = initialize_fims(lag_2, covariate_frame),
+    regexp = "but[[:space:]]+does[[:space:]]+not"
+  )
+  second_ar1 <- dplyr::bind_rows(
+    covariates, dplyr::mutate(covariates[is_ar1_row, ], lag = 2)
+  )
+  #' @description Test that initialize_fims() refuses 2 logit_rho rows on 1 node, which have the same parameter name.
+  expect_error(
+    object = initialize_fims(second_ar1, covariate_frame),
+    regexp = "more than 1 row"
   )
   shared_name <- add_sem(covariates, "NGAO -> log_devs, 1, NGAO_to_devs")
   is_edited <- shared_name[["label"]] %in% "NGAO_to_devs"

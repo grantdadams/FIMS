@@ -317,6 +317,13 @@ test_that("add_covariate() returns correct error messages", {
     object = add_covariate(hand_edited, SST ~ ar1(1 | year)),
     regexp = "already the name of an SEM path"
   )
+  #' @description Test that add_covariate() refuses a random walk covariate whose path name, <name>_rho, is already the name of an SEM path.
+  expect_error(
+    object = with_ngao |>
+      add_sem("NGAO -> log_devs, 1, SST_rho") |>
+      add_covariate(SST ~ rw(1 | year)),
+    regexp = "already the name of an SEM path"
+  )
   #' @description Test that add_covariate() refuses a family that is not a covariate family.
   expect_error(
     object = add_covariate(default_parameters, SST ~ (1 | year), family = "gaussian"),
