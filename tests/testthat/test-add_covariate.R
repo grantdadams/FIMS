@@ -57,19 +57,29 @@ test_that("add_covariate() works with correct inputs", {
       estimation_type = "fixed_effects"
     )
   )
-  #' @description Test that add_covariate() writes an AR1 correlation as an estimated path from the covariate to itself with a lag of 1.
+  #' @description Test that add_covariate() writes an AR1 correlation as an estimated logit_rho path from the covariate to itself with a lag of 1, starting at rho = 0, as for an AR1 process.
   expect_equal(
     object = parameters |>
       dplyr::filter(module_name == "SEM") |>
-      dplyr::select(label, from, to, lag, value, estimation_type),
+      dplyr::select(label, target_label, from, to, lag, value, estimation_type),
     expected = tibble::tibble(
-      label = "SST_rho", from = "SST", to = "SST", lag = 1, value = 0,
-      estimation_type = "fixed_effects"
+      label = "logit_rho", target_label = "SST", from = "SST", to = "SST",
+      lag = 1, value = logit(-1, 1, 0), estimation_type = "fixed_effects"
     )
   )
 
   input <- add_covariate(parameters, NGAO ~ (1 | year)) |>
     initialize_fims(covariate_frame)
+  # rho = 0.5 is logit_rho = log(3).
+  rho_input <- input
+  rho_input[["parameters"]][["SEM.SST_logit_rho"]][] <- log(3)
+  #' @description Test that get_estimates() reports an AR1 covariate's path as <name>_logit_rho, on the logit scale.
+  expect_equal(
+    object = get_estimates(fit_fims(rho_input, optimize = FALSE)) |>
+      dplyr::filter(module_name == "SEM") |>
+      dplyr::select(label, estimated),
+    expected = tibble::tibble(label = "SST_logit_rho", estimated = log(3))
+  )
   values <- covariate_values(input, "SST")
   has_data <- values[["timing"]] != 5
   standardized <- (sst_data[["observed"]] - mean(sst_data[["observed"]])) /
@@ -198,7 +208,7 @@ test_that("add_covariate() returns correct outputs for edge cases", {
   #' @description Test that a random walk covariate has no mean row.
   expect_false(object = any(parameters[["label"]] == "expected_mean" &
     parameters[["target_label"]] %in% "SST"))
-  #' @description Test that a random walk is a path from the covariate to itself fixed at 1, named as an AR1 path is.
+  #' @description Test that a random walk is a path from the covariate to itself fixed at 1 on the scale of the path coefficients, named <name>_rho.
   expect_equal(
     object = parameters |>
       dplyr::filter(module_name == "SEM") |>

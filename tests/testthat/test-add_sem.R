@@ -61,13 +61,14 @@ moved_devs <- default_parameters |>
 ## IO correctness ----
 test_that("add_sem() works with correct inputs", {
   parameters <- add_sem(covariates, sem_text)
-  #' @description Test that add_sem() writes 1 estimated row per path, with its from and to nodes and lag, after the covariate's AR1 path.
+  #' @description Test that add_sem() writes 1 estimated row per path, with its from and to nodes and lag, after the covariate's logit_rho path.
   expect_equal(
     object = parameters |>
       dplyr::filter(module_name == "SEM") |>
-      dplyr::select(label, from, to, lag, value, estimation_type),
+      dplyr::select(label, target_label, from, to, lag, value, estimation_type),
     expected = tibble::tibble(
-      label = c("SST_rho", "NGAO_to_SST", "SST_to_recruitment"),
+      label = c("logit_rho", "NGAO_to_SST", "SST_to_recruitment"),
+      target_label = c("SST", NA, NA),
       from = c("SST", "NGAO", "SST"), to = c("SST", "SST", "log_devs"),
       lag = c(1, 0, 1), value = 0, estimation_type = "fixed_effects"
     )
@@ -89,7 +90,7 @@ test_that("add_sem() works with correct inputs", {
     add_sem(sem_text) |>
     set_value("SEM", "NGAO_to_SST", 0.3) |>
     set_value("SEM", "SST_to_recruitment", 0.5) |>
-    set_value("SEM", "SST_rho", -0.4) |>
+    set_value("SEM", "logit_rho", logit(-1, 1, -0.4), "SST") |>
     set_value("Covariate", "log_sd", log(0.7), "SST") |>
     set_value("Covariate", "expected_mean", 0.2, "SST") |>
     set_value("Covariate", "log_sd", log(1.3), "NGAO") |>
@@ -106,22 +107,56 @@ test_that("add_sem() works with correct inputs", {
   devs <- as.vector(values[["Recruitment.log_devs"]])
   # Cells: SST in years 1 to 30, NGAO in years 1 to 30, and the deviations
   # in years 2 to 30, the years they carry in get_estimates().
-  P <- matrix(0, 89, 89)
-  for (year in 1:30) {
-    P[year, 30 + year] <- 0.3
+  sem_path_matrix <- function(rho) {
+    P <- matrix(0, 89, 89)
+    for (year in 1:30) {
+      P[year, 30 + year] <- 0.3
+    }
+    for (year in 2:30) {
+      P[year, year - 1] <- rho
+      P[60 + year - 1, year - 1] <- 0.5
+    }
+    P
   }
-  for (year in 2:30) {
-    P[year, year - 1] <- -0.4
-    P[60 + year - 1, year - 1] <- 0.5
-  }
-  #' @description Test that the SEM's log density equals a dense multivariate normal by hand, with a same-year path, a lag-1 path, an AR1 path and a missing covariate year.
-  expect_equal(
-    object = sem_nll(input),
-    expected = dense_sem_nll(
-      c(sst - 0.2, ngao + 0.1, devs), P,
+  dense_nll <- function(rho) {
+    dense_sem_nll(
+      c(sst - 0.2, ngao + 0.1, devs), sem_path_matrix(rho),
       c(rep(0.7, 30), rep(1.3, 30), rep(0.6, 29))
     )
+  }
+  #' @description Test that the SEM's log density equals a dense multivariate normal by hand, with a same-year path, a lag-1 path, an AR1 path given as logit_rho and a missing covariate year.
+  expect_equal(object = sem_nll(input), expected = dense_nll(-0.4))
+  # logit_rho = 20 is rho = 1 - 4e-9, inside the bound, and its density is
+  # that at the bound to well within the tolerance. An unbounded path of 20
+  # would give a density far from it.
+  at_bound <- vapply(c(-20, 20), function(logit_rho) {
+    extreme <- input
+    extreme[["parameters"]][["SEM.SST_logit_rho"]][] <- logit_rho
+    sem_nll(extreme)
+  }, numeric(1))
+  #' @description Test that extreme values of an AR1 covariate's logit_rho give rho at its bounds of -1 and 1, by the dense multivariate normal density there.
+  expect_equal(
+    object = at_bound, expected = c(dense_nll(-1), dense_nll(1)),
+    tolerance = 1e-6
   )
+
+  # The tape is recorded at the starting values, where logit_rho is
+  # logit(-1, 1, -0.4). Its gradient is checked far from there, where the
+  # inverse logit is curved. The joint objective is about 2e5, so a step of
+  # 1e-4 keeps the rounding error of the central difference small.
+  model <- record_tape_and_plain_r(moved, covariate_frame)
+  start <- model[["obj"]][["env"]][["par"]]
+  rho_index <- which(names(start) == "SEM.SST_logit_rho")
+  gradient_ratio <- vapply(c(-2.5, 2.5), function(logit_rho) {
+    x <- replace(start, rho_index, logit_rho)
+    step <- replace(numeric(length(x)), rho_index, 1e-4)
+    taped <- model[["obj"]][["env"]][["f"]](x, order = 1)[rho_index]
+    central <- (model[["plain_r"]](x + step) -
+      model[["plain_r"]](x - step)) / 2e-4
+    taped / central
+  }, numeric(1))
+  #' @description Test that the taped gradient of an AR1 covariate's logit_rho matches central differences of fims_model() in plain R far from the point where the tape was recorded.
+  expect_equal(object = gradient_ratio, expected = c(1, 1), tolerance = 1e-5)
 
   comparison <- compare_tape_with_plain_r(
     moved, covariate_frame,
@@ -200,8 +235,8 @@ test_that("add_sem() returns correct outputs for edge cases", {
   q_values <- FIMS:::assemble_split_parameters(
     q_input[["parameters"]], q_input[["model_data"]][["split_parameters"]]
   )
-  # Cells: SST, NGAO and log_q of survey1, each in years 1 to 30. SST has an
-  # AR1 path of 0 from add_covariate(), so only its SD matters.
+  # Cells: SST, NGAO and log_q of survey1, each in years 1 to 30. SST's AR1
+  # path starts at logit_rho = 0, which is rho = 0, so only its SD matters.
   q_P <- matrix(0, 90, 90)
   for (year in 1:30) {
     q_P[60 + year, year] <- 0.4
@@ -300,6 +335,26 @@ test_that("add_sem() returns correct outputs for edge cases", {
   expect_equal(object = rw_comparison[["gradient_failures"]], expected = character(0))
 
   with_sem <- add_sem(covariates, sem_text)
+  ar1_text <- utils::capture.output(get_sem(with_sem))
+  #' @description Test that get_sem() prints an AR1 covariate's path by its label in get_estimates(), SST_logit_rho.
+  expect_equal(object = ar1_text[1], expected = "SST -> SST, 1, SST_logit_rho")
+  #' @description Test that add_sem() refuses the AR1 path line from get_sem() on the tibble that already has it.
+  expect_error(object = add_sem(with_sem, ar1_text[1]), regexp = "already in")
+  #' @description Test that the text from get_sem() without the AR1 path line gives the same tibble when read again by add_sem().
+  expect_equal(
+    object = add_sem(covariates, paste(ar1_text[-1], collapse = "\n")),
+    expected = with_sem
+  )
+  fixed_rho <- with_sem |>
+    set_value("SEM", "logit_rho", logit(-1, 1, 0.5), "SST") |>
+    dplyr::mutate(estimation_type = dplyr::if_else(
+      label == "logit_rho", "constant", estimation_type
+    ))
+  #' @description Test that get_sem() prints a fixed AR1 path as rho, the path coefficient, not on the logit scale.
+  expect_equal(
+    object = utils::capture.output(get_sem(fixed_rho))[1],
+    expected = "SST -> SST, 1, NA, 0.5"
+  )
   path_prior <- add_priors(with_sem, NGAO_to_SST ~ normal(0, 0.1), module_name = "SEM")
   path_prior_input <- initialize_fims(path_prior, covariate_frame)
   #' @description Test that a prior on a path builds and adds its own density beside the SEM.
@@ -387,10 +442,15 @@ test_that("add_sem() returns correct error messages", {
     object = add_sem(covariates, "SST -> SST, 1, b"),
     regexp = "already in"
   )
-  #' @description Test that add_sem() refuses a path name that is already used.
+  #' @description Test that add_sem() refuses a path name that is already used, such as an AR1 covariate's SST_logit_rho.
   expect_error(
-    object = add_sem(covariates, "SST -> log_devs, 1, SST_rho"),
+    object = add_sem(covariates, "SST -> log_devs, 1, SST_logit_rho"),
     regexp = "already used"
+  )
+  #' @description Test that add_sem() refuses logit_rho as a path name, which the SEM reads on the logit scale.
+  expect_error(
+    object = add_sem(covariates, "SST -> log_devs, 1, logit_rho"),
+    regexp = "reserves"
   )
   #' @description Test that add_sem() refuses a node that is not a covariate or a process by year.
   expect_error(
