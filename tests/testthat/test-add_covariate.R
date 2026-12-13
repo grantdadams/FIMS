@@ -252,7 +252,7 @@ test_that("add_covariate() returns correct error messages", {
     object = add_covariate(default_parameters, year ~ (1 | year)),
     regexp = "reserves"
   )
-  #' @description Test that add_covariate() refuses the label of a covariate's own rows as a name, whatever the order of the calls.
+  #' @description Test that add_covariate() refuses the label of a covariate's own rows, such as standardize, as a name.
   expect_error(
     object = add_covariate(default_parameters, standardize ~ (1 | year)),
     regexp = "reserves"

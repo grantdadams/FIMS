@@ -246,6 +246,59 @@ test_that("add_sem() returns correct outputs for edge cases", {
   #' @description Test that a random walk in the SEM with no other paths gives the same gradient as its own process.
   expect_equal(object = rw_with[["gr"]](), expected = rw_without[["gr"]]())
 
+  rw_paths <- moved_devs |>
+    add_covariate(SST ~ rw(1 | year), family = gaussian_fixed_sd(sd = 0.2)) |>
+    add_covariate(NGAO ~ (1 | year)) |>
+    add_sem(paste(
+      "SST -> NGAO, 0, SST_to_NGAO",
+      "NGAO -> SST, 1, NGAO_to_SST",
+      "log_devs -> NGAO, 0, devs_to_NGAO",
+      sep = "\n"
+    )) |>
+    set_value("SEM", "SST_to_NGAO", 0.3) |>
+    set_value("SEM", "NGAO_to_SST", -0.4) |>
+    set_value("SEM", "devs_to_NGAO", 0.6) |>
+    set_value("Covariate", "log_sd", log(0.5), "SST") |>
+    set_value("Covariate", "expected_mean", 0.1, "NGAO")
+  rw_input <- initialize_fims(rw_paths, covariate_frame)
+  rw_values <- FIMS:::assemble_split_parameters(
+    rw_input[["parameters"]], rw_input[["model_data"]][["split_parameters"]]
+  )
+  rw_sst <- as.vector(rw_values[["Covariate.SST"]])
+  # Cells: SST in years 2 to 30, as a random walk minus its first year, NGAO
+  # in years 1 to 30, and the deviations in years 2 to 30. SST and the
+  # deviations have no year 1, so their paths have no effect on NGAO in year
+  # 1.
+  rw_P <- matrix(0, 88, 88)
+  for (year in 2:30) {
+    rw_P[year - 1, 29 + year - 1] <- -0.4
+    rw_P[29 + year, year - 1] <- 0.3
+    rw_P[29 + year, 58 + year] <- 0.6
+  }
+  for (year in 3:30) {
+    rw_P[year - 1, year - 2] <- 1
+  }
+  #' @description Test that a gaussian_fixed_sd() random walk with a path into it and a path from it, and a same-year path from log_devs into a node that starts in year 1, give the dense multivariate normal density.
+  expect_equal(
+    object = sem_nll(rw_input),
+    expected = dense_sem_nll(
+      c(
+        rw_sst[-1] - rw_sst[1],
+        as.vector(rw_values[["Covariate.NGAO"]]) - 0.1,
+        as.vector(rw_values[["Recruitment.log_devs"]])
+      ),
+      rw_P, c(rep(0.5, 29), rep(1, 30), rep(0.6, 29))
+    )
+  )
+  rw_comparison <- compare_tape_with_plain_r(
+    rw_paths, covariate_frame,
+    n_points = 1, n_gradient_points = 1
+  )
+  #' @description Test that the taped objective with paths into and from a random walk equals fims_model() in plain R.
+  expect_equal(object = rw_comparison[["value_failures"]], expected = character(0))
+  #' @description Test that the taped gradient with paths into and from a random walk matches central differences of fims_model() in plain R.
+  expect_equal(object = rw_comparison[["gradient_failures"]], expected = character(0))
+
   with_sem <- add_sem(covariates, sem_text)
   path_prior <- add_priors(with_sem, NGAO_to_SST ~ normal(0, 0.1), module_name = "SEM")
   path_prior_input <- initialize_fims(path_prior, covariate_frame)
