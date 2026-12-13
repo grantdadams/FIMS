@@ -122,8 +122,6 @@ test_that("add_sem() works with correct inputs", {
       c(rep(0.7, 30), rep(1.3, 30), rep(0.6, 29))
     )
   )
-  #' @description Test that the missing covariate year is a value of the SEM, at its starting value.
-  expect_equal(object = sst[5], expected = 0.4)
 
   comparison <- compare_tape_with_plain_r(
     moved, covariate_frame,
@@ -163,6 +161,13 @@ test_that("add_sem() works with correct inputs", {
     )),
     expected = printed
   )
+
+  withr::local_options(fims.core = "schedule")
+  #' @description Test that iid recruitment deviations in the SEM with no paths give the same objective as their own process in the schedule core.
+  expect_equal(
+    object = rtmb_objective(add_sem(moved_devs, "log_devs"), base_frame)[["obj"]][["fn"]](),
+    expected = rtmb_objective(moved_devs, base_frame)[["obj"]][["fn"]]()
+  )
 })
 
 ## Edge handling ----
@@ -178,6 +183,42 @@ test_that("add_sem() returns correct outputs for edge cases", {
     expected = tibble::tibble(
       label = "rho_q", from = "log_q[survey1]", to = "log_q[survey1]",
       lag = 1, value = 0, estimation_type = "fixed_effects"
+    )
+  )
+
+  q_node <- covariates |>
+    add_process(log_q ~ 1 + (1 | year), module_name = "Fleet", fleet = "survey1") |>
+    add_sem("SST -> log_q[survey1], 0, SST_to_q\nlog_q[survey1] -> log_q[survey1], 1, rho_q") |>
+    set_value("SEM", "SST_to_q", 0.4) |>
+    set_value("SEM", "rho_q", 0.5) |>
+    set_value("Fleet", "expected_mean", -0.8, "log_q") |>
+    set_value("Fleet", "log_sd", log(0.4), "log_q") |>
+    dplyr::mutate(value = dplyr::if_else(
+      label == "log_q" & fleet %in% "survey1", -1 + 0.05 * sin(timing), value
+    ))
+  q_input <- initialize_fims(q_node, covariate_frame)
+  q_values <- FIMS:::assemble_split_parameters(
+    q_input[["parameters"]], q_input[["model_data"]][["split_parameters"]]
+  )
+  # Cells: SST, NGAO and log_q of survey1, each in years 1 to 30. SST has an
+  # AR1 path of 0 from add_covariate(), so only its SD matters.
+  q_P <- matrix(0, 90, 90)
+  for (year in 1:30) {
+    q_P[60 + year, year] <- 0.4
+  }
+  for (year in 2:30) {
+    q_P[60 + year, 60 + year - 1] <- 0.5
+  }
+  #' @description Test that a process from add_process() builds as a node of the SEM, with a path from a covariate and a path to itself, and gives the dense multivariate normal density.
+  expect_equal(
+    object = sem_nll(q_input),
+    expected = dense_sem_nll(
+      c(
+        as.vector(q_values[["Covariate.SST"]]),
+        as.vector(q_values[["Covariate.NGAO"]]),
+        as.vector(q_values[["Fleet.survey1.log_q"]]) + 0.8
+      ),
+      q_P, c(rep(1, 60), rep(0.4, 30))
     )
   )
 

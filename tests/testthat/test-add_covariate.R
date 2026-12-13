@@ -257,6 +257,19 @@ test_that("add_covariate() returns correct error messages", {
     object = add_covariate(default_parameters, standardize ~ (1 | year)),
     regexp = "reserves"
   )
+  #' @description Test that add_covariate() refuses a name that is another covariate's name plus the name of its own row.
+  expect_error(
+    object = with_ngao |>
+      add_covariate(NGAO_log_sd ~ (1 | year)),
+    regexp = "own row"
+  )
+  #' @description Test that add_covariate() refuses a covariate's name plus an own row's name as an earlier covariate.
+  expect_error(
+    object = default_parameters |>
+      add_covariate(NGAO_scale ~ (1 | year)) |>
+      add_covariate(NGAO ~ (1 | year)),
+    regexp = "own row"
+  )
   #' @description Test that add_covariate() refuses a second call for the same covariate.
   expect_error(
     object = default_parameters |>
