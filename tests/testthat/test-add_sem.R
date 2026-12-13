@@ -703,6 +703,53 @@ test_that("add_sem() returns correct error messages", {
     ),
     regexp = "more than 1 transition"
   )
+  #' @description Test that add_priors() refuses a prior on a transition's own parameter as a later stage, even when more than 1 transition has the label.
+  expect_error(
+    object = add_priors(two_transitions, inflection_point_log_sd ~ normal(0, 1),
+      module_name = "Transition"
+    ),
+    regexp = "later\\s+stage"
+  )
+  q_ar1 <- default_parameters |>
+    add_process(log_q ~ 1 + (1 | year), module_name = "Fleet", fleet = "survey1") |>
+    add_sem("log_q[survey1] -> log_q[survey1], 1, log_q_logit_rho")
+  other_fleet <- tryCatch(
+    add_priors(q_ar1, log_q_logit_rho ~ normal(0, 1),
+      module_name = "SEM", fleet = "fleet1"
+    ),
+    error = conditionMessage
+  )
+  #' @description Test that add_priors() says which fleets of the module given have the label when the fleet given does not.
+  expect_match(object = other_fleet, regexp = "is\\s+in\\s+fleet\\s+\"survey1\"")
+  #' @description Test that add_priors() does not point to the module given as another module that has the label.
+  expect_false(object = grepl("is\\s+in\\s+module", other_fleet))
+  # Random walks edited by hand: the own path estimated, or removed.
+  rw_ngao <- default_parameters |>
+    add_covariate(SST ~ (1 | year)) |>
+    add_covariate(NGAO ~ rw(1 | year))
+  is_rw_path <- rw_ngao[["label"]] %in% "NGAO_rho"
+  estimated_walk <- rw_ngao
+  estimated_walk[["estimation_type"]][is_rw_path] <- "fixed_effects"
+  #' @description Test that initialize_fims() refuses a random walk's own path that is not fixed at 1 and gives the advice for a random walk.
+  expect_error(
+    object = initialize_fims(estimated_walk, covariate_frame),
+    regexp = "not\\s+fixed\\s+at\\s+1"
+  )
+  #' @description Test that initialize_fims() refuses a random walk covariate whose own path was removed, which would score its values around its first year.
+  expect_error(
+    object = initialize_fims(rw_ngao[!is_rw_path, ], covariate_frame),
+    regexp = "has\\s+no\\s+path"
+  )
+  rw_q <- default_parameters |>
+    add_process(log_q ~ rw(1 | year), module_name = "Fleet", fleet = "survey1") |>
+    add_sem("log_q[survey1]")
+  #' @description Test that initialize_fims() refuses a random walk process whose own path was removed from the SEM.
+  expect_error(
+    object = initialize_fims(
+      dplyr::filter(rw_q, !module_name %in% "SEM"), base_frame
+    ),
+    regexp = "has\\s+no\\s+path"
+  )
   # Tibbles edited by hand, or written before AR1 paths were logit_rho rows.
   is_ar1_row <- covariates[["module_name"]] %in% "SEM"
   unbounded <- covariates
