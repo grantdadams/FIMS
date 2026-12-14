@@ -14,9 +14,9 @@
 #
 # A path from a node to itself with a lag of 1 is an AR1 correlation. It is
 # estimated as logit_rho, as for an AR1 process from add_process(), and the
-# node's first year has the stationary SD, as in ar1_process_lpdf(). That
-# first year and a random walk's first year, which has no density, are where
-# the density differs from dsem's.
+# node's first year has the stationary SD, as in ar1_process_lpdf(). The
+# density differs from dsem's only in that first year and in a random walk's
+# first year, which has no density.
 #
 # initialize_fims() reads the rows into 1 density (sem_density_spec(),
 # resolve_sem_density()), whose nll_components label is "sem", and
