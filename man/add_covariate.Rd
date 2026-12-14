@@ -23,11 +23,10 @@ data add a normal likelihood, labeled \verb{<name>_covariate} in the
 likelihood components.
 }
 
-The family is read as written. So it cannot be a variable that holds
-the call, and it is written without a package name such as \verb{dsem::}.
-\code{gaussian_fixed_sd()} takes dsem's arguments, \code{link} and \code{sd}. The only
-link is "identity", the default. So, as in dsem,
-\code{gaussian_fixed_sd(0.02)} gives the link, not the SD, and is refused.}
+The family is read as written, so it cannot be a variable that holds
+the call. \code{gaussian_fixed_sd()} takes dsem's arguments in dsem's order,
+\code{link} then \code{sd}. So \code{gaussian_fixed_sd(0.02)} gives the link, not the
+SD, and is refused. The only link is "identity", the default.}
 
 \item{standardize}{\code{TRUE}, \code{FALSE}, or the years to standardize over.}
 }
