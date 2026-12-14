@@ -2,8 +2,9 @@
 #
 # fims_model() is what RTMB tapes. It puts the parameters into module groups,
 # calls the model's predictions (catch_at_age() for a catch-at-age model,
-# looked up in model_functions), adds the negative log-likelihood of priors,
-# processes and data, and reports.
+# surplus_production() for a surplus production model, looked up in
+# model_functions), adds the negative log-likelihood of priors, processes
+# and data, and reports.
 
 #' Joint negative log-likelihood of a FIMS model
 #'
@@ -26,7 +27,8 @@ fims_model <- function(parameters, model_data) {
 #' @inheritParams fims_model
 #' @return A list with the flat `parameters` (split parameters put back
 #'   together) and the model's predictions (`biology`, `population` and
-#'   `fleets` for catch at age).
+#'   `fleets` for catch at age, `population` and `fleets` for surplus
+#'   production).
 #' @noRd
 model_predictions <- function(parameters, model_data) {
   parameters <- assemble_split_parameters(
@@ -58,6 +60,11 @@ model_functions <- list(
   },
   Schedule = function(module_parameters, model_data, parameters) {
     schedule_model(module_parameters, model_data)
+  },
+  # The surplus production model also reads the index sds, which can be
+  # estimated, from the flat parameters.
+  SurplusProduction = function(module_parameters, model_data, parameters) {
+    surplus_production(module_parameters, model_data, parameters)
   }
 )
 
@@ -87,6 +94,15 @@ model_quantities <- list(
       "lengthcomp_proportion", "catch_numbers_at_length",
       "index_numbers_at_length", "conditional_age_at_length_proportion"
     )
+  ),
+  SurplusProduction = list(
+    # depletion_dynamics()
+    population = c(
+      "biomass", "depletion", "log_expected_depletion", "harvest_rate",
+      "harvest_rate_at_msy", "biomass_at_msy", "maximum_sustainable_yield"
+    ),
+    # index_predictions()
+    fleet = c("catchability", "index_expected", "log_index_expected")
   )
 )
 # The schedule core makes the same quantities, and spawning output, which

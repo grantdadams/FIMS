@@ -142,8 +142,9 @@ prior_family <- function(rows, target) {
 #' An iid process is normal, each value on its own (the dnorm density). An
 #' AR1 process or random walk is the density its `re_structure` names. The
 #' mean of the density is the expected_mean parameter if there is one.
-#' Otherwise it is the population quantity recruitment_process_means names
-#' for log_r, or 0 (log_devs, other deviations, random walks).
+#' Otherwise it is the population quantity the process mean tables name,
+#' recruitment_process_means for log_r and depletion_process_means for
+#' log_depletion, or 0 (log_devs, other deviations, random walks).
 #'
 #' A process whose random effects are shared across rows (add_process())
 #' scores its `deviation` rows, with mean 0. Its expected_mean rows are not
@@ -237,11 +238,12 @@ process_densities <- function(parameter_table) {
         distribution_type == \"process\")}."
       ))
     }
+    process_means <- c(recruitment_process_means, depletion_process_means)
     expected <- if (!is.na(hyperparameter_name["expected_mean"])) {
       hyperparameter_name[["expected_mean"]]
-    } else if (!is.null(recruitment_process_means[[label]]) &&
-      recruitment_process_means[[label]] != "zero") {
-      recruitment_process_means[[label]]
+    } else if (!is.null(process_means[[label]]) &&
+      process_means[[label]] != "zero") {
+      process_means[[label]]
     } else {
       0
     }
