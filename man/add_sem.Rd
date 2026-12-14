@@ -31,8 +31,8 @@ mean, or minus its first year's value for a random walk. \eqn{P} holds the
 path coefficients, and the diagonal of \eqn{D} holds each node's SD. So
 \eqn{x} has the precision
 \deqn{Q = (I - P)^T D^{-2} (I - P).}
-This is the density of dsem, except in the first year of a node with an
-AR1 path (rule 4).
+This is the density of dsem, except in the first year of a random walk or
+of a node with an AR1 path (rule 4).
 
 Each path is a row of the parameter tibble with \code{module_name} "SEM", its
 name as the \code{label}, and \code{from}, \code{to} and \code{lag} columns. So
