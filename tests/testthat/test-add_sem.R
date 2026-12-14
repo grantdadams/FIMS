@@ -787,17 +787,17 @@ test_that("add_sem() returns correct error messages", {
   )
   #' @description Test that add_priors() does not point to the module given as another module that has the label.
   expect_false(object = grepl("is\\s+in\\s+module", other_fleet))
-  # Random walks edited by hand: the own path estimated, or removed.
+  # Random walks edited by hand, with their own path estimated or removed.
   rw_ngao <- default_parameters |>
     add_covariate(SST ~ (1 | year)) |>
     add_covariate(NGAO ~ rw(1 | year))
   is_rw_path <- rw_ngao[["label"]] %in% "NGAO_rho"
   estimated_walk <- rw_ngao
   estimated_walk[["estimation_type"]][is_rw_path] <- "fixed_effects"
-  #' @description Test that initialize_fims() refuses a random walk's own path that is not fixed at 1 and gives the advice for a random walk.
+  #' @description Test that initialize_fims() refuses a random walk whose own path is estimated, as it has no path fixed at 1.
   expect_error(
     object = initialize_fims(estimated_walk, covariate_frame),
-    regexp = "not\\s+fixed\\s+at\\s+1"
+    regexp = "has\\s+no\\s+path"
   )
   #' @description Test that initialize_fims() refuses a random walk covariate whose own path was removed, which would score its values around its first year.
   expect_error(

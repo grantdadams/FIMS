@@ -880,37 +880,26 @@ sem_paths <- function(parameter_table, node_names, random_walks) {
   # add_sem() and add_covariate() write a path from a node to itself with a
   # lag of 1 as a logit_rho row (bound_ar1_paths()), except a random walk's
   # own path, which is fixed at 1. Without that path, a random walk's values
-  # would be scored around its first year, not as steps.
+  # would be scored around its first year, not as steps. A node has at most
+  # 1 such path after the check of repeated paths above, so a random walk
+  # whose path was changed or removed has none fixed at 1.
   is_self_lag_1 <- paths[["from"]] == paths[["to"]] & paths[["lag"]] %in% 1
   is_logit_rho <- paths[["label"]] %in% "logit_rho"
   is_on_random_walk <- is_self_lag_1 & paths[["to"]] %in% random_walks
   is_random_walk_path <- is_on_random_walk & !is_logit_rho &
     paths[["estimation_type"]] %in% "constant" & paths[["value"]] %in% 1
-  is_changed_walk <- is_on_random_walk & !is_random_walk_path
-  if (any(is_changed_walk)) {
-    cli::cli_abort(c(
-      "x" = "The SEM path{?s} {.val {paths[['name']][is_changed_walk]}} of a
-      random walk to itself {?is/are} not fixed at 1.",
-      "i" = "A random walk's own path, from the node to itself with a lag of
-      1, is constant at 1, as {.code rw(1 | year)} sets it. Set its
-      {.var value} to 1 and its {.var estimation_type} to {.val constant}.",
-      "i" = "For a correlation between -1 and 1, give the node
-      {.code (1 | year)} and an AR1 path in {.fn add_sem}, or use
-      {.code ar1(1 | year)} in {.fn add_covariate}.",
-      "i" = "Print the paths with {.fn get_sem}."
-    ))
-  }
   missing_walks <- setdiff(random_walks, paths[["to"]][is_random_walk_path])
   if (length(missing_walks) > 0) {
     cli::cli_abort(c(
       "x" = "The random walk{?s} {.val {missing_walks}} {?has/have} no path
       from the node to itself fixed at 1.",
-      "i" = "A random walk's own path is constant at 1.
-      {.code rw(1 | year)} in {.fn add_covariate} writes it, and
-      {.fn add_sem} writes it for a random walk process. Without it, the
-      node's values would be scored around its first year, not as steps.",
-      "i" = "Write the tibble again with {.fn add_covariate} or
-      {.fn add_sem}, and print the paths with {.fn get_sem}."
+      "i" = "A random walk's own path, from the node to itself with a lag of
+      1, is constant at 1. {.code rw(1 | year)} in {.fn add_covariate}
+      writes it, and {.fn add_sem} writes it for a random walk process.",
+      "i" = "For a correlation between -1 and 1, give the node
+      {.code (1 | year)} and an AR1 path in {.fn add_sem}, or use
+      {.code ar1(1 | year)} in {.fn add_covariate}.",
+      "i" = "Print the paths with {.fn get_sem}."
     ))
   }
   is_unbounded <- is_self_lag_1 & !is_logit_rho & !is_on_random_walk
