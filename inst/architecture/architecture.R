@@ -123,7 +123,7 @@ draw <- function() {
   )
   box(
     35, 65, 66.5, 79.5, "Keys to categories",
-    "Each row maps to rows of the category table. NA means shared (parameters) or summed (data).",
+    "Each row maps to rows of the category table. NA means shared (parameters) or summed (data). Depletion rows give a surplus production model, with no categories.",
     bands[["build"]]
   )
   box(
