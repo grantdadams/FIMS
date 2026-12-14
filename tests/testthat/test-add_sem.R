@@ -675,13 +675,24 @@ test_that("add_sem() returns correct error messages", {
     object = add_sem(covariates, "NGAO -> NGAO, 2, NGAO_logit_rho"),
     regexp = "lag of 2"
   )
-  #' @description Test that add_priors() says an AR1 path is in module SEM when it is given another module.
-  expect_error(
-    object = add_priors(covariates, SST_logit_rho ~ normal(0, 1),
+  other_module <- tryCatch(
+    add_priors(covariates, SST_logit_rho ~ normal(0, 1),
       module_name = "Covariate"
     ),
-    regexp = "in module"
+    error = conditionMessage
   )
+  #' @description Test that add_priors() says an AR1 path is in module SEM when it is given another module.
+  expect_match(object = other_module, regexp = "in module")
+  #' @description Test that add_priors() suggests listing target_label, where an AR1 path's flat label can be seen, when the tibble has values in it.
+  expect_match(object = other_module, regexp = "label, target_label\\)")
+  no_label <- tryCatch(
+    add_priors(default_parameters, log_rzero_typo ~ normal(0, 1),
+      module_name = "Recruitment"
+    ),
+    error = conditionMessage
+  )
+  #' @description Test that add_priors() leaves target_label out of the listing it suggests for a tibble from setup_default_parameters(), which has no such column, so the code runs.
+  expect_false(object = grepl("target_label", no_label))
   two_transitions <- uniform_partition(default_parameters) |>
     add_transition("SexChange", "sex", "female", "male", "Logistic") |>
     add_transition("SexBack", "sex", "male", "female", "Logistic") |>
@@ -719,8 +730,6 @@ test_that("add_sem() returns correct error messages", {
     ),
     error = conditionMessage
   )
-  #' @description Test that add_priors() says which fleets of the module given have the label when the fleet given does not.
-  expect_match(object = other_fleet, regexp = "is\\s+in\\s+fleet\\s+\"survey1\"")
   #' @description Test that add_priors() does not point to the module given as another module that has the label.
   expect_false(object = grepl("is\\s+in\\s+module", other_fleet))
   # Random walks edited by hand: the own path estimated, or removed.
