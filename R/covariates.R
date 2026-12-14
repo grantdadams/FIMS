@@ -57,14 +57,6 @@
 #'    1 (log SD 0), the scale of standardized data. Both are estimated.
 #' 5. Add each covariate once.
 #'
-#' Families:
-#' - `fixed()`: the data are the exact values. Each year with data is a
-#'   constant, and only the missing years are estimated.
-#' - `gaussian_fixed_sd(sd)`: each value is measured with normal error of a
-#'   known SD, in the units of the data. Every year is estimated, and the
-#'   years with data add a normal likelihood, labeled `<name>_covariate` in
-#'   the likelihood components.
-#'
 #' Standardization: `standardize = TRUE` subtracts the mean and divides by
 #' the SD of the years with data, so the data have mean 0 and SD 1, and path
 #' coefficients are on the same scale for every covariate. A vector of years,
@@ -79,12 +71,17 @@
 #'
 #' @param parameters The parameter tibble.
 #' @param formula `name ~ random term`, such as `SST ~ ar1(1 | year)`.
-#' @param family `fixed()` or `gaussian_fixed_sd(sd)`.
+#' @param family How the data relate to the values, written as 1 of 2
+#'   calls, as in dsem:
+#'   - `fixed()`: the data are the exact values. Each year with data is a
+#'     constant, and only the missing years are estimated.
+#'   - `gaussian_fixed_sd(sd = )`: each value is measured with normal error
+#'     of a known SD, in the units of the data. The SD is 1 number > 0, or a
+#'     variable that holds it. Every year is estimated, and the years with
+#'     data add a normal likelihood, labeled `<name>_covariate` in the
+#'     likelihood components.
 #' @param standardize `TRUE`, `FALSE`, or the years to standardize over.
-#' @param sd The SD of a measurement, in the units of the data, > 0.
-#' @return `add_covariate()` returns the parameter tibble with the
-#'   covariate's rows added. `fixed()` and `gaussian_fixed_sd()` return a
-#'   covariate family.
+#' @return The parameter tibble with the covariate's rows added.
 #' @seealso [add_sem()], [get_sem()]
 #' @keywords setup_default_parameters
 #' @export
@@ -110,32 +107,59 @@
 #' }
 add_covariate <- function(parameters, formula, family = fixed(),
                           standardize = TRUE) {
+  # The family is read from its call, as add_priors() reads normal(), so
+  # FIMS has no functions named fixed() or gaussian_fixed_sd() that would
+  # mask those of other packages, such as stringr::fixed().
+  family_call <- substitute(family)
   parameters <- add_sem_columns(add_process_columns(parameters))
-  covariate <- check_covariate(parameters, formula, family, standardize)
+  covariate <- check_covariate(parameters, formula, standardize)
+  family <- covariate_family(family_call, covariate[["name"]], parent.frame())
   write_covariate(parameters, covariate, family, standardize)
 }
 
-#' @rdname add_covariate
-#' @export
-fixed <- function() {
-  structure(list(family = "Fixed"), class = "covariate_family")
-}
+# fixed() in the default of add_covariate() is read as a call and never run.
+utils::globalVariables("fixed")
 
-#' @rdname add_covariate
-#' @export
-gaussian_fixed_sd <- function(sd) {
+#' Read the family of a covariate from its call
+#'
+#' @param family_call The `family` argument of add_covariate(), not
+#'   evaluated.
+#' @param name The covariate's name.
+#' @param env The frame add_covariate() was called from, where the `sd` of
+#'   gaussian_fixed_sd() is evaluated.
+#' @return A list with the `family`, "Fixed" or "GaussianFixedSD", and the
+#'   `sd` of gaussian_fixed_sd().
+#' @noRd
+covariate_family <- function(family_call, name, env) {
+  family_name <- if (is.call(family_call) && is.name(family_call[[1]])) {
+    as.character(family_call[[1]])
+  }
+  if (identical(family_name, "fixed") && length(family_call) == 1) {
+    return(list(family = "Fixed"))
+  }
+  if (!identical(family_name, "gaussian_fixed_sd")) {
+    cli::cli_abort(c(
+      "x" = "The family of {.val {name}} is {.code {deparse(family_call)}}.",
+      "i" = "Write 1 of the 2 families in the call to {.fn add_covariate}:
+      {.code family = fixed()} or
+      {.code family = gaussian_fixed_sd(sd = 0.02)}, with the SD of a
+      measurement in the units of the data."
+    ))
+  }
+  # Match the arguments as R would, so gaussian_fixed_sd(0.02) works too.
+  family_arguments <- as.list(match.call(function(sd) NULL, family_call))[-1]
+  # The sd may name a variable from where add_covariate() was called.
+  sd <- eval(family_arguments[["sd"]], env)
   # The SD is written as its log, which is finite only above 0.
   if (!is_single_number(sd) || sd <= 0) {
     cli::cli_abort(c(
-      "x" = "{.arg sd} is {.val {sd}}.",
-      "i" = "Give 1 number > 0, in the units of the data, such as
-      {.code gaussian_fixed_sd(sd = 0.02)}."
+      "x" = "The measurement SD of {.val {name}} is
+      {.code {deparse(family_arguments[['sd']])}}.",
+      "i" = "The SD must be 1 number > 0, in the units of the data.",
+      "i" = "Give it as {.code gaussian_fixed_sd(sd = 0.02)}."
     ))
   }
-  structure(
-    list(family = "GaussianFixedSD", sd = sd),
-    class = "covariate_family"
-  )
+  list(family = "GaussianFixedSD", sd = sd)
 }
 
 #' Check a covariate request
@@ -144,7 +168,7 @@ gaussian_fixed_sd <- function(sd) {
 #' @return A list with the covariate's `name` and the `structure` of its
 #'   random term ("iid", "ar1" or "rw").
 #' @noRd
-check_covariate <- function(parameters, formula, family, standardize) {
+check_covariate <- function(parameters, formula, standardize) {
   if (!inherits(formula, "formula") || length(formula) != 3 ||
     !is.name(formula[[2]])) {
     cli::cli_abort(c(
@@ -175,14 +199,6 @@ check_covariate <- function(parameters, formula, family, standardize) {
     ))
   }
   check_covariate_name(parameters, name, random[["structure"]])
-  if (!inherits(family, "covariate_family")) {
-    cli::cli_abort(c(
-      "x" = "{.arg family} for {.val {name}} is {.cls {class(family)}}, not a
-      covariate family.",
-      "i" = "Use {.code FIMS::fixed()} or
-      {.code FIMS::gaussian_fixed_sd(sd = 0.02)}."
-    ))
-  }
   years <- all_years(parameters)
   is_flag <- isTRUE(standardize) || isFALSE(standardize)
   is_years <- is.numeric(standardize) && length(standardize) > 0 &&

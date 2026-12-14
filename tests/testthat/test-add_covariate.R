@@ -179,6 +179,19 @@ test_that("add_covariate() works with correct inputs", {
   expect_equal(
     object = likelihood[["observed"]][-5], expected = standardized
   )
+  #' @description Test that add_covariate() reads the SD of gaussian_fixed_sd() by position, as R would.
+  expect_equal(
+    object = add_covariate(with_ngao, SST ~ (1 | year), family = gaussian_fixed_sd(0.02)),
+    expected = add_covariate(with_ngao, SST ~ (1 | year), family = gaussian_fixed_sd(sd = sd))
+  )
+  # A function named fixed() where add_covariate() is called, as after
+  # library(stringr).
+  fixed <- function(...) stop("This fixed() is not a covariate family.")
+  #' @description Test that add_covariate() reads fixed() from the call, so a function of that name where it is called, such as stringr::fixed(), is not run.
+  expect_equal(
+    object = add_covariate(with_ngao, SST ~ (1 | year), family = fixed()),
+    expected = add_covariate(with_ngao, SST ~ (1 | year))
+  )
   # The values start at the data, so they are moved to make the density
   # depend on them.
   moved_values <- seq(-1, 1, length.out = 30)
@@ -324,13 +337,18 @@ test_that("add_covariate() returns correct error messages", {
       add_covariate(SST ~ rw(1 | year)),
     regexp = "already the name of an SEM path"
   )
-  #' @description Test that add_covariate() refuses a family that is not a covariate family.
+  #' @description Test that add_covariate() refuses a family that is not fixed() or gaussian_fixed_sd() and names both.
   expect_error(
     object = add_covariate(default_parameters, SST ~ (1 | year), family = "gaussian"),
-    regexp = "FIMS::fixed"
+    regexp = "fixed\\(\\).*gaussian_fixed_sd"
   )
-  #' @description Test that gaussian_fixed_sd() refuses an sd of 0 or less.
-  expect_error(object = gaussian_fixed_sd(sd = -1), regexp = "> 0")
+  #' @description Test that add_covariate() refuses a measurement SD of 0 or less in gaussian_fixed_sd().
+  expect_error(
+    object = add_covariate(default_parameters, SST ~ (1 | year),
+      family = gaussian_fixed_sd(sd = -1)
+    ),
+    regexp = "> 0"
+  )
   #' @description Test that add_covariate() refuses standardization years outside the model years.
   expect_error(
     object = add_covariate(default_parameters, SST ~ (1 | year), standardize = 40:45),

@@ -2,31 +2,31 @@
 % Please edit documentation in R/covariates.R
 \name{add_covariate}
 \alias{add_covariate}
-\alias{fixed}
-\alias{gaussian_fixed_sd}
 \title{Add an environmental covariate}
 \usage{
 add_covariate(parameters, formula, family = fixed(), standardize = TRUE)
-
-fixed()
-
-gaussian_fixed_sd(sd)
 }
 \arguments{
 \item{parameters}{The parameter tibble.}
 
 \item{formula}{\verb{name ~ random term}, such as \code{SST ~ ar1(1 | year)}.}
 
-\item{family}{\code{fixed()} or \code{gaussian_fixed_sd(sd)}.}
+\item{family}{How the data relate to the values, written as 1 of 2
+calls, as in dsem:
+\itemize{
+\item \code{fixed()}: the data are the exact values. Each year with data is a
+constant, and only the missing years are estimated.
+\item \code{gaussian_fixed_sd(sd = )}: each value is measured with normal error
+of a known SD, in the units of the data. The SD is 1 number > 0, or a
+variable that holds it. Every year is estimated, and the years with
+data add a normal likelihood, labeled \verb{<name>_covariate} in the
+likelihood components.
+}}
 
 \item{standardize}{\code{TRUE}, \code{FALSE}, or the years to standardize over.}
-
-\item{sd}{The SD of a measurement, in the units of the data, > 0.}
 }
 \value{
-\code{add_covariate()} returns the parameter tibble with the
-covariate's rows added. \code{fixed()} and \code{gaussian_fixed_sd()} return a
-covariate family.
+The parameter tibble with the covariate's rows added.
 }
 \description{
 A covariate is a time series by year, such as sea surface temperature. It
@@ -72,16 +72,6 @@ log of its SD given its parents is its \code{log_sd} row. Each has the
 covariate's name in \code{target_label}. The mean starts at 0 and the SD at
 1 (log SD 0), the scale of standardized data. Both are estimated.
 \item Add each covariate once.
-}
-
-Families:
-\itemize{
-\item \code{fixed()}: the data are the exact values. Each year with data is a
-constant, and only the missing years are estimated.
-\item \code{gaussian_fixed_sd(sd)}: each value is measured with normal error of a
-known SD, in the units of the data. Every year is estimated, and the
-years with data add a normal likelihood, labeled \verb{<name>_covariate} in
-the likelihood components.
 }
 
 Standardization: \code{standardize = TRUE} subtracts the mean and divides by
