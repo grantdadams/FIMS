@@ -21,7 +21,13 @@ of a known SD, in the units of the data. The SD is 1 number > 0, or a
 variable that holds it. Every year is estimated, and the years with
 data add a normal likelihood, labeled \verb{<name>_covariate} in the
 likelihood components.
-}}
+}
+
+The family is read as written. So it cannot be a variable that holds
+the call, and it is written without a package name such as \verb{dsem::}.
+\code{gaussian_fixed_sd()} takes dsem's arguments, \code{link} and \code{sd}. The only
+link is "identity", the default. So, as in dsem,
+\code{gaussian_fixed_sd(0.02)} gives the link, not the SD, and is refused.}
 
 \item{standardize}{\code{TRUE}, \code{FALSE}, or the years to standardize over.}
 }

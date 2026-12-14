@@ -179,10 +179,15 @@ test_that("add_covariate() works with correct inputs", {
   expect_equal(
     object = likelihood[["observed"]][-5], expected = standardized
   )
-  #' @description Test that add_covariate() reads the SD of gaussian_fixed_sd() by position, as R would.
+  named_sd <- add_covariate(with_ngao, SST ~ (1 | year), family = gaussian_fixed_sd(sd = 0.1))
+  #' @description Test that add_covariate() reads gaussian_fixed_sd() with dsem's arguments, the identity link as text or a name, by position or by name, before the sd.
   expect_equal(
-    object = add_covariate(with_ngao, SST ~ (1 | year), family = gaussian_fixed_sd(0.02)),
-    expected = add_covariate(with_ngao, SST ~ (1 | year), family = gaussian_fixed_sd(sd = sd))
+    object = list(
+      add_covariate(with_ngao, SST ~ (1 | year), family = gaussian_fixed_sd("identity", 0.1)),
+      add_covariate(with_ngao, SST ~ (1 | year), family = gaussian_fixed_sd(link = "identity", sd = 0.1)),
+      add_covariate(with_ngao, SST ~ (1 | year), family = gaussian_fixed_sd(identity, 0.1))
+    ),
+    expected = list(named_sd, named_sd, named_sd)
   )
   # Helpers that pass `...` on to add_covariate(), as a user might write.
   add_sst <- function(parameters, ...) {
@@ -371,12 +376,61 @@ test_that("add_covariate() returns correct error messages", {
     object = add_covariate(default_parameters, SST ~ (1 | year), family = "gaussian"),
     regexp = "fixed\\(\\).*gaussian_fixed_sd"
   )
-  #' @description Test that add_covariate() refuses a measurement SD of 0 or less in gaussian_fixed_sd().
+  #' @description Test that add_covariate() refuses an SD by position in gaussian_fixed_sd(), which dsem reads as the link, and says to give it by name.
   expect_error(
     object = add_covariate(default_parameters, SST ~ (1 | year),
-      family = gaussian_fixed_sd(sd = -1)
+      family = gaussian_fixed_sd(0.02)
     ),
-    regexp = "> 0"
+    regexp = "gaussian_fixed_sd\\(sd = 0.02\\)"
+  )
+  #' @description Test that add_covariate() says sd is missing from gaussian_fixed_sd() with no arguments.
+  expect_error(
+    object = add_covariate(default_parameters, SST ~ (1 | year),
+      family = gaussian_fixed_sd()
+    ),
+    regexp = "sd.? is missing"
+  )
+  #' @description Test that add_covariate() refuses a link other than identity in gaussian_fixed_sd().
+  expect_error(
+    object = add_covariate(default_parameters, SST ~ (1 | year),
+      family = gaussian_fixed_sd("log", 0.02)
+    ),
+    regexp = "only the identity link"
+  )
+  #' @description Test that add_covariate() refuses an argument fixed() does not take with a message that names the families' arguments, not R's error.
+  expect_error(
+    object = add_covariate(default_parameters, SST ~ (1 | year), family = fixed(0.02)),
+    regexp = "takes no arguments"
+  )
+  #' @description Test that add_covariate() refuses an argument gaussian_fixed_sd() does not take with a message that names its arguments, not R's error.
+  expect_error(
+    object = add_covariate(default_parameters, SST ~ (1 | year),
+      family = gaussian_fixed_sd(sd = 0.02, mean = 0)
+    ),
+    regexp = "takes .*link.* and .*sd"
+  )
+  # Written as text, so R CMD check does not read dsem as a package the tests
+  # use.
+  package_messages <- purrr::map_chr(
+    c("dsem::fixed()", "FIMS::fixed()", "dsem::gaussian_fixed_sd(sd = 0.1)"),
+    function(family_text) {
+      tryCatch(
+        rlang::inject(add_covariate(default_parameters, SST ~ (1 | year),
+          family = !!str2lang(family_text)
+        )),
+        error = conditionMessage
+      )
+    }
+  )
+  #' @description Test that add_covariate() refuses a family with a package name, such as dsem::fixed(), and says to write it without one.
+  expect_match(object = package_messages, regexp = "without the package name")
+  negative_sd <- -1
+  #' @description Test that add_covariate() refuses a measurement SD of 0 or less in gaussian_fixed_sd() and shows its value, not the variable that holds it.
+  expect_error(
+    object = add_covariate(default_parameters, SST ~ (1 | year),
+      family = gaussian_fixed_sd(sd = negative_sd)
+    ),
+    regexp = "is -1\\."
   )
   #' @description Test that add_covariate() refuses standardization years outside the model years.
   expect_error(

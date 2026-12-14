@@ -86,7 +86,7 @@ Effects of other nodes are paths, added with `add_sem()`.
 The family says how the data relate to the values:
 
 * `fixed()`: the data are the exact values. Each year with data is a constant, and only the missing years are estimated.
-* `gaussian_fixed_sd(sd)`: each value is measured with normal error of a known SD, in the units of the data. Every year is estimated, and the years with data add a normal likelihood.
+* `gaussian_fixed_sd(sd = )`: each value is measured with normal error of a known SD, in the units of the data. Every year is estimated, and the years with data add a normal likelihood.
 
 ```{r add-covariate}
 parameters <- setup_default_parameters(data_4_model) |>
@@ -290,7 +290,7 @@ where $r$ is the node's first-year value minus its mean and the effects of its p
 | `tsdata`, a `ts` with `NA` for a missing year | Data rows with `type = "covariate"`, the name in `fleet` and -999 for a missing year |
 | Data used as they are | `standardize = TRUE` by default. Use `standardize = FALSE` to match dsem. |
 | `family = list(SST = fixed())` | `family = fixed()` in `add_covariate()` |
-| `gaussian_fixed_sd(sd = 0.1)` | `gaussian_fixed_sd(sd = 0.1)`, in the units of the data |
+| `gaussian_fixed_sd(sd = 0.1)` | `gaussian_fixed_sd(sd = 0.1)`, in the units of the data. Only the identity link, the default. |
 | `from -> to, lag, name, start` | The same. An estimated path starts at 0, not 0.01. |
 | A negative lag | Refused. A lag is 0 or more. |
 | `NA` as the name, for a fixed path | The same. The label is `<from>_to_<to>_lag<lag>`, a constant. |

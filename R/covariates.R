@@ -80,6 +80,12 @@
 #'     variable that holds it. Every year is estimated, and the years with
 #'     data add a normal likelihood, labeled `<name>_covariate` in the
 #'     likelihood components.
+#'
+#'   The family is read as written. So it cannot be a variable that holds
+#'   the call, and it is written without a package name such as `dsem::`.
+#'   `gaussian_fixed_sd()` takes dsem's arguments, `link` and `sd`. The only
+#'   link is "identity", the default. So, as in dsem,
+#'   `gaussian_fixed_sd(0.02)` gives the link, not the SD, and is refused.
 #' @param standardize `TRUE`, `FALSE`, or the years to standardize over.
 #' @return The parameter tibble with the covariate's rows added.
 #' @seealso [add_sem()], [get_sem()]
@@ -133,13 +139,14 @@ utils::globalVariables("fixed")
 #' @noRd
 covariate_family <- function(family_quosure, name) {
   family_call <- rlang::quo_get_expr(family_quosure)
-  family_name <- if (is.call(family_call) && is.name(family_call[[1]])) {
-    as.character(family_call[[1]])
-  }
-  if (identical(family_name, "fixed") && length(family_call) == 1) {
-    return(list(family = "Fixed"))
-  }
-  if (!identical(family_name, "gaussian_fixed_sd")) {
+  family_name <- if (rlang::is_call(family_call)) rlang::call_name(family_call)
+  # The arguments of each family in dsem 3.0.0, so code written for dsem
+  # carries over unchanged.
+  family_functions <- list(
+    fixed = function() NULL,
+    gaussian_fixed_sd = function(link, sd) NULL
+  )
+  if (!isTRUE(family_name %in% names(family_functions))) {
     cli::cli_abort(c(
       "x" = "The family of {.val {name}} is {.code {deparse(family_call)}}.",
       "i" = "Write 1 of the 2 families in the call to {.fn add_covariate}:
@@ -148,15 +155,67 @@ covariate_family <- function(family_quosure, name) {
       measurement in the units of the data."
     ))
   }
-  # Match the arguments as R would, so gaussian_fixed_sd(0.02) works too.
-  family_arguments <- as.list(match.call(function(sd) NULL, family_call))[-1]
+  # The family is read, not run, so a package name, as in dsem::fixed(),
+  # names a function that FIMS does not use.
+  if (!is.null(rlang::call_ns(family_call))) {
+    without_package <- family_call
+    without_package[[1]] <- as.name(family_name)
+    cli::cli_abort(c(
+      "x" = "The family of {.val {name}} is {.code {deparse(family_call)}},
+      with a package name.",
+      "i" = "FIMS reads the family from the call and does not run it. Write
+      it without the package name, as {.code {deparse(without_package)}}."
+    ))
+  }
+  # Match the arguments as R would. R's error for an argument the family
+  # does not take is replaced by a message that names its arguments.
+  family_arguments <- tryCatch(
+    as.list(match.call(family_functions[[family_name]], family_call))[-1],
+    error = function(error) NULL
+  )
+  if (is.null(family_arguments)) {
+    cli::cli_abort(c(
+      "x" = "The family of {.val {name}} is {.code {deparse(family_call)}}.",
+      "i" = "As in dsem, {.code fixed()} takes no arguments, and
+      {.code gaussian_fixed_sd()} takes {.arg link} and {.arg sd}."
+    ))
+  }
+  if (family_name == "fixed") {
+    return(list(family = "Fixed"))
+  }
+  link <- if ("link" %in% names(family_arguments)) {
+    family_arguments[["link"]]
+  } else {
+    "identity"
+  }
+  if (!"sd" %in% names(family_arguments)) {
+    # As in dsem, the first argument is the link, so gaussian_fixed_sd(0.02)
+    # has no sd.
+    sd_example <- if (is.numeric(link)) deparse(link) else "0.02"
+    cli::cli_abort(c(
+      "x" = "{.arg sd} is missing from {.code {deparse(family_call)}}, the
+      family of {.val {name}}.",
+      "i" = "As in dsem, the first argument of {.fn gaussian_fixed_sd} is
+      {.arg link}. Give the SD by name, in the units of the data, as
+      {.code gaussian_fixed_sd(sd = {sd_example})}."
+    ))
+  }
+  # As in dsem, a link that is not text is read by the name it is written
+  # with, so identity and "identity" are the same link.
+  link_name <- if (is.character(link)) link else deparse(link)
+  if (!identical(link_name, "identity")) {
+    cli::cli_abort(c(
+      "x" = "The family of {.val {name}} has the link {.val {link_name}}.",
+      "i" = "FIMS has only the identity link, the default. Leave {.arg link}
+      out, as in {.code gaussian_fixed_sd(sd = 0.02)}."
+    ))
+  }
   # The sd may name a variable from where the call was written.
   sd <- eval(family_arguments[["sd"]], rlang::quo_get_env(family_quosure))
   # The SD is written as its log, which is finite only above 0.
   if (!is_single_number(sd) || sd <= 0) {
     cli::cli_abort(c(
-      "x" = "The measurement SD of {.val {name}} is
-      {.code {deparse(family_arguments[['sd']])}}.",
+      "x" = "The measurement SD of {.val {name}} is {.val {sd}}.",
       "i" = "The SD must be 1 number > 0, in the units of the data.",
       "i" = "Give it as {.code gaussian_fixed_sd(sd = 0.02)}."
     ))
