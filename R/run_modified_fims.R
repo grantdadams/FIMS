@@ -145,22 +145,27 @@ run_modified_data_fims <- function(years_to_remove = 0, data, parameters) {
     data_to_use <- data
   }
 
-  # Remove years from data, but leave catch, weight_at_age, ageing_error,
-  # age_to_length_conversion, and length_bin (if present)
+  # Remove years from data, but leave catch, weight_at_age,
+  # fecundity_at_age, ageing_error, age_to_length_conversion, and length_bin
+  # (if present)
   if (years_to_remove == 0) {
     data_mod <- data_to_use
   } else {
-    # exclude weight-at-age and ageing error from the calculation of the max
-    # year of data
+    # exclude weight-at-age, fecundity-at-age and ageing error from the
+    # calculation of the max year of data. Weight and fecundity at age can
+    # have rows for the year after the last model year, so counting them
+    # would make the first peel remove no observations.
     max_timing <- data_to_use |>
-      dplyr::filter(!.data[["type"]] %in% c("weight_at_age", "ageing_error")) |>
+      dplyr::filter(!.data[["type"]] %in% c(
+        "weight_at_age", "fecundity_at_age", "ageing_error"
+      )) |>
       dplyr::pull(.data[["timing"]]) |>
       max(na.rm = TRUE)
     data_mod <- data_to_use |>
       dplyr::filter(
         (.data[["type"]] %in% c(
           "catch", "age_to_length_conversion", "weight_at_age",
-          "ageing_error", "length_bin"
+          "fecundity_at_age", "ageing_error", "length_bin"
         )) |
           .data[["timing"]] <= max_timing - years_to_remove
       )
