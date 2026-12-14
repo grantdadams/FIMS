@@ -154,7 +154,7 @@ parameters |>
 
 ### Priors
 
-`add_priors()` puts a prior on a path coefficient, with `module_name = "SEM"`. A prior on an AR1 path, such as `NGAO_logit_rho`, is on the logit scale. A path of a process with a fleet needs the fleet too, such as `fleet = "survey1"` for `log_q_logit_rho`. A path of a transition's process needs only `module_name = "SEM"`, as `add_priors()` does not take a transition. A prior on a node's values is refused, as the SEM is their density. This model is built but not fit here. Its densities include the prior, beside `sem`.
+`add_priors()` puts a prior on a path coefficient, with `module_name = "SEM"`. A prior on an AR1 path, such as `NGAO_logit_rho`, is on the logit scale. A path of a process with a fleet needs the fleet too, such as `fleet = "survey1"` for `log_q_logit_rho`. `add_priors()` does not take a transition. So the AR1 path of a transition's process, or of a node with no fleet or transition, can take a prior only when no other node with its label has an AR1 path. It then needs only `module_name = "SEM"`. A prior on a node's values is refused, as the SEM is their density. This model is built but not fit here. Its densities include the prior, beside `sem`.
 
 ```{r path-prior}
 with_prior <- parameters |>

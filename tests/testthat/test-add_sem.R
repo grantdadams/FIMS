@@ -712,7 +712,62 @@ test_that("add_sem() returns correct error messages", {
     object = add_priors(two_transitions, inflection_point_logit_rho ~ normal(0, 1),
       module_name = "SEM"
     ),
-    regexp = "more than 1 transition"
+    regexp = "more than 1 fleet or\\s+transition"
+  )
+  # The AR1 paths of fleet1's selectivity and of maturity, which has no fleet,
+  # share the label inflection_point_logit_rho.
+  ar1_lines <- c(
+    "inflection_point[fleet1] -> inflection_point[fleet1], 1, inflection_point_logit_rho, 0.5",
+    "inflection_point -> inflection_point, 1, inflection_point_logit_rho, -0.3"
+  )
+  fleet_and_maturity <- default_parameters |>
+    add_process(inflection_point ~ 1 + (1 | year),
+      module_name = "Selectivity", fleet = "fleet1"
+    ) |>
+    add_process(inflection_point ~ 1 + (1 | year), module_name = "Maturity")
+  #' @description Test that add_priors() with no fleet refuses an AR1 path label that a fleet's process and a process with no fleet share, with the fleet's path first.
+  expect_error(
+    object = add_sem(fleet_and_maturity, paste(ar1_lines, collapse = "\n")) |>
+      add_priors(inflection_point_logit_rho ~ normal(0, 1), module_name = "SEM"),
+    regexp = "more than 1 fleet or\\s+transition"
+  )
+  maturity_first <- add_sem(fleet_and_maturity, paste(rev(ar1_lines), collapse = "\n"))
+  #' @description Test that add_priors() with no fleet refuses an AR1 path label that a fleet's process and a process with no fleet share, with the path with no fleet first.
+  expect_error(
+    object = add_priors(maturity_first, inflection_point_logit_rho ~ normal(0, 1),
+      module_name = "SEM"
+    ),
+    regexp = "more than 1 fleet or\\s+transition"
+  )
+  fleet_prior <- add_priors(maturity_first, inflection_point_logit_rho ~ normal(0, 1),
+    module_name = "SEM", fleet = "fleet1"
+  )
+  #' @description Test that add_priors() with a fleet puts the prior on that fleet's AR1 path when a path with no fleet shares its label and comes first.
+  expect_equal(
+    object = FIMS:::initialize_parameters(fleet_prior)[["parameter_table"]] |>
+      FIMS:::prior_densities() |>
+      purrr::map_chr("target"),
+    expected = "SEM.fleet1.inflection_point_logit_rho"
+  )
+  transition_and_fleet <- uniform_partition(default_parameters) |>
+    add_transition("SexChange", "sex", "female", "male", "Logistic") |>
+    add_process(inflection_point ~ 1 + (1 | year),
+      module_name = "Transition", transition_name = "SexChange"
+    ) |>
+    add_process(inflection_point ~ 1 + (1 | year),
+      module_name = "Selectivity", fleet = "fleet1"
+    ) |>
+    add_sem(paste(
+      ar1_lines[1],
+      "inflection_point[SexChange] -> inflection_point[SexChange], 1, NA, 0.2",
+      sep = "\n"
+    ))
+  #' @description Test that add_priors() with no fleet refuses an AR1 path label that a fleet's process and a transition's process share.
+  expect_error(
+    object = add_priors(transition_and_fleet, inflection_point_logit_rho ~ normal(0, 1),
+      module_name = "SEM"
+    ),
+    regexp = "more than 1 fleet or\\s+transition"
   )
   #' @description Test that add_priors() refuses a prior on a transition's own parameter as a later stage, even when more than 1 transition has the label.
   expect_error(

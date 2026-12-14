@@ -39,10 +39,10 @@ name as the \code{label}, and \code{from}, \code{to} and \code{lag} columns. So
 \code{\link[=add_priors]{add_priors()}} puts a prior on a path with \code{module_name = "SEM"}. The
 prior on an AR1 path (rule 3) is on the logit scale. It names the node's
 fleet when the node has 1, such as
-\code{add_priors(parameters, log_q_logit_rho ~ normal(0, 1), module_name = "SEM", fleet = "survey1")}. The AR1 path of a transition's
-process needs only \code{module_name = "SEM"}, as \code{\link[=add_priors]{add_priors()}} does not
-take a transition. So when more than 1 transition has an AR1 path on the
-same label, those paths cannot take a prior yet.
+\code{add_priors(parameters, log_q_logit_rho ~ normal(0, 1), module_name = "SEM", fleet = "survey1")}. \code{\link[=add_priors]{add_priors()}} does not take a
+transition. So the AR1 path of a transition's process, or of a node with
+no fleet or transition, can take a prior only when no other node with
+its label has an AR1 path. It then needs only \code{module_name = "SEM"}.
 
 Paths are written as in the dsem package, 1 per line:
 \verb{from -> to, lag, name}. Unlike dsem, a path has only \verb{->}. There are no

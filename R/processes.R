@@ -575,19 +575,22 @@ prior_target_rows <- function(parameters, target, module_name, fleet) {
       "i" = "Fix the transition's values, or estimate them with no prior."
     ))
   }
-  # Without the name, it cannot pick 1 transition's SEM path when more than
-  # 1 transition has the label.
-  target_transitions <- unique(stats::na.omit(
-    parameter_owner(parameters)[is_target & is.na(parameters[["fleet"]])]
-  ))
-  if (length(target_transitions) > 1) {
+  # A prior is written for the owner of its target's rows, a fleet, a
+  # transition or neither (NA). In module SEM, the AR1 paths of nodes with
+  # the same label share 1 flat label, such as inflection_point_logit_rho
+  # for a fleet's selectivity, a transition and maturity. add_priors() does
+  # not take a transition, so with no fleet given the rows must have 1 owner.
+  target_owners <- unique(parameter_owner(parameters)[is_target])
+  if (is.na(fleet) && length(target_owners) > 1) {
     cli::cli_abort(c(
-      "x" = "{.val {target}} is in more than 1 transition:
-      {.val {target_transitions}}.",
-      "i" = "{.fn add_priors} does not take a transition yet, so it cannot
-      put a prior on 1 of them. Estimate them with no prior.",
-      "i" = "List them with {.code dplyr::distinct(parameters, module_name,
-      transition_name, label, target_label)}."
+      "x" = "{.val {target}} is in the rows of more than 1 fleet or
+      transition: {.val {target_owners}}.",
+      "i" = "A prior is on the rows of 1 fleet or transition, or of neither
+      ({.val {NA}}). Give {.arg fleet} to pick a fleet's rows, such as its
+      SEM path. {.fn add_priors} does not take a transition, so the rows of
+      a transition or of neither can take a prior only when no other fleet
+      or transition has the label.",
+      "i" = "List them with {.code {label_table_code(parameters)}}."
     ))
   }
   # Derived values are a mean plus a deviation, so a prior on them would
