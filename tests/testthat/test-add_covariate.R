@@ -175,12 +175,12 @@ test_that("add_covariate() works with correct inputs", {
     object = exp(likelihood[["parameters"]][["log_sd"]]),
     expected = sd / stats::sd(sst_data[["observed"]])
   )
-  #' @description Test that gaussian_fixed_sd() compares the standardized data with the covariate, with NA in the missing year.
+  #' @description Test that gaussian_fixed_sd() compares the standardized data with the covariate in the years with data.
   expect_equal(
     object = likelihood[["observed"]][-5], expected = standardized
   )
   named_sd <- add_covariate(with_ngao, SST ~ (1 | year), family = gaussian_fixed_sd(sd = 0.1))
-  #' @description Test that add_covariate() reads gaussian_fixed_sd() with dsem's arguments, the identity link as text or a name, by position or by name, before the sd.
+  #' @description Test that add_covariate() reads gaussian_fixed_sd() with dsem's arguments, link then sd, by position or by name, with the identity link as text or a name.
   expect_equal(
     object = list(
       add_covariate(with_ngao, SST ~ (1 | year), family = gaussian_fixed_sd("identity", 0.1)),
