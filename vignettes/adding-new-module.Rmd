@@ -133,4 +133,4 @@ Add the type to the `module_type` choices in `setup_default_Growth()`, with its 
 
 # Adding a model type
 
-Write the model's predictions function (such as a surplus production model) and add it to `model_functions` in `R/model.R`. Add its population quantities and fleet predictions, by name, to `model_quantities` in the same file, so densities can name them. `fims_model()` adds the likelihood and the report for any model type.
+Write the model's predictions function (such as a surplus production model) and add an entry for it to `model_functions` in `R/model.R`. The entry is a function of `module_parameters`, `model_data` and the flat `parameters`, and passes the predictions function only the inputs it uses. Add its population quantities and fleet predictions, by name, to `model_quantities` in the same file, so densities can name them. `fims_model()` adds the likelihood and the report for any model type.

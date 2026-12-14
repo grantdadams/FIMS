@@ -40,18 +40,23 @@ model_predictions <- function(parameters, model_data) {
     skip = model_data[["not_module_parameter_names"]]
   )
   predictions <- model_functions[[model_data[["model_type"]]]](
-    module_parameters, model_data
+    module_parameters, model_data, parameters
   )
   c(list(parameters = parameters), predictions)
 }
 
-# Model types, by `model_type` in the model data. "Schedule" is the core
-# built from a schedule of events (R/step_year.R), which initialize_fims()
-# uses when options(fims.core = "schedule"). Its function is looked up when
-# called, as R/step_year.R is loaded after this file.
+# Model types, by `model_type` in the model data. model_predictions() calls
+# every entry with the parameters by module, the model data and the flat
+# parameters, which also hold the prior, process and likelihood parameters.
+# Each entry passes its function only the inputs it uses, and looks the
+# function up when called, so the function's file can load after this one.
+# "Schedule" is the core built from a schedule of events (R/step_year.R),
+# which initialize_fims() uses when options(fims.core = "schedule").
 model_functions <- list(
-  CatchAtAge = catch_at_age,
-  Schedule = function(module_parameters, model_data) {
+  CatchAtAge = function(module_parameters, model_data, parameters) {
+    catch_at_age(module_parameters, model_data)
+  },
+  Schedule = function(module_parameters, model_data, parameters) {
     schedule_model(module_parameters, model_data)
   }
 )

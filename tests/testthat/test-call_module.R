@@ -409,6 +409,16 @@ test_that("every lookup table names each type once, and each likelihood family h
   )
 })
 
+test_that("`model_functions` and `model_quantities` name the same model types", {
+  # A model type with no entry in model_functions stops only when the model
+  # first runs, with an error that does not name the table.
+  #' @description Test that `model_functions` and `model_quantities` name the same model types.
+  expect_setequal(
+    object = names(FIMS:::model_functions),
+    expected = names(FIMS:::model_quantities)
+  )
+})
+
 test_that("no module function, or package function it calls, changes state outside itself", {
   # R copies an argument that a function changes, so a module function
   # cannot change the model's values in place. The names below, and an
