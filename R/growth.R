@@ -68,24 +68,26 @@ ewaa_growth <- function(weight_at_age) {
 #' @return A list with weight at age, mean and SD of length at age, and, with
 #'   length bins, the probability of each population length bin at each age.
 #' @noRd
-von_bertalanffy_schnute_growth <- function(age,
-                                           log_growth_coefficient,
-                                           log_length_weight_a,
-                                           log_length_weight_b,
-                                           reference_ages,
-                                           length_edges,
-                                           log_mean_length_old = NULL,
-                                           log_difference_mean_length_old = NULL,
-                                           log_mean_length_young = NULL,
-                                           logit_mean_length_young = NULL,
-                                           log_length_at_age_sd_young = NULL,
-                                           log_length_at_age_sd_old = NULL,
-                                           log_sd_mean_length_young = NULL,
-                                           log_sd_mean_length_old = NULL,
-                                           log_sd_growth_coefficient = NULL,
-                                           mean_length_young_mean_length_old_logit_corr = NULL,
-                                           mean_length_young_growth_coefficient_logit_corr = NULL,
-                                           mean_length_old_growth_coefficient_logit_corr = NULL) {
+von_bertalanffy_schnute_growth <- function(
+  age,
+  log_growth_coefficient,
+  log_length_weight_a,
+  log_length_weight_b,
+  reference_ages,
+  length_edges,
+  log_mean_length_old = NULL,
+  log_difference_mean_length_old = NULL,
+  log_mean_length_young = NULL,
+  logit_mean_length_young = NULL,
+  log_length_at_age_sd_young = NULL,
+  log_length_at_age_sd_old = NULL,
+  log_sd_mean_length_young = NULL,
+  log_sd_mean_length_old = NULL,
+  log_sd_growth_coefficient = NULL,
+  mean_length_young_mean_length_old_logit_corr = NULL,
+  mean_length_young_growth_coefficient_logit_corr = NULL,
+  mean_length_old_growth_coefficient_logit_corr = NULL
+) {
   # Which arguments are given is set by the tibble (data), not by an
   # estimated value, so these `if`s are safe on the tape.
   if (is.null(log_difference_mean_length_old)) {
@@ -104,8 +106,12 @@ von_bertalanffy_schnute_growth <- function(age,
   length_weight_b <- exp(log_length_weight_b)
 
   mean_length <- von_bertalanffy_length_at_age(
-    age, mean_length_young, mean_length_old, growth_coefficient,
-    reference_ages[1], reference_ages[2]
+    age,
+    mean_length_young,
+    mean_length_old,
+    growth_coefficient,
+    reference_ages[1],
+    reference_ages[2]
   )
 
   sd_length <- if (is.null(log_sd_mean_length_young)) {
@@ -117,17 +123,27 @@ von_bertalanffy_schnute_growth <- function(age,
     sd_old <- exp(log_length_at_age_sd_old)
     interpolation_age <- pmin(pmax(age, reference_ages[1]), reference_ages[2])
     ad_max(
-      sd_young + (sd_old - sd_young) *
-        growth_fraction(interpolation_age, growth_coefficient, reference_ages),
+      sd_young +
+        (sd_old - sd_young) *
+          growth_fraction(
+            interpolation_age,
+            growth_coefficient,
+            reference_ages
+          ),
       1e-8
     )
   } else {
     correlation <- function(logit_corr) inv_logit(-1, 1, logit_corr)
     delta_method_length_sd(
-      age, mean_length, mean_length_young, mean_length_old,
-      growth_coefficient, reference_ages,
+      age,
+      mean_length,
+      mean_length_young,
+      mean_length_old,
+      growth_coefficient,
+      reference_ages,
       sd_log_parameters = exp(c(
-        log_sd_mean_length_young, log_sd_mean_length_old,
+        log_sd_mean_length_young,
+        log_sd_mean_length_old,
         log_sd_growth_coefficient
       )),
       correlation = correlation(c(
@@ -144,7 +160,9 @@ von_bertalanffy_schnute_growth <- function(age,
   if (is.null(length_edges)) {
     return(list(
       weight_at_age = weight_at_length(
-        mean_length, length_weight_a, length_weight_b
+        mean_length,
+        length_weight_a,
+        length_weight_b
       ),
       mean_length_at_age = mean_length,
       sd_length_at_age = sd_length
@@ -154,12 +172,17 @@ von_bertalanffy_schnute_growth <- function(age,
   # Probability of each population length bin at each age, and mean weight
   # at age averaged over that distribution.
   length_probability <- length_distribution(
-    mean_length, sd_length, length_edges
+    mean_length,
+    sd_length,
+    length_edges
   )
   length_bin_midpoints <- (length_edges[-1] +
-    length_edges[-length(length_edges)]) / 2
+    length_edges[-length(length_edges)]) /
+    2
   weight_at_bin <- weight_at_length(
-    length_bin_midpoints, length_weight_a, length_weight_b
+    length_bin_midpoints,
+    length_weight_a,
+    length_weight_b
   )
   mean_weight <- as.vector(length_probability %*% weight_at_bin)
 
@@ -186,14 +209,21 @@ von_bertalanffy_schnute_growth <- function(age,
 #'   where mean length is L1 and L2.
 #' @return Mean length at each age, in the units of L1 and L2.
 #' @noRd
-von_bertalanffy_length_at_age <- function(age, mean_length_young,
-                                          mean_length_old, growth_coefficient,
-                                          reference_age_young,
-                                          reference_age_old) {
-  von_bertalanffy <- mean_length_young + (mean_length_old - mean_length_young) *
-    growth_fraction(
-      age, growth_coefficient, c(reference_age_young, reference_age_old)
-    )
+von_bertalanffy_length_at_age <- function(
+  age,
+  mean_length_young,
+  mean_length_old,
+  growth_coefficient,
+  reference_age_young,
+  reference_age_old
+) {
+  von_bertalanffy <- mean_length_young +
+    (mean_length_old - mean_length_young) *
+      growth_fraction(
+        age,
+        growth_coefficient,
+        c(reference_age_young, reference_age_old)
+      )
   is_younger <- reference_age_young > 0 & age < reference_age_young
   linear <- mean_length_young * pmax(age, 0) / reference_age_young
   if (any(is_younger)) {
@@ -240,10 +270,16 @@ growth_fraction <- function(age, growth_coefficient, reference_ages) {
 #' @param sd_log_parameters SDs of log L1, log L2 and log k.
 #' @param correlation Correlations of (L1, L2), (L1, k) and (L2, k).
 #' @noRd
-delta_method_length_sd <- function(age, mean_length, mean_length_young,
-                                   mean_length_old, growth_coefficient,
-                                   reference_ages, sd_log_parameters,
-                                   correlation) {
+delta_method_length_sd <- function(
+  age,
+  mean_length,
+  mean_length_young,
+  mean_length_old,
+  growth_coefficient,
+  reference_ages,
+  sd_log_parameters,
+  correlation
+) {
   reference_age_young <- reference_ages[1]
   is_younger <- reference_age_young > 0 & age < reference_age_young
 
@@ -259,11 +295,14 @@ delta_method_length_sd <- function(age, mean_length, mean_length_young,
   ratio <- numerator / denominator
   length_difference <- mean_length_old - mean_length_young
   length_safe <- ad_max(
-    mean_length_young + length_difference * ratio, 1e-8
+    mean_length_young + length_difference * ratio,
+    1e-8
   )
-  d_ratio_d_k <- (reference_span * exp(-growth_coefficient * reference_span) *
-    numerator - age_from_young * exp(-growth_coefficient * age_from_young) *
-    denominator) / (denominator * denominator)
+  d_ratio_d_k <- (reference_span *
+    exp(-growth_coefficient * reference_span) *
+    numerator -
+    age_from_young * exp(-growth_coefficient * age_from_young) * denominator) /
+    (denominator * denominator)
   gradient_young <- (1 - ratio) / length_safe
   gradient_old <- ratio / length_safe
   gradient_k <- length_difference * d_ratio_d_k / length_safe
@@ -273,7 +312,8 @@ delta_method_length_sd <- function(age, mean_length, mean_length_young,
   younger_safe <- ad_max(mean_length_young * younger_ratio, 1e-8)
   if (any(is_younger)) {
     # Combine without branching on AD values: is_younger is data.
-    gradient_young <- gradient_young * (!is_younger) +
+    gradient_young <- gradient_young *
+      (!is_younger) +
       (younger_ratio / younger_safe) * is_younger
     gradient_old <- gradient_old * (!is_younger)
     gradient_k <- gradient_k * (!is_younger)
@@ -286,7 +326,8 @@ delta_method_length_sd <- function(age, mean_length, mean_length_young,
   sd_young <- sd_log_parameters[1]
   sd_old <- sd_log_parameters[2]
   sd_k <- sd_log_parameters[3]
-  variance_log_length <- gradient_young^2 * sd_young^2 +
+  variance_log_length <- gradient_young^2 *
+    sd_young^2 +
     2 * gradient_young * gradient_old * correlation[1] * sd_young * sd_old +
     2 * gradient_young * gradient_k * correlation[2] * sd_young * sd_k +
     gradient_old^2 * sd_old^2 +
@@ -328,12 +369,14 @@ weight_at_length <- function(fish_length, length_weight_a, length_weight_b) {
 #'   `growth_transition` (`n_lengths` by `n_lengths`),
 #'   `growth_increment_expected`, and `log_growth_increment_expected`.
 #' @noRd
-linear_gamma_increment_growth <- function(length_edges,
-                                          length_midpoints,
-                                          observed_premolt_lengths,
-                                          growth_intercept,
-                                          growth_slope,
-                                          growth_scale) {
+linear_gamma_increment_growth <- function(
+  length_edges,
+  length_midpoints,
+  observed_premolt_lengths,
+  growth_intercept,
+  growth_slope,
+  growth_scale
+) {
   # RTMB: lets `x[i, ] <- value` store AD values in a plain matrix.
   "[<-" <- RTMB::ADoverload("[<-")
   n_lengths <- length(length_midpoints)
@@ -371,6 +414,73 @@ linear_gamma_increment_growth <- function(length_edges,
   )
 }
 
+#' Linear molt size increment with gamma postmolt size transition
+#'
+#' Mean molt increment at premolt midpoint `L_l` is
+#' `growth_intercept + growth_slope * L_l`. Post-molt size follows a gamma
+#' distribution with scale `growth_scale` and shape
+#' `(L_l + mean_increment_l) / growth_scale`, integrated over the population
+#' bin edges at and above bin `l` and normalized to sum to 1 (`GROWTH_SIZEGAMMA`
+#' in GMACS). No individual shrinks below bin `l`. When growth-increment
+#' observations are present, expected increments at their premolt sizes are
+#' also returned.
+#'
+#' @param size_edges Edges of the population size bins (`n_sizes + 1`).
+#' @param size_midpoints Midpoints of the population size bins.
+#' @param observed_premolt_sizes Premolt sizes of `growth_increment`
+#'   observations, or `numeric(0)`.
+#' @param growth_intercept,growth_slope Intercept and slope of the linear mean
+#'   molt increment.
+#' @param growth_scale Gamma scale parameter (> 0).
+#' @return A list with `mean_increment_at_size`,
+#'   `growth_transition` (`n_sizes` by `n_sizes`),
+#'   `growth_increment_expected`, and `log_growth_increment_expected`.
+#' @noRd
+linear_gamma_sizeincrement_growth <- function(
+  size_edges,
+  size_midpoints,
+  observed_premolt_sizes,
+  growth_intercept,
+  growth_slope,
+  growth_scale
+) {
+  # RTMB: lets `x[i, ] <- value` store AD values in a plain matrix.
+  "[<-" <- RTMB::ADoverload("[<-")
+  n_sizes <- length(size_midpoints)
+  mean_increment <- growth_intercept + growth_slope * size_midpoints
+  shape <- (size_midpoints + mean_increment) / growth_scale
+  scaled_edges <- size_edges / growth_scale
+  # The gamma CDF is 0 at an edge of 0. RTMB::pgamma() gives that value, but
+  # its derivative with respect to the shape is NaN there, which makes every
+  # gradient NaN. So it is called only at positive edges. The edges are data,
+  # so the tape is the same for any parameter values.
+  is_positive_edge <- size_edges > 0
+  growth_transition <- matrix(0, n_sizes, n_sizes)
+  for (bin in seq_len(n_sizes)) {
+    row_edges <- bin:(n_sizes + 1)
+    row_is_positive <- is_positive_edge[row_edges]
+    cumulative <- numeric(length(row_edges))
+    cumulative[row_is_positive] <- RTMB::pgamma(
+      scaled_edges[row_edges][row_is_positive],
+      shape = shape[bin]
+    )
+    row_probability <- diff(cumulative)
+    growth_transition[bin, bin:n_sizes] <- row_probability /
+      sum(row_probability)
+  }
+  growth_increment_expected <- if (length(observed_premolt_sizes) > 0) {
+    growth_intercept + growth_slope * observed_premolt_sizes
+  } else {
+    numeric(0)
+  }
+  list(
+    mean_increment_at_size = mean_increment,
+    growth_transition = growth_transition,
+    growth_increment_expected = growth_increment_expected,
+    log_growth_increment_expected = log(growth_increment_expected)
+  )
+}
+
 # Inputs ----------------------------------------------------------------------
 #
 # Each takes the FIMSFrame, the parameter tibble and the population length
@@ -384,22 +494,31 @@ ewaa_growth_inputs <- function(data, parameters, population_edges) {
   n_rows <- get_n_years(data) + 1
   weight_at_age <- model_weight_at_age(data)
   check_weight_at_age_dimensions(weight_at_age, n_rows, get_n_ages(data))
-  list(weight_at_age = matrix(
-    weight_at_age, n_rows, get_n_ages(data),
-    byrow = TRUE
-  ))
+  list(
+    weight_at_age = matrix(
+      weight_at_age,
+      n_rows,
+      get_n_ages(data),
+      byrow = TRUE
+    )
+  )
 }
 
 #' Ages, the 2 reference ages and the population length grid
 #' @noRd
-von_bertalanffy_schnute_growth_inputs <- function(data, parameters,
-                                                  population_edges) {
+von_bertalanffy_schnute_growth_inputs <- function(
+  data,
+  parameters,
+  population_edges
+) {
   reference_rows <- parameters |>
     dplyr::filter(
       .data[["module_name"]] == "Growth",
-      .data[["label"]] %in% c(
-        "reference_age_for_length_young", "reference_age_for_length_old"
-      )
+      .data[["label"]] %in%
+        c(
+          "reference_age_for_length_young",
+          "reference_age_for_length_old"
+        )
     )
   is_estimated <- reference_rows[["estimation_type"]] %in%
     c("fixed_effects", "random_effects")
@@ -443,15 +562,25 @@ von_bertalanffy_schnute_growth_inputs <- function(data, parameters,
 #' @noRd
 von_bertalanffy_schnute_working_scale <- function(rows) {
   is_estimated <- function(label) {
-    any(rows[["estimation_type"]][rows[["label"]] == label] %in%
-      c("fixed_effects", "random_effects"))
+    any(
+      rows[["estimation_type"]][rows[["label"]] == label] %in%
+        c("fixed_effects", "random_effects")
+    )
   }
   log_scale_labels <- c(
-    "mean_length_young", "mean_length_old", "growth_coefficient",
-    "length_weight_a", "length_weight_b",
-    "length_at_age_sd_young", "length_at_age_sd_old"
+    "mean_length_young",
+    "mean_length_old",
+    "growth_coefficient",
+    "length_weight_a",
+    "length_weight_b",
+    "length_at_age_sd_young",
+    "length_at_age_sd_old"
   )
-  working_scale <- dplyr::if_else(rows[["label"]] %in% log_scale_labels, "log", NA_character_)
+  working_scale <- dplyr::if_else(
+    rows[["label"]] %in% log_scale_labels,
+    "log",
+    NA_character_
+  )
   if (is_estimated("mean_length_young") && !is_estimated("mean_length_old")) {
     working_scale[rows[["label"]] == "mean_length_young"] <- "logit"
   }
@@ -542,7 +671,8 @@ growth_modules <- list(
       lengths <- get_lengths(data)
       length_edges <- edges_from_lower_edges(lengths)
       length_midpoints <- (length_edges[-1] +
-        length_edges[-length(length_edges)]) / 2
+        length_edges[-length(length_edges)]) /
+        2
       # Missing increments (-999) keep their rows, so the expected
       # increments line up with the likelihood rows, which score them as NA.
       growth_rows <- dplyr::filter(
@@ -553,6 +683,29 @@ growth_modules <- list(
         length_edges = length_edges,
         length_midpoints = length_midpoints,
         observed_premolt_lengths = growth_rows[["length"]]
+      )
+    },
+    models_length = FALSE,
+    working_scale = function(rows) rep(NA_character_, nrow(rows))
+  ),
+  LinearGammaSizeIncrement = list(
+    evaluate = linear_gamma_sizeincrement_growth,
+    inputs = function(data, parameters, population_edges) {
+      sizes <- get_sizes(data)
+      size_edges <- edges_from_lower_edges(sizes)
+      size_midpoints <- (size_edges[-1] +
+        size_edges[-length(size_edges)]) /
+        2
+      # Missing increments (-999) keep their rows, so the expected
+      # increments line up with the likelihood rows, which score them as NA.
+      growth_rows <- dplyr::filter(
+        get_data(data),
+        .data[["type"]] == "growth_increment"
+      )
+      list(
+        size_edges = size_edges,
+        size_midpoints = size_midpoints,
+        observed_premolt_sizes = growth_rows[["size"]]
       )
     },
     models_length = FALSE,

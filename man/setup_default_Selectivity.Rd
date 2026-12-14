@@ -8,7 +8,7 @@ setup_default_Selectivity(
   data,
   fleet,
   module_type = c("Logistic", "DoubleLogistic", "AgeSpecific", "LengthSpecific",
-    "Constant")
+    "SizeSpecific", "Constant")
 )
 }
 \arguments{
@@ -19,7 +19,7 @@ your long input data.}
 parameters are being created.}
 
 \item{module_type}{A string specifying the desired form of selectivity. Allowable
-forms include Logistic, DoubleLogistic, AgeSpecific, LengthSpecific, Constant
+forms include Logistic, DoubleLogistic, AgeSpecific, LengthSpecific, SizeSpecific, Constant
 and the default is
 Logistic.
 See \code{\link{setup_default_parameters}} for full column descriptions.}

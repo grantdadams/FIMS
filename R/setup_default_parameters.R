@@ -9,12 +9,6 @@
 #' helper functions used within this function. The resulting tibble will have
 #' all of the necessary parameters, specific to your data, to run a FIMS
 #' model.
-#' Initializing a FIMS model, i.e., `initialize_fims()` requires a `FIMSFrame`
-#' object and a tibble of parameters. The parameter tibble can be automatically
-#' generated using this function or by building up your own tibble from
-#' helper functions used within this function. The resulting tibble will have
-#' all of the necessary parameters, specific to your data, to run a FIMS
-#' model.
 #'
 #' @details
 #' The function builds module-specific defaults by calling helper
@@ -34,7 +28,8 @@
 #' @param data A `FIMSFrame` object returned from running [FIMSFrame()] on
 #'   your long input data.
 #' @param model_type A string specifying the model, `"CatchAtAge"` (the
-#'   default), `"CatchAtLength"`, or `"SurplusProduction"`. A surplus
+#'   default), `"CatchAtLength"`, `"GMACS"`, or `"SurplusProduction"`. A GMACS model
+#'   is an expanded, crab-oriented, CatchAtLength model. A surplus
 #'   production model has only the Depletion rows from
 #'   [setup_default_Depletion()]. Its fleets have no parameters, because catch
 #'   is known and q is calculated from the index.
@@ -54,6 +49,8 @@
 #'   \item{\code{label}:}{The parameter name (e.g., "inflection_point").}
 #'   \item{\code{age}:}{The age the parameter applies to.}
 #'   \item{\code{length}:}{The length bin the parameter applies to.}
+#'   \item{\code{size}:}{The size bin the parameter applies to.}
+#'   \item{\code{maturity}:}{The maturity state the parameter applies to.}
 #'   \item{\code{timing}:}{The timing step (year) the parameter applies to.}
 #'   \item{\code{value}:}{The initial value of the parameter.}
 #'   \item{\code{estimation_type}:}{The estimation type (e.g., "constant",
@@ -112,7 +109,7 @@
 #' }
 setup_default_parameters <- function(
   data,
-  model_type = c("CatchAtAge", "CatchAtLength", "SurplusProduction")
+  model_type = c("CatchAtAge", "CatchAtLength", "GMACS", "SurplusProduction")
 ) {
   is.FIMSFrame(data)
   model_type <- rlang::arg_match(model_type)
@@ -122,7 +119,11 @@ setup_default_parameters <- function(
   if (model_type == "CatchAtLength") {
     return(setup_default_catch_at_length_parameters(data = data))
   }
+  if (model_type == "GMACS") {
+    return(setup_default_gmacs_parameters(data = data))
+  }
 
+  ##--model_type == "CatchAtAge"
   fleets <- get_fleets(data)
 
   # Create fleet parameters
@@ -170,7 +171,11 @@ setup_default_parameters <- function(
       message_text <- conditionMessage(message_condition)
       is_log_init_naa_message <-
         grepl("log_init_naa", message_text, fixed = TRUE) &&
-          grepl("Please set the initial numbers at age", message_text, fixed = TRUE)
+        grepl(
+          "Please set the initial numbers at age",
+          message_text,
+          fixed = TRUE
+        )
 
       if (is_log_init_naa_message) {
         invokeRestart("muffleMessage")
@@ -308,7 +313,10 @@ choose_default_Growth_module_type <- function(data) {
 
   has_weight_at_age <- any(data@data$type == "weight_at_age", na.rm = TRUE)
   has_length_comp <- any(data@data$type == "length_comp", na.rm = TRUE)
-  has_fixed_age_length_conversion <- any(data@data$type == "age_to_length_conversion", na.rm = TRUE)
+  has_fixed_age_length_conversion <- any(
+    data@data$type == "age_to_length_conversion",
+    na.rm = TRUE
+  )
 
   if (has_weight_at_age) {
     cli::cli_inform(
@@ -373,16 +381,27 @@ choose_default_Growth_module_type <- function(data) {
 #' }
 setup_default_Growth <- function(
   data = NULL,
-  module_type = c("EWAA", "VonBertalanffySchnute", "LinearGammaIncrement")
+  module_type = c(
+    "EWAA",
+    "VonBertalanffySchnute",
+    "LinearGammaIncrement",
+    "LinearGammaSizeIncrement"
+  )
 ) {
   # Input check
   module_type <- rlang::arg_match(module_type)
 
-  if (identical(module_type, "LinearGammaIncrement")) {
+  if (
+    module_type %in%
+      c(
+        "LinearGammaIncrement",
+        "LinearGammaSizeIncrement"
+      )
+  ) {
     default <- setup_default_parameters_template(n_parameters = 3) |>
       dplyr::mutate(
         module_name = "Growth",
-        module_type = "LinearGammaIncrement",
+        module_type = .env$module_type,
         label = c(
           "growth_intercept",
           "growth_slope",
@@ -730,7 +749,9 @@ setup_default_AgeSpecific <- function(
       "i" = "Check the ages with {.code get_ages(data)}."
     ))
   }
-  default <- setup_default_parameters_template(n_parameters = get_n_ages(data)) |>
+  default <- setup_default_parameters_template(
+    n_parameters = get_n_ages(data)
+  ) |>
     dplyr::mutate(
       module_type = "AgeSpecific",
       label = "logit_sel_at_age",
@@ -759,6 +780,24 @@ setup_default_LengthSpecific <- function(data) {
       module_type = "LengthSpecific",
       label = "logit_sel_at_length",
       length = lengths,
+      value = 0,
+      estimation_type = "fixed_effects"
+    )
+}
+
+#' Create default size-specific selectivity parameters
+#'
+#' @inheritParams setup_default_parameters
+#' @return A tibble containing default size-specific parameters on the logit
+#'   scale, with 1 row per length bin.
+#' @noRd
+setup_default_SizeSpecific <- function(data) {
+  sizes <- get_sizes(data)
+  setup_default_parameters_template(n_parameters = length(sizes)) |>
+    dplyr::mutate(
+      module_type = "SizeSpecific",
+      label = "logit_sel_at_size",
+      size = sizes,
       value = 0,
       estimation_type = "fixed_effects"
     )
@@ -794,7 +833,12 @@ setup_default_Selectivity <- function(
   data,
   fleet,
   module_type = c(
-    "Logistic", "DoubleLogistic", "AgeSpecific", "LengthSpecific", "Constant"
+    "Logistic",
+    "DoubleLogistic",
+    "AgeSpecific",
+    "LengthSpecific",
+    "SizeSpecific",
+    "Constant"
   )
 ) {
   # Input checks
@@ -805,11 +849,13 @@ setup_default_Selectivity <- function(
   # NOTE: All new forms of selectivity must be placed in the vector of default
   # arguments for `form` and their methods but be placed below in the call to
   # `switch`
-  default <- switch(module_type,
+  default <- switch(
+    module_type,
     "Logistic" = setup_default_Logistic(),
     "DoubleLogistic" = setup_default_DoubleLogistic(),
     "AgeSpecific" = setup_default_AgeSpecific(data),
     "LengthSpecific" = setup_default_LengthSpecific(data),
+    "SizeSpecific" = setup_default_SizeSpecific(data),
     "Constant" = setup_default_Constant()
   ) |>
     dplyr::mutate(
@@ -827,9 +873,9 @@ setup_default_Selectivity <- function(
 #' @param fleet A string specifying the name of the fleet for which retention
 #'   parameters are being created.
 #' @param module_type A string specifying the desired form of retention:
-#'   `"Logistic"` (the default), `"DoubleLogistic"`, `"LengthSpecific"`, or
-#'   `"Constant"` (the same proportion retained at every length, such as 0
-#'   for a sex that is never kept).
+#'   `"Logistic"` (the default), `"DoubleLogistic"`, `"LengthSpecific"`,
+#'   `"SizeSpecific"`, or `"Constant"` (the same proportion retained at every
+#'   length or size, such as 0 for a sex that is never kept).
 #' @return A tibble containing the default retention parameters.
 #' @seealso
 #' * [setup_default_parameters()]
@@ -843,15 +889,23 @@ setup_default_Selectivity <- function(
 setup_default_Retention <- function(
   data,
   fleet,
-  module_type = c("Logistic", "DoubleLogistic", "LengthSpecific", "Constant")
+  module_type = c(
+    "Logistic",
+    "DoubleLogistic",
+    "LengthSpecific",
+    "SizeSpecific",
+    "Constant"
+  )
 ) {
   is.FIMSFrame(data)
   assert_presence_of_fleet(data, fleet)
   module_type <- rlang::arg_match(module_type)
-  switch(module_type,
+  switch(
+    module_type,
     "Logistic" = setup_default_Logistic(),
     "DoubleLogistic" = setup_default_DoubleLogistic(),
     "LengthSpecific" = setup_default_LengthSpecific(data),
+    "SizeSpecific" = setup_default_SizeSpecific(data),
     "Constant" = setup_default_Constant()
   ) |>
     dplyr::mutate(
@@ -948,10 +1002,14 @@ setup_default_Fleet <- function(
   log_Fmort_default <- log_Fmort_default |>
     dplyr::mutate(
       value = dplyr::if_else(
-        .data$timing %in% zero_catch_years, -200, .data$value
+        .data$timing %in% zero_catch_years,
+        -200,
+        .data$value
       ),
       estimation_type = dplyr::if_else(
-        .data$timing %in% zero_catch_years, "constant", .data$estimation_type
+        .data$timing %in% zero_catch_years,
+        "constant",
+        .data$estimation_type
       )
     )
   discard_mortality_default <- NULL
@@ -1007,9 +1065,7 @@ setup_default_Maturity <- function(
   # Developer note: All new module_type of maturity must be placed in the vector of default
   # arguments for `module_type` and their methods but be placed below in the call to
   # `switch`
-  default <- switch(module_type,
-    "Logistic" = setup_default_Logistic()
-  ) |>
+  default <- switch(module_type, "Logistic" = setup_default_Logistic()) |>
     # We don't have an option to input maturity data into FIMS, so the maturity
     # parameters aren't really estimable. The parameters should be constant for
     # now. See more details from
@@ -1240,7 +1296,8 @@ setup_default_Recruitment <- function(
   # NOTE: All new forms of recruitment must be placed in the vector of default
   # arguments for `form` and their methods but be placed below in the call to
   # `switch`
-  module_type_default <- switch(module_type,
+  module_type_default <- switch(
+    module_type,
     "BevertonHolt" = setup_default_BevertonHoltRecruitment(data, distribution)
   )
 
@@ -1249,7 +1306,8 @@ setup_default_Recruitment <- function(
     dplyr::slice(0)
 
   if (!is.na(distribution)) {
-    distribution_default <- switch(distribution,
+    distribution_default <- switch(
+      distribution,
       "Dnorm" = setup_default_DnormDistribution(
         data = data,
         input_type = "process"
@@ -1304,12 +1362,17 @@ setup_default_PellaTomlinsonDepletion <- function(data) {
   module_defaults <- setup_default_parameters_template(n_parameters = 4) |>
     dplyr::mutate(
       label = c(
-        "log_growth_rate", "log_carrying_capacity", "log_shape",
+        "log_growth_rate",
+        "log_carrying_capacity",
+        "log_shape",
         "log_init_depletion"
       ),
       value = c(log(0.2), log(10 * max(annual_catch)), log(2), 0),
       estimation_type = c(
-        "fixed_effects", "fixed_effects", "constant", "constant"
+        "fixed_effects",
+        "fixed_effects",
+        "constant",
+        "constant"
       )
     )
   log_depletion <- setup_default_parameters_template(
@@ -1389,7 +1452,8 @@ setup_default_Depletion <- function(
 ) {
   is.FIMSFrame(data)
   module_type <- rlang::arg_match(module_type)
-  switch(module_type,
+  switch(
+    module_type,
     "PellaTomlinson" = setup_default_PellaTomlinsonDepletion(data)
   )
 }
@@ -1407,11 +1471,15 @@ setup_default_catch_at_length_parameters <- function(data) {
 
   selectivity_defaults <- purrr::map_df(fleets, function(fleet_i) {
     setup_default_Selectivity(
-      data = data, fleet = fleet_i, module_type = "Logistic"
+      data = data,
+      fleet = fleet_i,
+      module_type = "Logistic"
     ) |>
       dplyr::mutate(
         value = dplyr::if_else(
-          .data[["label"]] == "inflection_point", midpoint_length, 0.1
+          .data[["label"]] == "inflection_point",
+          midpoint_length,
+          0.1
         )
       )
   })
@@ -1422,11 +1490,15 @@ setup_default_catch_at_length_parameters <- function(data) {
     unique()
   retention_defaults <- purrr::map_df(retention_fleets, function(fleet_i) {
     setup_default_Retention(
-      data = data, fleet = fleet_i, module_type = "Logistic"
+      data = data,
+      fleet = fleet_i,
+      module_type = "Logistic"
     ) |>
       dplyr::mutate(
         value = dplyr::if_else(
-          .data[["label"]] == "inflection_point", midpoint_length, 0.1
+          .data[["label"]] == "inflection_point",
+          midpoint_length,
+          0.1
         )
       )
   })
@@ -1455,7 +1527,8 @@ setup_default_catch_at_length_parameters <- function(data) {
       estimation_type = "fixed_effects"
     )
   recruitment_defaults <- dplyr::bind_rows(
-    recruitment_gamma, recruitment_log_r
+    recruitment_gamma,
+    recruitment_log_r
   ) |>
     add_process(
       log_r ~ 1 + (1 | year),
@@ -1465,7 +1538,8 @@ setup_default_catch_at_length_parameters <- function(data) {
     )
 
   growth_defaults <- setup_default_Growth(
-    data = data, module_type = "LinearGammaIncrement"
+    data = data,
+    module_type = "LinearGammaIncrement"
   )
 
   population_mortality <- setup_default_parameters_template(n_parameters = 2) |>
@@ -1489,7 +1563,127 @@ setup_default_catch_at_length_parameters <- function(data) {
       estimation_type = "fixed_effects"
     )
   population_defaults <- dplyr::bind_rows(
-    population_mortality, population_initial_numbers
+    population_mortality,
+    population_initial_numbers
+  )
+
+  dplyr::bind_rows(
+    selectivity_defaults,
+    retention_defaults,
+    fleet_defaults,
+    recruitment_defaults,
+    growth_defaults,
+    population_defaults
+  )
+}
+
+#' Set up default parameters for a GMACS catch-at-size model
+#'
+#' @inheritParams setup_default_parameters
+#' @return A parameter tibble for `model_type = "GMACS"`.
+#' @noRd
+setup_default_GMACS_parameters <- function(data) {
+  fleets <- get_fleets(data)
+  sizes <- get_sizes(data)
+  years <- get_start_year(data):get_end_year(data)
+  midpoint_size <- stats::median(sizes)
+
+  selectivity_defaults <- purrr::map_df(fleets, function(fleet_i) {
+    setup_default_Selectivity(
+      data = data,
+      fleet = fleet_i,
+      module_type = "Logistic"
+    ) |>
+      dplyr::mutate(
+        value = dplyr::if_else(
+          .data[["label"]] == "inflection_point",
+          midpoint_size,
+          0.1
+        )
+      )
+  })
+
+  retention_fleets <- get_data(data) |>
+    dplyr::filter(.data[["type"]] == "catch_retained") |>
+    dplyr::pull(.data[["fleet"]]) |>
+    unique()
+  retention_defaults <- purrr::map_df(retention_fleets, function(fleet_i) {
+    setup_default_Retention(
+      data = data,
+      fleet = fleet_i,
+      module_type = "Logistic"
+    ) |>
+      dplyr::mutate(
+        value = dplyr::if_else(
+          .data[["label"]] == "inflection_point",
+          midpoint_size,
+          0.1
+        )
+      )
+  })
+
+  fleet_defaults <- purrr::map_df(fleets, function(fleet_i) {
+    setup_default_Fleet(data = data, fleet = fleet_i)
+  })
+
+  recruitment_gamma <- setup_default_parameters_template(n_parameters = 2) |>
+    dplyr::mutate(
+      module_name = "Recruitment",
+      module_type = "GammaSize",
+      label = c("log_recruit_alpha", "log_recruit_beta"),
+      value = c(log(sizes[1] + 7.5), log(1)), #--TODO: why 7.5?
+      estimation_type = "constant"
+    )
+  recruitment_log_r <- setup_default_parameters_template(
+    n_parameters = length(years)
+  ) |>
+    dplyr::mutate(
+      module_name = "Recruitment",
+      module_type = "GammaSize",
+      label = "log_r",
+      timing = years,
+      value = log(1e5),
+      estimation_type = "fixed_effects"
+    )
+  recruitment_defaults <- dplyr::bind_rows(
+    recruitment_gamma,
+    recruitment_log_r
+  ) |>
+    add_process(
+      log_r ~ 1 + (1 | year),
+      module_name = "Recruitment",
+      estimation_type = "fixed_effects",
+      sd = list(value = 0.4, estimation_type = "constant")
+    )
+
+  growth_defaults <- setup_default_Growth(
+    data = data,
+    module_type = "LinearGammaIncrement"
+  )
+
+  population_mortality <- setup_default_parameters_template(n_parameters = 2) |>
+    dplyr::mutate(
+      module_name = "Population",
+      label = c("log_M", "log_M_immature_offset"),
+      value = c(log(0.25), -1),
+      estimation_type = c("fixed_effects", "constant")
+    )
+  population_initial_numbers <- setup_default_parameters_template(
+    n_parameters = 2 * length(sizes)
+  ) |>
+    dplyr::mutate(
+      module_name = "Population",
+      label = rep(
+        c("log_init_nal_immature", "log_init_nal_mature"),
+        each = length(sizes)
+      ),
+      length = rep(sizes, times = 2),
+      value = 10,
+      estimation_type = "fixed_effects"
+    )
+  population_defaults <- dplyr::bind_rows(
+    population_mortality,
+    population_initial_numbers
   )
 
   dplyr::bind_rows(

@@ -23,13 +23,13 @@ same parameter (module, fleet and label) with the same \code{map_group} share
 1 estimate, so they must have identical starting values. The same
 \code{map_group} in 2 parameters does not share a value between them.}
 
-\item{obj}{An object returned from \code{\link[RTMB:MakeADFun]{RTMB::MakeADFun()}}.}
+\item{obj}{An object returned from \code{\link[RTMB:TMB-interface]{RTMB::MakeADFun()}}.}
 
 \item{opt}{An object returned from an optimizer, typically from
 \code{\link[stats:nlminb]{stats::nlminb()}}, used to fit the model.}
 
 \item{sdreport}{An object of the \code{sdreport} class as returned from
-\code{\link[RTMB:sdreport]{RTMB::sdreport()}}.}
+\code{\link[RTMB:TMB-interface]{RTMB::sdreport()}}.}
 
 \item{run_time}{A vector of at least length one, where all entries are of the
 \code{timediff} class and at least one is named "time_total".}
@@ -50,7 +50,7 @@ following slots:
 A list containing the model setup in the same form it was passed.
 }
 \item{\code{obj}:}{
-A list returned from \code{\link[RTMB:MakeADFun]{RTMB::MakeADFun()}}.
+A list returned from \code{\link[RTMB:TMB-interface]{RTMB::MakeADFun()}}.
 }
 \item{\code{opt}:}{
 A list containing the optimized model in the same form it was passed.

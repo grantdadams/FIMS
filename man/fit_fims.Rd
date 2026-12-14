@@ -26,7 +26,7 @@ same parameter (module, fleet and label) with the same \code{map_group} share
 1 estimate, so they must have identical starting values. The same
 \code{map_group} in 2 parameters does not share a value between them.}
 
-\item{get_sd}{A boolean specifying if the \code{\link[RTMB:sdreport]{RTMB::sdreport()}} should be
+\item{get_sd}{A boolean specifying if the \code{\link[RTMB:TMB-interface]{RTMB::sdreport()}} should be
 calculated? It is skipped when the maximum gradient is above 0.01 or not
 finite, because standard errors far from the optimum are not meaningful.}
 
@@ -52,7 +52,7 @@ The default is a list of 3: \code{eval.max = 10000},
 object as an RDS object. Defaults to NULL. Not yet implemented: any
 other value gives a warning and nothing is saved.}
 
-\item{getReportCovariance}{A logical passed to \code{\link[RTMB:sdreport]{RTMB::sdreport()}}, with the
+\item{getReportCovariance}{A logical passed to \code{\link[RTMB:TMB-interface]{RTMB::sdreport()}}, with the
 default \code{FALSE}. Standard errors of all parameters and derived quantities
 are calculated either way. If \code{TRUE}, the full covariance matrix of the
 derived quantities is also calculated and stored as \code{cov} in the

@@ -31,7 +31,9 @@ test_that("`logistic_selectivity()` works with correct inputs", {
   #' @description Test that a logit_asymptote scales the curve by its inverse logit, so an asymptote of 0.3 gives 0.3 times the logistic function of 4.
   expect_equal(
     object = FIMS:::logistic_selectivity(
-      40.5, 20.5, 0.2,
+      40.5,
+      20.5,
+      0.2,
       logit_asymptote = stats::qlogis(0.3)
     ),
     expected = 0.3 * stats::plogis(4)
@@ -43,7 +45,9 @@ test_that("`logistic_selectivity()` returns correct outputs for edge cases", {
   #' @description Test that `logistic_selectivity()` approaches its asymptote far above the inflection point.
   expect_equal(
     object = FIMS:::logistic_selectivity(
-      1000, 20.5, 0.2,
+      1000,
+      20.5,
+      0.2,
       logit_asymptote = stats::qlogis(0.3)
     ),
     expected = 0.3
@@ -151,4 +155,22 @@ test_that("`age_specific_selectivity()` returns correct error messages", {
     object = FIMS:::age_specific_selectivity(1:4, c(0, 1)),
     regexp = "1 value per age"
   )
+})
+
+# size_specific_selectivity ----
+test_that("`size_specific_selectivity()` works with correct inputs", {
+  #' @description Test that size-specific selectivity is the inverse logit and accepts either one value per size or one shared value.
+  expect_equal(
+    FIMS:::size_specific_selectivity(c(25, 30, 35), c(0, 1, -1)),
+    stats::plogis(c(0, 1, -1))
+  )
+  expect_equal(
+    FIMS:::size_specific_selectivity(c(25, 30, 35), 0),
+    rep(0.5, 3)
+  )
+})
+
+test_that("`size_specific_selectivity()` returns correct error messages", {
+  #' @description Test that size-specific selectivity errors when the number of values is neither 1 nor 1 per size bin.
+  expect_snapshot(error = TRUE, FIMS:::size_specific_selectivity(1:4, c(0, 1)))
 })

@@ -33,19 +33,26 @@ cal_two_sex_parameters <- cal_default_parameters |>
   dplyr::bind_rows(
     dplyr::mutate(
       cal_initial_numbers,
-      value = value + log(0.5), sex = "female"
+      value = value + log(0.5),
+      sex = "female"
     ),
     dplyr::mutate(
       cal_initial_numbers,
-      value = value + log(0.5), sex = "male"
+      value = value + log(0.5),
+      sex = "male"
     ),
     tibble::tibble(
-      module_name = "Population", label = "proportion_female",
-      value = 0.5, estimation_type = "constant"
+      module_name = "Population",
+      label = "proportion_female",
+      value = 0.5,
+      estimation_type = "constant"
     ),
     tibble::tibble(
-      module_name = "Population", label = "spawning_biomass_weight",
-      sex = c("female", "male"), value = 1, estimation_type = "constant"
+      module_name = "Population",
+      label = "spawning_biomass_weight",
+      sex = c("female", "male"),
+      value = 1,
+      estimation_type = "constant"
     )
   )
 cal_predictions <- function(parameters, data) {
@@ -113,6 +120,27 @@ test_that("`gamma_length_recruitment_distribution()` sums to 1 and zeroes bins a
   )
 })
 
+test_that("`gamma_size_recruitment_distribution()` matches the length equivalent", {
+  edges <- c(25, 30, 35, 40, 45)
+  size_distribution <- FIMS:::gamma_size_recruitment_distribution(
+    size_edges = edges,
+    recruit_gamma_shape = 30,
+    recruit_gamma_scale = 5,
+    max_recruit_size_bin = 3
+  )
+  #' @description Test that the size-specific gamma recruitment distribution matches the length-specific calculation and uses base length() for its output size.
+  expect_equal(
+    size_distribution,
+    FIMS:::gamma_length_recruitment_distribution(
+      length_edges = edges,
+      recruit_gamma_shape = 30,
+      recruit_gamma_scale = 5,
+      max_recruit_length_bin = 3
+    )
+  )
+  expect_length(size_distribution, length(edges) - 1L)
+})
+
 test_that("`process_steps()` counts steps by length in length bins, not bin widths", {
   # The last bin is twice as wide as the others.
   target_rows <- tibble::tibble(
@@ -127,7 +155,9 @@ test_that("`process_steps()` counts steps by length in length bins, not bin widt
   #' @description Test that a constant length bin between 2 estimated bins makes a step of 2 bins.
   expect_equal(
     object = FIMS:::process_steps(
-      target_rows, c(TRUE, FALSE, TRUE, TRUE), "logit_sel_at_length"
+      target_rows,
+      c(TRUE, FALSE, TRUE, TRUE),
+      "logit_sel_at_length"
     ),
     expected = c(2, 1)
   )
@@ -277,7 +307,9 @@ test_that("`catch_at_length()` with 2 identical sexes adds up to the model with 
   one_sex <- cal_predictions(cal_default_parameters, cal_data)
   two_sex <- cal_predictions(cal_two_sex_parameters, cal_two_sex_data)
   for (name in c(
-    "total_numbers_at_length", "biomass", "spawning_biomass",
+    "total_numbers_at_length",
+    "biomass",
+    "spawning_biomass",
     "expected_recruitment"
   )) {
     #' @description Test that numbers, biomass, spawning biomass and recruitment of 2 identical sexes, each with half the recruits and initial numbers, add up to those of the model with 1 sex.
@@ -296,7 +328,8 @@ test_that("`catch_at_length()` with 2 identical sexes adds up to the model with 
     )
   }
   for (name in c(
-    "catch_numbers_at_length", "catch_retained_expected",
+    "catch_numbers_at_length",
+    "catch_retained_expected",
     "catch_discarded_expected"
   )) {
     #' @description Test that the catch of 2 identical sexes adds up to the catch of the model with 1 sex.
@@ -317,7 +350,9 @@ test_that("`catch_at_length()` with 2 identical sexes adds up to the model with 
   #' @description Test that the female survey length composition of 2 identical sexes equals that of the model with 1 sex.
   expect_equal(
     object = survey_by_sex[["female"]][["lengthcomp_mature_proportion"]],
-    expected = one_sex[["fleets"]][["survey_fleet"]][["lengthcomp_mature_proportion"]],
+    expected = one_sex[["fleets"]][["survey_fleet"]][[
+      "lengthcomp_mature_proportion"
+    ]],
     tolerance = 1e-12
   )
 })
@@ -341,7 +376,9 @@ test_that("`catch_at_length()` and `get_estimates()` split 2 identical sexes by 
   data <- dplyr::mutate(
     cal_two_sex_data,
     observed = dplyr::if_else(
-      type == "index" & sex == "female", 2 * observed, observed
+      type == "index" & sex == "female",
+      2 * observed,
+      observed
     )
   )
   one_sex <- cal_predictions(cal_default_parameters, cal_data)
@@ -370,7 +407,9 @@ test_that("`catch_at_length()` and `get_estimates()` split 2 identical sexes by 
     share <- if (sex == "female") proportion_female else 1 - proportion_female
     index_rows <- dplyr::filter(
       estimates,
-      label == "index_expected", fleet == "survey_fleet", sex == .env[["sex"]]
+      label == "index_expected",
+      fleet == "survey_fleet",
+      sex == .env[["sex"]]
     )
     #' @description Test that `get_estimates()` puts each sex's expected survey index on that sex's rows.
     expect_equal(
@@ -381,7 +420,8 @@ test_that("`catch_at_length()` and `get_estimates()` split 2 identical sexes by 
     )
     observed_index <- dplyr::filter(
       data,
-      type == "index", sex == .env[["sex"]]
+      type == "index",
+      sex == .env[["sex"]]
     )[["observed"]]
     #' @description Test that `get_estimates()` puts each sex's observed survey index on that sex's rows.
     expect_equal(
@@ -401,14 +441,19 @@ test_that("`catch_at_length()` retains none of the catch of a sex with a `Consta
       sex = dplyr::if_else(module_name == "Retention", "male", sex)
     ) |>
     dplyr::bind_rows(tibble::tibble(
-      module_name = "Retention", fleet = "pot_fleet", module_type = "Constant",
-      label = "proportion", value = 0, estimation_type = "constant",
+      module_name = "Retention",
+      fleet = "pot_fleet",
+      module_type = "Constant",
+      label = "proportion",
+      value = 0,
+      estimation_type = "constant",
       sex = "female"
     ))
   data <- dplyr::filter(
     cal_two_sex_data,
-    !(sex == "female" & (type == "catch_retained" |
-      grepl("lengthcomp_retained", uncertainty)))
+    !(sex == "female" &
+      (type == "catch_retained" |
+        grepl("lengthcomp_retained", uncertainty)))
   )
   pot_fleet <- cal_predictions(parameters, data)[["fleets"]][["pot_fleet"]]
   female <- pot_fleet[["by_sex"]][["female"]]
@@ -424,7 +469,8 @@ test_that("`catch_at_length()` retains none of the catch of a sex with a `Consta
   #' @description Test that the other sex keeps its own retention, so its retained catch is half that of the model with 1 sex.
   expect_equal(
     object = pot_fleet[["by_sex"]][["male"]][["catch_retained_expected"]],
-    expected = one_sex[["fleets"]][["pot_fleet"]][["catch_retained_expected"]] / 2,
+    expected = one_sex[["fleets"]][["pot_fleet"]][["catch_retained_expected"]] /
+      2,
     tolerance = 1e-12
   )
 })
@@ -448,7 +494,9 @@ test_that("`LengthSpecific` selectivity and `robust_normal_multinomial()` match 
     initialize_fims(data = cal_frame) |>
     fit_fims(optimize = FALSE) |>
     get_report()
-  survey_realized_sel <- report[["index_numbers_at_length"]][[2]][seq_along(cal_lengths)] /
+  survey_realized_sel <- report[["index_numbers_at_length"]][[2]][seq_along(
+    cal_lengths
+  )] /
     report[["numbers_at_length_mature"]][[1]][seq_along(cal_lengths)]
 
   #' @description Test that LengthSpecific selectivity in the first year equals plogis(logit_sel_at_length).
@@ -533,7 +581,9 @@ test_that("`add_process()` by length and `add_priors()` with transform work in `
   expect_equal(
     object = unname(nll[1]),
     expected = -sum(stats::dnorm(
-      stats::plogis(logit_values), prior_means, prior_sds,
+      stats::plogis(logit_values),
+      prior_means,
+      prior_sds,
       log = TRUE
     )),
     tolerance = 1e-12
@@ -559,8 +609,10 @@ test_that("`add_process()` by length and `add_priors()` with transform work in `
         "numbers_at_length_immature",
         "numbers_at_length_mature",
         "spawning_biomass"
-      ) %in% estimates[["label"]]
-    ) && !all(is.na(estimates[["length"]]))
+      ) %in%
+        estimates[["label"]]
+    ) &&
+      !all(is.na(estimates[["length"]]))
   )
 
   simulated <- simulate_fims(fit, number_of_simulations = 1)
@@ -629,7 +681,9 @@ test_that("`add_process()` and `add_priors()` with a sex score only that sex's v
   expect_equal(
     object = nll[["Selectivity.survey_fleet.logit_sel_at_length@male"]],
     expected = -sum(stats::dnorm(
-      stats::plogis(male_values), 0.5, 0.1,
+      stats::plogis(male_values),
+      0.5,
+      0.1,
       log = TRUE
     )),
     tolerance = 1e-12
@@ -642,7 +696,8 @@ test_that("`get_estimates()` reports catch-at-length expected composition counts
   # year. survey_fleet has no retained length composition.
   missing_bin <- cal_data |>
     dplyr::mutate(
-      is_2002_retained = type == "length_comp" & fleet == "pot_fleet" &
+      is_2002_retained = type == "length_comp" &
+        fleet == "pot_fleet" &
         timing == 2002 &
         grepl("lengthcomp_retained_proportion", uncertainty),
       observed = dplyr::case_when(
@@ -661,17 +716,23 @@ test_that("`get_estimates()` reports catch-at-length expected composition counts
     initialize_fims(data = missing_bin_frame) |>
     fit_fims(optimize = FALSE) |>
     get_estimates() |>
-    dplyr::filter(.data[["label"]] %in% c(
-      "lengthcomp_retained_expected", "lengthcomp_discarded_expected",
-      "lengthcomp_immature_expected", "lengthcomp_mature_expected"
-    ))
+    dplyr::filter(
+      .data[["label"]] %in%
+        c(
+          "lengthcomp_retained_expected",
+          "lengthcomp_discarded_expected",
+          "lengthcomp_immature_expected",
+          "lengthcomp_mature_expected"
+        )
+    )
   retained <- dplyr::filter(
     counts,
     .data[["label"]] == "lengthcomp_retained_expected"
   )
   pot_2002 <- dplyr::filter(
     retained,
-    .data[["fleet"]] == "pot_fleet", .data[["year"]] == 2002
+    .data[["fleet"]] == "pot_fleet",
+    .data[["year"]] == 2002
   )
   survey <- dplyr::filter(retained, .data[["fleet"]] == "survey_fleet")
   #' @description Test that `get_estimates()` reports every bin of a skipped robust normal year of a catch-at-length composition as NA in `observed` and `estimated`.
@@ -750,7 +811,10 @@ test_that("`FIMSFrame()` and `initialize_fims()` refuse inconsistent catch-at-le
   #' @description Test that initialize_fims() errors when immature and mature weight at length differ.
   expect_error(
     object = initialize_fims(
-      setup_default_parameters(stage_weight_frame, model_type = "CatchAtLength"),
+      setup_default_parameters(
+        stage_weight_frame,
+        model_type = "CatchAtLength"
+      ),
       stage_weight_frame
     ),
     regexp = "different.*weight_at_length"
@@ -759,7 +823,9 @@ test_that("`FIMSFrame()` and `initialize_fims()` refuse inconsistent catch-at-le
   estimated_discard_mortality <- cal_default_parameters |>
     dplyr::mutate(
       estimation_type = dplyr::if_else(
-        label == "discard_mortality", "fixed_effects", estimation_type
+        label == "discard_mortality",
+        "fixed_effects",
+        estimation_type
       )
     )
   #' @description Test that initialize_fims() errors when discard mortality is estimated.
@@ -809,8 +875,12 @@ test_that("`FIMSFrame()` and `initialize_fims()` refuse inconsistent inputs of 2
   )
   mixed_types <- cal_two_sex_parameters |>
     dplyr::bind_rows(tibble::tibble(
-      module_name = "Retention", fleet = "pot_fleet", module_type = "Constant",
-      label = "proportion", value = 0, estimation_type = "constant",
+      module_name = "Retention",
+      fleet = "pot_fleet",
+      module_type = "Constant",
+      label = "proportion",
+      value = 0,
+      estimation_type = "constant",
       sex = "female"
     ))
   #' @description Test that initialize_fims() errors when 1 sex's own rows and the rows both sexes share are of different module types.
@@ -821,8 +891,12 @@ test_that("`FIMSFrame()` and `initialize_fims()` refuse inconsistent inputs of 2
   female_retention_only <- cal_two_sex_parameters |>
     dplyr::filter(module_name != "Retention") |>
     dplyr::bind_rows(tibble::tibble(
-      module_name = "Retention", fleet = "pot_fleet", module_type = "Constant",
-      label = "proportion", value = 0, estimation_type = "constant",
+      module_name = "Retention",
+      fleet = "pot_fleet",
+      module_type = "Constant",
+      label = "proportion",
+      value = 0,
+      estimation_type = "constant",
       sex = "female"
     ))
   #' @description Test that initialize_fims() errors when a module has rows of 1 sex and none for the other sex, rather than giving that sex a default module.
@@ -841,9 +915,13 @@ test_that("`FIMSFrame()` and `initialize_fims()` refuse inconsistent inputs of 2
   misspelled_sex <- dplyr::bind_rows(
     cal_two_sex_parameters,
     tibble::tibble(
-      module_name = "Selectivity", fleet = "pot_fleet",
-      module_type = "Logistic", label = "slope", value = 1,
-      estimation_type = "constant", sex = "Female"
+      module_name = "Selectivity",
+      fleet = "pot_fleet",
+      module_type = "Logistic",
+      label = "slope",
+      value = 1,
+      estimation_type = "constant",
+      sex = "Female"
     )
   )
   #' @description Test that initialize_fims() errors for a parameter row of a sex the data do not have.
@@ -888,7 +966,9 @@ test_that("`FIMSFrame()` and `initialize_fims()` refuse inconsistent inputs of 2
       dplyr::mutate(
         cal_two_sex_parameters,
         estimation_type = dplyr::if_else(
-          label == "spawning_biomass_weight", "fixed_effects", estimation_type
+          label == "spawning_biomass_weight",
+          "fixed_effects",
+          estimation_type
         )
       ),
       two_sex_frame
@@ -898,9 +978,11 @@ test_that("`FIMSFrame()` and `initialize_fims()` refuse inconsistent inputs of 2
   spawning_weight_by_year <- cal_two_sex_parameters |>
     dplyr::filter(label != "spawning_biomass_weight") |>
     dplyr::bind_rows(tibble::tibble(
-      module_name = "Population", label = "spawning_biomass_weight",
+      module_name = "Population",
+      label = "spawning_biomass_weight",
       sex = rep(c("female", "male"), each = length(cal_years)),
-      timing = rep(cal_years, times = 2), value = 1,
+      timing = rep(cal_years, times = 2),
+      value = 1,
       estimation_type = "constant"
     ))
   #' @description Test that initialize_fims() errors for a spawning_biomass_weight given by year, as the model reads 1 value per sex.

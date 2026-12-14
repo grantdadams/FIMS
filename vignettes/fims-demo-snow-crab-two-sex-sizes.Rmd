@@ -1,0 +1,244 @@
+---
+title: "FIMS GMACS: Eastern Bering Sea Snow Crab"
+output: github_document
+vignette: >
+  %\VignetteIndexEntry{FIMS GMACS: Eastern Bering Sea Snow Crab}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+withr::local_options(list(
+  cli.num_colors = 1,
+  crayon.enabled = FALSE,
+  pillar.subtle = FALSE
+))
+```
+
+## Overview
+
+The FIMS GMACS model (`model_type = "GMACS"`) tracks numbers at size in 2 maturity stages (`"immature"` and `"mature"`) with no age dimension. This model is based on the "catch_at_length" model that tracks numbers at length and simply replaces references to "length" with references to "size". It is meant for crab and other size-structured stocks that grow by molting and stop growing after a terminal molt to maturity. This vignette discusses the two-sex model. 
+
+Each model year $y$ has 3 seasons, with fractions $m_1 = 0.62$, $m_2 = 0.01$, and $m_3 = 0.37$ of natural mortality $M_{s,y}$ for stage $s$. These fractions are fixed in the model.
+
+1. **Season 1 (start of the year)**: the survey index and survey size compositions are predicted, then natural mortality $M_{s,y} \cdot m_1$ acts.
+2. **Season 2 (fishery)**: fishing mortality and natural mortality $M_{s,y} \cdot m_2$ act together. Total, retained, and discarded catch come from the Baranov catch equation. Fleet $f$ has capture selectivity $S_{f,y,l}$, retention $R_{f,y,l}$, and discard mortality $d_f$, so its fishing mortality is
+   $$F_{f,y,l} = F_{f,y} S_{f,y,l} \left(R_{f,y,l} + (1 - R_{f,y,l}) d_f\right)$$
+3. **Season 3 (spawning, molting, and recruitment)**: mature male biomass (`spawning_biomass`) is computed at the start of the season. After natural mortality $M_{s,y} \cdot m_3$, immature crabs molt through the `LinearGammaIncrement` size-transition matrix. A proportion $\phi_{y,l}$ (`terminal_molt_probability_at_size`) of crabs molting into size bin $l$ become mature, and the rest stay immature. Recruits enter the 3 smallest size bins with a gamma size distribution (`GammaLength`).
+
+```{r library, warning=FALSE, message=FALSE}
+  library(FIMS)
+  library(dplyr)
+  library(ggplot2)
+```
+
+## Data
+
+`data_snow_crab_two_sex_sizes_sizes` holds the data of the accepted two-sex GMACS model. It is a `tibble` with columns:
+
+- type: (character) data type
+- fleet: (character) fleet name (or NA)
+- timing: (numeric) year (or NA)
+- age: (numeric) NA for this size-only model
+- size: (numeric) lower cutpoint of size bin corresponding to observation
+- sex: (character) "male", "female", or NA
+- maturity: (character) "immature", "mature", or NA
+- observed: (numeric) observed value
+- unit: (character) units of observed
+- uncertainty: (character) right-hand side formula describing the likelihood calculation (e.g., `~dlnorm(meanlog=log_index_expected,sdlog=0.157)`)
+
+`FIMS::data_snow_crab_two_sex_sizes` holds the data from the two-sex GMACS model for 1982 to 2025. The 4 fleets are the directed pot fishery (`Pot_Fishery`), groundfish trawl bycatch (`Trawl_Bycatch`), and the NMFS bottom trawl survey before and after its 1989 change (`NMFS_Trawl_1982` and `NMFS_Trawl_1989`). Length is the lower edge of 22 carapace width bins from 25 to 135 mm. `data-raw/data_snow_crab.R` makes the data from the GMACS input files. Each sex has its own size compositions, survey index of mature biomass, molt increments, weight at size, and terminal molt probability. Trawl bycatch is for both sexes together, so it is fit to the sum of the 2 sexes.
+
+```{r two-sex-size-data}
+  #--examine the data file, a `tibble`
+  names(FIMS::data_snow_crab_two_sex_sizes);
+  unique(FIMS::data_snow_crab_two_sex_sizes$type);
+```
+
+A FIMS GMACS model uses the usual long data frame with `age = NA` and size bins in `size`, plus optional columns `sex` ("male", "female", or "NA" for both sexes) and `maturity` (`"immature"`, `"mature"`, or `NA` for both stages). Besides `"catch"`, `"index"`, and `"size_comp"`: 
+
+```{r two-sex-size-data-catch-data}
+  FIMS::data_snow_crab_two_sex_sizes |>
+    dplyr::filter((type %in% c("catch", "index","size_comp"))|
+                   (stringr::str_starts(type,"sizecomp"))) |>
+    dplyr::count(type, fleet, sex, maturity);
+```
+
+`FIMSFrame()` accepts 5 other data types for these models:
+
+- `"catch_retained"`: retained catch fit with `dlnorm` to `log_catch_retained_expected`
+- `"catch_discarded"`: all discards, alive or dead, fit with `dlnorm` to `log_catch_discarded_expected`.
+- `"weight_at_size"`: weight by sex, maturity stage, and size bin, with `fleet = NA`.
+- `"terminal_molt_probability_at_size"`: probability of having undergone the terminal molt to maturity after molting into each size bin, by year (`fleet=NA`, `maturity="immature"`).
+- `"growth_increment"`: molt increments by premolt size (`fleet = NA`, `timing = NA`, `maturity="immature"`), fit with `dlnorm` to `log_growth_increment_expected`.
+
+```{r two-sex-size-data-other-data}
+  FIMS::data_snow_crab_two_sex_sizes |>
+    dplyr::filter(type %in% c("catch_retained", "catch_discarded", "weight_at_size",
+                              "terminal_molt_probability_at_size","growth_increment")) |>
+    dplyr::count(type, fleet, sex, maturity);
+```
+
+The GMACS model fits size compositions with the robust normal approximation to the multinomial (Fournier et al. 1990), `robust_normal_multinomial`. It is not a normalized density, so simulated data from it are drawn from a multinomial with the same sample size. Length compositions link to their prediction through `prob` in the `uncertainty` formula:
+
+- `sizecomp_retained_proportion` for retained catch.
+
+```{r sizecomp_retained_proportion}
+  FIMS::data_snow_crab_two_sex_sizes |>
+    dplyr::filter(type %in% c("size_comp")) |> 
+    dplyr::filter(stringr::str_detect(uncertainty,"sizecomp_retained")) |> 
+    dplyr::filter(dplyr::row_number()<5)
+```
+
+- `sizecomp_discarded_proportion` for discarded catch.
+
+```{r sizecomp_discarded_proportion}
+  FIMS::data_snow_crab_two_sex_sizes |>
+    dplyr::filter(type %in% c("size_comp")) |> 
+    dplyr::filter(stringr::str_detect(uncertainty,"sizecomp_discarded")) |> 
+    dplyr::filter(dplyr::row_number()<5)
+```
+
+- `sizecomp_proportion` for total catch or for survey compositions, by sex and maturity stage (if known, otherwise NA's).
+
+```{r sizecomp_proportion}
+  FIMS::data_snow_crab_two_sex_sizes |>
+    dplyr::filter(type %in% c("size_comp")) |> 
+    dplyr::filter(stringr::str_detect(uncertainty,"sizecomp_proportion")) |> 
+    dplyr::filter(dplyr::row_number()<5)
+```
+
+## FIMSFrame
+
+The data tibble is used to construct a `FIMSFrame` object. A `FIMSFrame` is an S4 object of class `FIMSFrame` with (at least these) 9 slots:
+
+- data: the data tibble
+- fleets: a character vector of fleet names
+- n_years: the number of years covered by the data (integer)
+- ages: an integer vector with the ages included in the data
+- sizes: a numeric vector with the sizes (lower size bin cutpoint) included in the data
+- n_sizes: the number of size bins (integer)
+- start_year: the first model year (integer)
+- end_year: the final model year (integer)
+
+```{r two-sex-size-data-FIMSFrame}
+  #--create the FIMSFrame from the data
+  two_sex_sizes_frame <- FIMSFrame(data_snow_crab_two_sex_sizes);
+  str(two_sex_sizes_frame)
+```
+
+## Parameters
+
+`setup_default_parameters(data, model_type = "GMACS")` builds a default parameter tibble with these modules:
+
+- `Population`: `log_M` (1 value by default), `log_M_immature_offset` (log of immature M over mature M in the first model year, constant at -1 by default), and `log_init_nal_immature` and `log_init_nal_mature` (1 per size bin).
+- `Growth`: `LinearGammaIncrement` with `growth_intercept`, `growth_slope`, and `growth_scale`.
+- `Recruitment`: `GammaLength` with `log_recruit_alpha` (log mean size of recruits, mm), `log_recruit_beta` (log gamma scale, mm), and `log_r` by year.
+- `Selectivity` and `Retention`: `Logistic` (with an optional `logit_asymptote`, which can vary by year), `DoubleLogistic`, `LengthSpecific` (`logit_sel_at_size`, 1 per size bin), or `Constant` (`proportion`, 1 value on the natural scale, not estimated).
+- `Fleet`: `log_Fmort`, `log_q`, and `discard_mortality`, which is not estimated.
+
+`parameters_snow_crab_two_sex_sizes` is the tibble with each value set to its GMACS estimate and the GMACS settings carried over. Processes and priors are added with `add_process()` and `add_priors()`. In `data-raw/data_snow_crab.R`, for example, the GMACS smoothness penalty on survey selectivity becomes a random walk by size, and the GMACS normal prior on natural mortality becomes a prior on `exp(log_M)`:
+
+The parameter tibble has `sex` and `maturity` columns too. A row with `sex = NA` is shared by both sexes ("male","female"), and a row with an identified  sex is used for that sex only. A row with `maturity = NA` is shared by both maturity states ("immature", "mature"), and a row with an identified maturity is used for that state only. A fleet has 1 F for both sexes. In `parameters_snow_crab_two_sex_sizes`:
+
+- each sex has its own growth, M, initial numbers at size, and pot fishery and survey selectivity, and trawl bycatch selectivity is shared;
+- female selectivity in the pot fishery has a logistic asymptote by year (`logit_asymptote`), which scales female F as in GMACS;
+- female retention in the pot fishery is the `Constant` module with a value of 0, because females are not retained;
+- `spawning_biomass_weight`, a constant Population parameter by sex, is 1 for males and 0 for females, so spawning biomass is mature male biomass;
+- the proportion of each year's recruits that are female is the Population parameter `logit_proportion_female`, estimated with an iid process that is the GMACS normal penalty (mean 0, sd 2).
+
+`add_process()` and `add_priors()` take a `sex` argument for a parameter of 1 sex:
+
+```{r two-sex-size-parameters}
+FIMS::parameters_snow_crab_two_sex_sizes |>
+  dplyr::filter(estimation_type != "constant", is.na(target_label)) |>
+  dplyr::count(module_name, sex)
+```
+
+```{r two-sex-size-process, eval=FALSE}
+#--note: not evaluated
+parameters |>
+  add_process(
+    logit_sel_at_size ~ rw(1 | size),
+    module_name = "Selectivity",
+    fleet = "NMFS_Trawl_1989",
+    estimation_type = "fixed_effects",
+    sd = list(value = selectivity_sd, estimation_type = "constant")
+  ) |>
+  add_priors(
+    log_M ~ normal(
+      mean = dplyr::if_else(year == 1982, prior_mean, NA_real_),
+      sd = dplyr::if_else(year == 1982, prior_sd, NA_real_)
+    ),
+    module_name = "Population",
+    transform = "exp"
+  ) |>
+  add_process(
+    logit_sel_at_size ~ rw(1 | size),
+    module_name = "Selectivity",
+    fleet = "NMFS_Trawl_1989",
+    sex = "female",
+    estimation_type = "fixed_effects",
+    sd = list(value = selectivity_sd, estimation_type = "constant")
+  )
+```
+
+## Fit
+
+```{r init_fit}
+init_fit_two_sex_sizes <- FIMS::parameters_snow_crab_two_sex_sizes |>
+  initialize_fims(data = two_sex_sizes_frame); 
+```
+
+```{r fit}
+fit_two_sex_sizes <- init_fit_two_sex_sizes |>
+  fit_fims(get_sd = FALSE);
+get_max_gradient(fit_two_sex_sizes);
+```
+
+As for the male-only model, `nlminb` stops with false convergence, here at a maximum gradient of `r signif(get_max_gradient(fit_two_sex), 1)`.
+
+`get_estimates()` has a `sex` column with each sex's parameters and predictions, and `NA` for both sexes together. `get_report()` adds each sex's values as `"<quantity>@<sex>"`, such as `"biomass@female"`. Numbers, biomass, recruitment, catch, index and compositions of both sexes together keep their own names. Mortality, selectivity and growth increments are reported by sex only.
+
+```{r two-sex-size-estimates}
+get_estimates(fit_two_sex) |>
+  dplyr::filter(
+    label %in% c("biomass", "spawning_biomass"),
+    year == 2025
+  ) |>
+  dplyr::select(label, sex, year, estimated)
+```
+
+The FIMS form has no sum-to-0 constraint on the yearly logits of the proportion of recruits that are female, which GMACS has.
+
+```{r two-sex-size-comparison}
+years = two_sex_frame@start_year:two_sex_frame@end_year;
+reference_two_sex <- function(model, label) {
+  data_snow_crab_two_sex_sizes_results |>
+    dplyr::filter(
+      .data[["model"]] == !!model,
+      .data[["label"]] == !!label
+    ) |>
+    dplyr::pull(value)
+}
+mmb_two_sex <- tibble::tibble(
+  year = years,
+  GMACS = reference_two_sex("gmacs", "spawning_biomass"),
+  `R version of GMACS, FIMS form` = reference_two_sex("fit", "spawning_biomass"),
+  FIMS = get_report(fit_two_sex)[["spawning_biomass"]][[1]]
+)
+mmb_two_sex |>
+  dplyr::filter(year %in% c(1982, 2000, 2025)) |>
+  dplyr::mutate(`FIMS vs GMACS (%)` = 100 * (FIMS / GMACS - 1))
+
+# Largest relative difference between FIMS and the R version of GMACS
+max(abs(mmb_two_sex[["FIMS"]] / mmb_two_sex[["R version of GMACS, FIMS form"]] - 1))
+```
+
+The FIMS fit matches the R version of GMACS in the same form. Without the sum-to-0 constraint, more of the recruits are estimated to be female, and mature male biomass in 2025 is `r round(100 * (1 - mmb_two_sex[["FIMS"]][years == 2025] / mmb_two_sex[["GMACS"]][years == 2025]), 1)`% below GMACS. The proportion female can instead be an input: drop the `logit_proportion_female` rows and their process, and add constant Population rows of `proportion_female` (natural scale, 1 value or 1 per year). With the GMACS proportion female as the input, mature male biomass in 2025 is within about 2% of GMACS. `vignettes/r_example/snow_crab_two_sex_input_proportion_female.R` in the FIMS repository runs both fits.
+
+
+## References
+
+Fournier, D.A., Sibert, J.R., Majkowski, J., and Hampton, J. 1990. MULTIFAN a likelihood-based method for estimating growth parameters and age composition from multiple length frequency data sets illustrated using data for southern bluefin tuna (*Thunnus maccoyii*). Canadian Journal of Fisheries and Aquatic Sciences 47: 301-317.

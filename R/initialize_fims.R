@@ -54,7 +54,7 @@ initialize_fims <- function(parameters, data) {
   check_initialize_inputs(parameters, data)
   years <- get_start_year(data):get_end_year(data)
   # A surplus production model has no log_q or log_Fmort.
-  if (parameters_model_type(parameters) %in% c("CatchAtAge", "CatchAtLength")) {
+  if (parameters_model_type(parameters) %in% c("CatchAtAge", "CatchAtLength", "GMACS")) {
     check_fleet_parameter_sizes(parameters, length(years))
   }
   check_parameters_not_by_year(parameters)
@@ -253,18 +253,19 @@ check_parameter_years <- function(parameters, years) {
   parameters[["flat_label"]] <- flat_label(parameters)
   parameters[["name"]] <- parameter_name(parameters)
   is_catch_at_length <- parameters_model_type(parameters) == "CatchAtLength"
+  is_catch_at_size <- parameters_model_type(parameters) == "GMACS"
   for (name in unique(parameters[["name"]])) {
     rows <- parameters[parameters[["name"]] == name, ]
     # The values that start in the 2nd model year and the rows of their
     # process or prior, such as a process mean by year. The recruitment
     # process rows from setup_default_parameters() have no target_label, so
     # their own label, such as log_sd, is the target here. They belong to
-    # log_devs or log_r (process_densities()). In CatchAtLength, recruitment
+    # log_devs or log_r (process_densities()). In CatchAtLength or GMACS, recruitment
     # enters at the end of each model year, so log_r starts in the first
     # model year.
     module_name <- rows[["module_name"]][1]
     target <- dplyr::coalesce(rows[["target_label"]][1], rows[["label"]][1])
-    from_second_year <- (!is_catch_at_length &&
+    from_second_year <- (!(is_catch_at_length||is_catch_at_size) &&
       module_name == "Recruitment" &&
       target %in% c("log_devs", "log_r", "expected_mean", "log_sd", "logit_rho")) ||
       (module_name == "Depletion" && target == "log_depletion")
@@ -364,15 +365,15 @@ check_initialize_inputs <- function(parameters, data) {
     ))
   }
 
-  # Only the catch-at-length model reads sex (catch_at_length_sexes()).
+  # Only the catch-at-length or GMACS (catch-at-size) model reads sex (catch_at_length/size_sexes()).
   model_type <- parameters_model_type(parameters)
   has_sex <- function(rows) any(!is.na(rows[["sex"]]))
-  if (model_type != "CatchAtLength" &&
+  if (!(model_type %in% c("CatchAtLength","GMACS")) &&
     (has_sex(parameters) || has_sex(get_data(data)))) {
     cli::cli_abort(c(
       "x" = "{.arg parameters} or {.arg data} has rows of 1 sex, but a
       {.val {model_type}} model does not read sex.",
-      "i" = "Only a catch-at-length model has sexes. Give {.var sex} NA.",
+      "i" = "Only a catch-at-length or GMACS (catch-at-size) model has sexes. Give {.var sex} NA.",
       "i" = "Count the rows with {.code dplyr::count(parameters, sex)} and
       {.code dplyr::count(get_data(data), sex)}."
     ))
@@ -649,12 +650,13 @@ validate_von_bertalanffy_schnute_growth_inputs <- function(growth) {
 #' Stop when a selectivity or retention type does not fit the model type
 #'
 #' A catch-at-age model evaluates selectivity at the ages. A catch-at-length
-#' model evaluates selectivity and retention at the length bin midpoints. A
-#' type whose function takes `length`, such as LengthSpecific, gives 1 value
-#' per length bin, and AgeSpecific gives 1 value per age. In the other model
+#' or GMACS (catch-at-size) model evaluates selectivity and retention at the
+#' length bin midpoints. A type whose function takes `length` or `size`,
+#' such as LengthSpecific or SizeSpecific, gives 1 value
+#' per length/size bin, and AgeSpecific gives 1 value per age. In the other model
 #' type, their values would be applied to the wrong bins, with no error when
 #' the counts match. Logistic and DoubleLogistic also take `age`, but they
-#' are curves that a catch-at-length model evaluates at the length bin
+#' are curves that a catch-at-length/size model evaluates at the length bin
 #' midpoints. So AgeSpecific is named here, not found from its arguments.
 #'
 #' @inheritParams initialize_fims

@@ -28,6 +28,7 @@ export(get_max_gradient)
 export(get_n_ages)
 export(get_n_fleets)
 export(get_n_lengths)
+export(get_n_sizes)
 export(get_n_years)
 export(get_number_of_parameters)
 export(get_obj)
@@ -35,6 +36,7 @@ export(get_opt)
 export(get_report)
 export(get_run_time)
 export(get_sdreport)
+export(get_sizes)
 export(get_start_year)
 export(get_version)
 export(glance)
@@ -51,9 +53,12 @@ export(model_catch_retained)
 export(model_growth_increment)
 export(model_index)
 export(model_length_comp)
+export(model_size_comp)
 export(model_terminal_molt_probability_at_length)
+export(model_terminal_molt_probability_at_size)
 export(model_weight_at_age)
 export(model_weight_at_length)
+export(model_weight_at_size)
 export(multinomial)
 export(plot_likelihood)
 export(run_fims_likelihood)
@@ -77,18 +82,12 @@ exportMethods(plot)
 import(methods)
 import(stats)
 importClassesFrom(tibble,tbl_df)
-importFrom(RTMB,
-  ADREPORT,
-  REPORT
-)
-importFrom(generics,
-  augment,
-  glance,
-  tidy
-)
+importFrom(RTMB,ADREPORT)
+importFrom(RTMB,REPORT)
+importFrom(generics,augment)
+importFrom(generics,glance)
+importFrom(generics,tidy)
 importFrom(graphics,plot)
-importFrom(rlang,
-  ":=",
-  .data,
-  .env
-)
+importFrom(rlang,":=")
+importFrom(rlang,.data)
+importFrom(rlang,.env)

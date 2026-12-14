@@ -86,7 +86,7 @@ is the returned object from \code{\link[=setup_default_parameters]{setup_default
 \code{\link[=get_report]{get_report()}} returns the model report, with every quantity the model
 passes to \code{REPORT()}.
 
-\code{\link[=get_obj]{get_obj()}} returns the output from \code{\link[RTMB:MakeADFun]{RTMB::MakeADFun()}}. The object holds
+\code{\link[=get_obj]{get_obj()}} returns the output from \code{\link[RTMB:TMB-interface]{RTMB::MakeADFun()}}. The object holds
 its own data, so its methods use the model that made the fit, also after
 another model is set up. A fit read with \code{\link[=readRDS]{readRDS()}}, or sent to a
 parallel worker, keeps the object without RTMB's tapes. For such a fit made
@@ -108,7 +108,7 @@ model.
 \code{\link[=get_gradient]{get_gradient()}} returns the per-parameter gradient vector at the MLE as
 stored during fitting, so the model is not evaluated again.
 
-\code{\link[=get_sdreport]{get_sdreport()}} returns the list from \code{\link[RTMB:sdreport]{RTMB::sdreport()}}.
+\code{\link[=get_sdreport]{get_sdreport()}} returns the list from \code{\link[RTMB:TMB-interface]{RTMB::sdreport()}}.
 
 \code{\link[=get_convergence]{get_convergence()}} returns a tibble with one row per convergence check
 run by \code{\link[=fit_fims]{fit_fims()}}: \code{check}, \code{severity} (\code{"OK"}, \code{"NOTE"} for a check that

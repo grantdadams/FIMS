@@ -32,6 +32,12 @@
 \alias{get_n_lengths}
 \alias{get_n_lengths,FIMSFrame-method}
 \alias{get_n_lengths,data.frame-method}
+\alias{get_sizes}
+\alias{get_sizes,FIMSFrame-method}
+\alias{get_sizes,data.frame-method}
+\alias{get_n_sizes}
+\alias{get_n_sizes,FIMSFrame-method}
+\alias{get_n_sizes,data.frame-method}
 \title{Get a slot in a FIMSFrame object}
 \usage{
 get_data(x)
@@ -93,6 +99,24 @@ get_n_lengths(x)
 \S4method{get_n_lengths}{FIMSFrame}(x)
 
 \S4method{get_n_lengths}{data.frame}(x)
+
+get_lengths(x)
+
+\S4method{get_lengths}{FIMSFrame}(x)
+
+\S4method{get_lengths}{data.frame}(x)
+
+get_sizes(x)
+
+\S4method{get_sizes}{FIMSFrame}(x)
+
+\S4method{get_sizes}{data.frame}(x)
+
+get_n_sizes(x)
+
+\S4method{get_n_sizes}{FIMSFrame}(x)
+
+\S4method{get_n_sizes}{data.frame}(x)
 }
 \arguments{
 \item{x}{An object returned from \code{\link[=FIMSFrame]{FIMSFrame()}}.}
@@ -100,8 +124,8 @@ get_n_lengths(x)
 \value{
 \code{\link[=get_data]{get_data()}} returns a data frame of the class \code{tbl_df} containing data for
 a FIMS model in a long format. The tibble will potentially have the
-following columns depending if it fits to ages and lengths or just one of
-them:
+following columns depending if it fits to ages and lengths or sizes,
+or just one of them:
 type, fleet, age, length, timing, observed, unit, and uncertainty.
 
 \code{\link[=get_fleets]{get_fleets()}} returns a vector of strings containing the fleet names in the
@@ -128,6 +152,15 @@ the model.
 used in the model. Population length bins are not included.
 
 \code{\link[=get_n_lengths]{get_n_lengths()}} returns an integer specifying the number of fleet length
+bins used in the model.
+
+\code{\link[=get_lengths]{get_lengths()}} returns a vector of the lower edges of the fleet length bins
+used in the model. Population length bins are not included.
+
+\code{\link[=get_sizes]{get_sizes()}} returns a vector of the lower edges of the fleet size bins
+used in the model. Population size bins are not included.
+
+\code{\link[=get_n_sizes]{get_n_sizes()}} returns an integer specifying the number of fleet size
 bins used in the model.
 }
 \description{

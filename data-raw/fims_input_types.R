@@ -7,11 +7,16 @@ fims_input_types <- c(
   "catch_discarded",
   "catch_retained",
   "growth_increment",
+  "postmolt_size",
   "length_bin",
+  "size_bin",
   "length_comp",
+  "size_comp",
   "terminal_molt_probability_at_length",
+  "terminal_molt_probability_at_size",
   "weight_at_age",
-  "weight_at_length"
+  "weight_at_length",
+  "weight_at_size"
 )
 
 usethis::use_data(fims_input_types, overwrite = TRUE)

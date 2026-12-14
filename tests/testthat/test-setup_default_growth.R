@@ -24,6 +24,17 @@ test_that("`setup_default_Growth()` works with correct inputs", {
   clear()
 })
 
+test_that("`setup_default_Growth()` supports linear gamma size increments", {
+  result <- setup_default_Growth(module_type = "LinearGammaSizeIncrement")
+
+  #' @description Test that LinearGammaSizeIncrement has the same default parameters as LinearGammaIncrement except for its module type.
+  expect_equal(
+    result,
+    setup_default_Growth(module_type = "LinearGammaIncrement") |>
+      dplyr::mutate(module_type = "LinearGammaSizeIncrement")
+  )
+})
+
 test_that("`setup_default_Growth()` requires empirical weight-at-age data for EWAA when data are supplied", {
   data_without_weight_at_age <- FIMS::FIMSFrame(
     dplyr::filter(data_big, type != "weight_at_age")

@@ -100,6 +100,27 @@ test_that("two-sex catch-at-length model matches the R version of GMACS at the G
   }
 })
 
+test_that("two-sex GMACS model dispatches its predictions", {
+  local_mocked_bindings(
+    gmacs_predictions = function(module_parameters, model_data) {
+      list(dispatched = model_data[["model_type"]])
+    }
+  )
+  input <- initialize_fims(
+    parameters_snow_crab_two_sex_sizes,
+    data = FIMSFrame(data_snow_crab_two_sex_sizes)
+  )
+  predictions <- FIMS:::model_predictions(
+    input[["parameters"]],
+    input[["model_data"]]
+  )
+  #' @description Test that a GMACS model dispatches to gmacs_predictions().
+  expect_identical(
+    predictions[["dispatched"]],
+    "GMACS"
+  )
+})
+
 test_that("get_estimates() of the two-sex catch-at-length model has rows by sex", {
   fit <- fit_fims(two_sex_input, optimize = FALSE)
   estimates <- get_estimates(fit)

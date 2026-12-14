@@ -23,8 +23,12 @@
 #' @param logit_asymptote Optional asymptote on the logit scale. `NULL`, the
 #'   default, gives an asymptote of 1.
 #' @noRd
-logistic_selectivity <- function(age, inflection_point, slope,
-                                 logit_asymptote = NULL) {
+logistic_selectivity <- function(
+  age,
+  inflection_point,
+  slope,
+  logit_asymptote = NULL
+) {
   selectivity <- logistic(inflection_point, slope, age)
   if (is.null(logit_asymptote)) {
     return(selectivity)
@@ -57,8 +61,13 @@ constant_selectivity <- function(age, proportion) {
 #' @param inflection_point_asc,slope_asc Ascending limb.
 #' @param inflection_point_desc,slope_desc Descending limb.
 #' @noRd
-double_logistic_selectivity <- function(age, inflection_point_asc, slope_asc,
-                                        inflection_point_desc, slope_desc) {
+double_logistic_selectivity <- function(
+  age,
+  inflection_point_asc,
+  slope_asc,
+  inflection_point_desc,
+  slope_desc
+) {
   ascending <- logistic(inflection_point_asc, slope_asc, age)
   descending <- logistic(inflection_point_desc, -slope_desc, age)
   ascending * descending
@@ -116,6 +125,32 @@ length_specific_selectivity <- function(length, logit_sel_at_length) {
   inv_logit(0, 1, logit_sel_at_length)
 }
 
+#' Size-specific selectivity
+#'
+#' 1 value per size bin, estimated on the logit scale:
+#' S(s) = 1 / (1 + exp(-x_s)). 1 value can also be given for all size bins.
+#'
+#' @param size Size-bin midpoints.
+#' @param logit_sel_at_size Selectivity on the logit scale: 1 value per size
+#'   bin, or 1 value for all size bins.
+#' @noRd
+size_specific_selectivity <- function(size, logit_sel_at_size) {
+  if (length(logit_sel_at_size) == 1) {
+    logit_sel_at_size <- logit_sel_at_size[rep(1, length(size))]
+  }
+  if (length(logit_sel_at_size) != length(size)) {
+    cli::cli_abort(c(
+      "x" = "Size-specific selectivity has {.val {length(logit_sel_at_size)}}
+      value{?s} of {.var logit_sel_at_size}.",
+      "i" = "It needs 1 value per size bin ({.val {length(size)}}), or 1 for
+      all size bins.",
+      "i" = "Count the values with {.code dplyr::count(parameters, fleet,
+      label, timing)}."
+    ))
+  }
+  inv_logit(0, 1, logit_sel_at_size)
+}
+
 # Module types, by the `module_type` in the parameter tibble. To add a type,
 # write its function above and add 1 line here.
 selectivity_functions <- list(
@@ -123,6 +158,7 @@ selectivity_functions <- list(
   DoubleLogistic = double_logistic_selectivity,
   AgeSpecific = age_specific_selectivity,
   LengthSpecific = length_specific_selectivity,
+  SizeSpecific = size_specific_selectivity,
   Constant = constant_selectivity
 )
 

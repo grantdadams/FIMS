@@ -11,10 +11,31 @@
 # the parameter tibble and data.
 
 estimate_columns <- c(
-  "module_name", "module_id", "module_type", "label", "type", "type_id",
-  "parameter_id", "fleet", "sex", "year", "age", "length", "input",
-  "estimated", "expected", "observed", "estimation_type", "uncertainty",
-  "distribution", "input_type", "lpdf", "likelihood", "log_sd", "log_like_cv",
+  "module_name",
+  "module_id",
+  "module_type",
+  "label",
+  "type",
+  "type_id",
+  "parameter_id",
+  "fleet",
+  "sex",
+  "year",
+  "age",
+  "length",
+  "size",
+  "input",
+  "estimated",
+  "expected",
+  "observed",
+  "estimation_type",
+  "uncertainty",
+  "distribution",
+  "input_type",
+  "lpdf",
+  "likelihood",
+  "log_sd",
+  "log_like_cv",
   "gradient"
 )
 
@@ -29,17 +50,19 @@ estimate_columns <- c(
 #' @return A tibble with the 25 columns of get_estimates().
 #' @noRd
 estimates_table <- function(input, obj, report, gradient, sdreport) {
+  model_type <- input[["model_data"]][["model_type"]]
   parameter_list <- obj[["env"]][["parList"]](
     par = obj[["env"]][["last.par.best"]]
   )
   values <- assemble_split_parameters(
-    parameter_list, input[["model_data"]][["split_parameters"]]
+    parameter_list,
+    input[["model_data"]][["split_parameters"]]
   )
   model <- model_predictions(parameter_list, input[["model_data"]])
   fleets <- names(input[["model_data"]][["fleets"]])
   population_names <- c(
-    names(population_quantities(model, input[["model_data"]][["model_type"]])),
-    names(sex_quantities(model)[["population"]])
+    names(population_quantities(model, model_type)),
+    names(sex_quantities(model_type, model)[["population"]])
   )
   dplyr::bind_rows(
     parameter_rows(input, obj, gradient, sdreport, values),
@@ -64,7 +87,7 @@ estimates_table <- function(input, obj, report, gradient, sdreport) {
       # from a parameter tibble built by hand.
       year = as.integer(.data[["year"]])
     ) |>
-    dplyr::select(dplyr::all_of(estimate_columns))
+    dplyr::select(dplyr::any_of(estimate_columns))
 }
 
 #' 1 row per parameter value, with its estimate, standard error and gradient
@@ -83,7 +106,8 @@ parameter_rows <- function(input, obj, gradient, sdreport, values) {
     # `rtmb_name` (rows that share a map_group share an element).
     by_name <- function(x, parameter_names) split(unname(x), parameter_names)
     fixed_standard_errors <- by_name(
-      sqrt(diag(sdreport[["cov.fixed"]])), names(sdreport[["par.fixed"]])
+      sqrt(diag(sdreport[["cov.fixed"]])),
+      names(sdreport[["par.fixed"]])
     )
     gradient <- by_name(gradient, names(obj[["par"]]))
     random_standard_errors <- by_name(
@@ -93,18 +117,23 @@ parameter_rows <- function(input, obj, gradient, sdreport, values) {
     # Rows that share 1 estimate get its standard error. Its gradient goes on
     # the first of them only, so gradients are not counted more than once.
     is_first_of_level <- !duplicated(paste(
-      parameter_table[["rtmb_name"]], parameter_table[["rtmb_level"]]
+      parameter_table[["rtmb_name"]],
+      parameter_table[["rtmb_level"]]
     ))
     for (table_row in which(!is.na(parameter_table[["rtmb_level"]]))) {
       name <- parameter_table[["rtmb_name"]][table_row]
       level <- parameter_table[["rtmb_level"]][table_row]
       if (name %in% names(fixed_standard_errors)) {
-        parameter_table[["uncertainty"]][table_row] <- fixed_standard_errors[[name]][level]
+        parameter_table[["uncertainty"]][table_row] <- fixed_standard_errors[[
+          name
+        ]][level]
         if (is_first_of_level[table_row]) {
           parameter_table[["gradient"]][table_row] <- gradient[[name]][level]
         }
       } else if (name %in% names(random_standard_errors)) {
-        parameter_table[["uncertainty"]][table_row] <- random_standard_errors[[name]][level]
+        parameter_table[["uncertainty"]][table_row] <- random_standard_errors[[
+          name
+        ]][level]
       }
     }
   }
@@ -136,7 +165,8 @@ parameter_rows <- function(input, obj, gradient, sdreport, values) {
   uncertainty[is_log] <- estimated[is_log] * uncertainty[is_log]
   if (any(is_logit)) {
     uncertainty[is_logit] <- estimated[is_logit] *
-      (1 - estimated[is_logit] / mean_length_old) * uncertainty[is_logit]
+      (1 - estimated[is_logit] / mean_length_old) *
+      uncertainty[is_logit]
   }
   if (any(is_log_difference)) {
     # L2 = L1 + exp(x). With L1 constant, se(L2) = (L2 - L1) se(x). With L1
@@ -144,14 +174,17 @@ parameter_rows <- function(input, obj, gradient, sdreport, values) {
     # g = (L2 - L1, L1) the gradient of L2 with respect to (x, log L1) and S
     # their covariance. The sdreport has no covariance of a random effect
     # with another parameter, so then se(L2) is NA.
-    is_young <- parameter_table[["module_name"]] %in% "Growth" &
+    is_young <- parameter_table[["module_name"]] %in%
+      "Growth" &
       parameter_table[["original_label"]] %in% "mean_length_young"
     covariance_names <- c(
       parameter_table[["rtmb_name"]][is_log_difference],
       parameter_table[["rtmb_name"]][is_young]
     )
-    if (!parameter_table[["estimation_type"]][is_young] %in%
-      c("fixed_effects", "random_effects")) {
+    if (
+      !parameter_table[["estimation_type"]][is_young] %in%
+        c("fixed_effects", "random_effects")
+    ) {
       uncertainty[is_log_difference] <- length_difference *
         uncertainty[is_log_difference]
     } else if (all(covariance_names %in% names(sdreport[["par.fixed"]]))) {
@@ -169,7 +202,8 @@ parameter_rows <- function(input, obj, gradient, sdreport, values) {
   # (log_q_prior_log_sd, log_q_log_sd), so each row says what it belongs to.
   parameter_table[["label"]] <- dplyr::if_else(
     is.na(parameter_table[["target_label"]]),
-    parameter_table[["original_label"]], parameter_table[["flat_label"]]
+    parameter_table[["original_label"]],
+    parameter_table[["flat_label"]]
   )
   parameter_table[["value"]] <- parameter_table[["original_value"]]
   # A process's own parameter (expected_mean, log_sd or logit_rho) that no
@@ -205,7 +239,9 @@ parameter_rows <- function(input, obj, gradient, sdreport, values) {
       year = .data[["timing"]],
       input = .data[["value"]],
       distribution = dplyr::if_else(
-        .data[["name"]] %in% process_log_sd_names, "normal", NA_character_
+        .data[["name"]] %in% process_log_sd_names,
+        "normal",
+        NA_character_
       )
     )
 }
@@ -220,16 +256,19 @@ parameter_rows <- function(input, obj, gradient, sdreport, values) {
 fill_process_columns <- function(estimates, input, values, population) {
   for (density_entry in input[["model_data"]][["densities"]]) {
     target <- which(estimates[["name"]] %in% density_entry[["target"]])
-    if (density_entry[["distribution_type"]] != "process" ||
-      density_entry[["structure"]] != "iid" ||
-      !all(estimates[["estimation_type"]][target] == "random_effects")) {
+    if (
+      density_entry[["distribution_type"]] != "process" ||
+        density_entry[["structure"]] != "iid" ||
+        !all(estimates[["estimation_type"]][target] == "random_effects")
+    ) {
       next
     }
     inputs <- density_inputs(density_entry, values, population)
     process_values <- as.vector(inputs[["x"]])
     process_mean <- rep_len(as.vector(inputs[["mean"]]), length(process_values))
     log_sd <- rep_len(
-      inputs[["hyperparameters"]][["log_sd"]], length(process_values)
+      inputs[["hyperparameters"]][["log_sd"]],
+      length(process_values)
     )
     # Each value's log density, from the same function the model uses.
     log_density <- purrr::map_dbl(seq_along(process_values), function(i) {
@@ -263,11 +302,21 @@ derived_quantity_rows <- function(input, report, sdreport, population_names) {
   # Not derived quantities, or the growth and age-to-length diagnostics,
   # which are in the report but not in the table.
   skip <- c(
-    "jnll", "nll_components", "observation_lpdf", "log_expected_recruitment",
+    "jnll",
+    "nll_components",
+    "observation_lpdf",
+    "log_expected_recruitment",
     "log_expected_depletion",
-    "age_to_length_conversion", "age_to_length_conversion_derived",
-    "age_to_length_conversion_derived_used", "growth_derived_mean_WAA",
-    "growth_mean_WAA", "growth_mean_LAA", "growth_sd_LAA"
+    "age_to_length_conversion",
+    "age_to_length_conversion_derived",
+    "age_to_length_conversion_derived_used",
+    "age_to_size_conversion",
+    "age_to_size_conversion_derived",
+    "age_to_size_conversion_derived_used",
+    "growth_derived_mean_WAA",
+    "growth_mean_WAA",
+    "growth_mean_LAA",
+    "growth_sd_LAA"
   )
   rows <- list()
   for (name in setdiff(names(report), skip)) {
@@ -297,19 +346,32 @@ derived_quantity_rows <- function(input, report, sdreport, population_names) {
         next
       }
       dimensions <- value_dimensions(
-        quantity, dimension, length(value), model_data, groups[i], sex
+        quantity,
+        dimension,
+        length(value),
+        model_data,
+        groups[i],
+        sex
       )
       index <- n_earlier_values + seq_along(value)
       n_earlier_values <- n_earlier_values + length(value)
       rows[[length(rows) + 1]] <- tibble::tibble(
         module_name = if (is_fleet) "Fleet" else "Population",
-        label = quantity, fleet = groups[i], sex = sex,
-        year = dimensions[["year"]], age = dimensions[["age"]],
+        label = quantity,
+        fleet = groups[i],
+        sex = sex,
+        year = dimensions[["year"]],
+        age = dimensions[["age"]],
         length = dimensions[["length"]],
+        size = dimensions[["size"]],
         # A value that is not finite (for example the log of a catch of 0) is
         # shown as -999, the code for a missing value.
         estimated = dplyr::if_else(is.finite(value), value, -999),
-        uncertainty = if (is.null(standard_errors)) NA_real_ else standard_errors[index],
+        uncertainty = if (is.null(standard_errors)) {
+          NA_real_
+        } else {
+          standard_errors[index]
+        },
         estimation_type = "derived_quantity"
       )
     }
@@ -327,18 +389,27 @@ weight_at_age_rows <- function(input) {
   # The model has 1 population. A surplus production model has no growth.
   population <- model_data[["populations"]][[1]]
   module_types <- population[["module_types"]]
-  if (!utils::hasName(module_types, "growth") ||
-    !identical(module_types[["growth"]], "EWAA")) {
+  if (
+    !utils::hasName(module_types, "growth") ||
+      !identical(module_types[["growth"]], "EWAA")
+  ) {
     return(NULL)
   }
   weight_at_age <- population[["growth_inputs"]][["weight_at_age"]]
   dimensions <- value_dimensions(
-    "weight_at_age", "year_age", length(weight_at_age), model_data
+    "weight_at_age",
+    "year_age",
+    length(weight_at_age),
+    model_data
   )
   weights <- flatten_by_year(weight_at_age)
   tibble::tibble(
-    module_name = "Growth", module_type = "EWAA", label = "weight_at_age",
-    type = "vector", year = dimensions[["year"]], age = dimensions[["age"]],
+    module_name = "Growth",
+    module_type = "EWAA",
+    label = "weight_at_age",
+    type = "vector",
+    year = dimensions[["year"]],
+    age = dimensions[["age"]],
     input = weights,
     estimated = weights,
     estimation_type = "constant"
@@ -363,16 +434,30 @@ weight_at_age_rows <- function(input) {
 #'   value per value of the quantity, or NA when it is not by age or by length
 #'   bin.
 #' @noRd
-value_dimensions <- function(name, dimension, n_values, model_data,
-                             fleet = NA, sex = NA) {
+value_dimensions <- function(
+  name,
+  dimension,
+  n_values,
+  model_data,
+  fleet = NA,
+  sex = NA
+) {
   # A surplus production model has no ages.
   ages <- if (utils::hasName(model_data, "ages")) model_data[["ages"]]
-  if (identical(model_data[["model_type"]], "CatchAtLength") &&
-    dimension == "year_age") {
+  if (
+    identical(model_data[["model_type"]], "CatchAtLength") &&
+      dimension == "year_age"
+  ) {
     dimension <- "year_length"
   }
+  if (
+    identical(model_data[["model_type"]], "GMACS") &&
+      dimension == "year_age"
+  ) {
+    dimension <- "year_size"
+  }
   if (dimension == "na") {
-    return(list(year = NA, age = NA, length = NA))
+    return(list(year = NA, age = NA, length = NA, size = NA))
   }
   if (dimension == "growth_increment") {
     population <- model_data[["populations"]][[1]]
@@ -382,11 +467,21 @@ value_dimensions <- function(name, dimension, n_values, model_data,
       sex_index <- if (is.na(sex)) 1 else match(sex, population[["sexes"]])
       growth_inputs <- growth_inputs[[sex_index]]
     }
-    premolt_lengths <- growth_inputs[["observed_premolt_lengths"]]
+    if (identical(model_data[["model_type"]], "GMACS")) {
+      sex_index <- if (is.na(sex)) 1 else match(sex, population[["sexes"]])
+      growth_inputs <- growth_inputs[[sex_index]]
+    }
+    premolt_length <- rep(NA_real_, n_values);
+    if (identical(model_data[["model_type"]], "CatchAtLength"))
+      premolt_lengths <- growth_inputs[["observed_premolt_lengths"]];
+    premolt_sizes <- rep(NA_real_, n_values);
+    if (identical(model_data[["model_type"]], "GMACS"))
+      premolt_sizes   <- growth_inputs[["observed_premolt_sizes"]];
     return(list(
       year = rep(NA_real_, n_values),
       age = rep(NA_real_, n_values),
-      length = premolt_lengths
+      length = premolt_lengths,
+      sizes = premolt_sizes
     ))
   }
   # The model data number years from 1, the first model year.
@@ -402,13 +497,19 @@ value_dimensions <- function(name, dimension, n_values, model_data,
   }
   # Values by year are flattened by year, with 1 column per age, 1 per length
   # bin, or 1 for a quantity by year only.
-  columns <- switch(dimension,
+  columns <- switch(
+    dimension,
     year = NA,
     year_age = ages,
     year_length = if (is.na(fleet)) {
       model_data[["lengths"]]
     } else {
       model_data[["fleets"]][[fleet]][["length_bins"]]
+    },
+    year_size = if (is.na(fleet)) {
+      model_data[["sizes"]]
+    } else {
+      model_data[["fleets"]][[fleet]][["size_bins"]]
     }
   )
   n_years <- n_values / length(columns)
@@ -426,7 +527,8 @@ value_dimensions <- function(name, dimension, n_values, model_data,
   list(
     year = rep(first_year + seq_len(n_years) - 1L, each = length(columns)),
     age = if (dimension == "year_age") rep(ages, n_years) else NA,
-    length = if (dimension == "year_length") rep(columns, n_years) else NA
+    length = if (dimension == "year_length") rep(columns, n_years) else NA,
+    size = if (dimension == "year_size") rep(columns, n_years) else NA
   )
 }
 
@@ -443,7 +545,12 @@ estimate_row_for_link <- c(
   lengthcomp_retained_proportion = "lengthcomp_retained_expected",
   lengthcomp_discarded_proportion = "lengthcomp_discarded_expected",
   lengthcomp_immature_proportion = "lengthcomp_immature_expected",
-  lengthcomp_mature_proportion = "lengthcomp_mature_expected"
+  lengthcomp_mature_proportion = "lengthcomp_mature_expected",
+  sizecomp_proportion = "sizecomp_expected",
+  sizecomp_retained_proportion = "sizecomp_retained_expected",
+  sizecomp_discarded_proportion = "sizecomp_discarded_expected",
+  sizecomp_immature_proportion = "sizecomp_immature_expected",
+  sizecomp_mature_proportion = "sizecomp_mature_expected"
 )
 
 #' Add observations and likelihood values to the derived-quantity rows
@@ -457,8 +564,12 @@ estimate_row_for_link <- c(
 fill_data_columns <- function(estimates, input, report, values) {
   estimates <- dplyr::mutate(
     estimates,
-    expected = NA_real_, observed = NA_real_, lpdf = NA_real_,
-    likelihood = NA_real_, log_sd = NA_real_, input_type = NA_character_,
+    expected = NA_real_,
+    observed = NA_real_,
+    lpdf = NA_real_,
+    likelihood = NA_real_,
+    log_sd = NA_real_,
+    input_type = NA_character_,
     log_like_cv = NA_real_
   )
   observation_lpdf <- report[["observation_lpdf"]]
@@ -466,7 +577,7 @@ fill_data_columns <- function(estimates, input, report, values) {
   for (component in input[["model_data"]][["likelihoods"]]) {
     observed <- flatten_by_year(component[["observed"]])
     # The multinomial and the robust normal skip a row (a year, or a year and
-    # length bin) with any missing bin (multinomial_lpmf() and
+    # length/size bin) with any missing bin (multinomial_lpmf() and
     # robust_normal_multinomial_lpdf()), so no bin of that row is data.
     skips_rows_with_missing_bin <- component[["family"]] %in%
       c("dmultinom", "robust_normal_multinomial")
@@ -492,11 +603,14 @@ fill_data_columns <- function(estimates, input, report, values) {
     } else {
       NA_character_
     }
-    is_series <- estimates[["fleet"]] %in% component[["fleet"]] &
+    is_series <- estimates[["fleet"]] %in%
+      component[["fleet"]] &
       estimates[["sex"]] %in% component_sex
     target <- which(estimates[["label"]] == row_label & is_series)
     link_rows <- which(estimates[["label"]] == link & is_series)
-    if (length(target) != n_observations || length(link_rows) != n_observations) {
+    if (
+      length(target) != n_observations || length(link_rows) != n_observations
+    ) {
       cli::cli_abort(c(
         "x" = "There are {.val {length(target)}} {.val {row_label}} rows for
         {.val {component[['fleet']]}}, but {.val {n_observations}}
@@ -515,7 +629,8 @@ fill_data_columns <- function(estimates, input, report, values) {
     family_values <- family_parameters(component, values)
     if (utils::hasName(family_values, "log_sd")) {
       estimates[["log_sd"]][target] <- rep_len(
-        family_values[["log_sd"]], n_observations
+        family_values[["log_sd"]],
+        n_observations
       )
     }
     estimates[["distribution"]][target] <-
@@ -527,9 +642,16 @@ fill_data_columns <- function(estimates, input, report, values) {
   # every year of a fleet without that data type. The proportions are kept
   # because they are predictions.
   composition_counts <- c(
-    "agecomp_expected", "lengthcomp_expected", "lengthcomp_retained_expected",
-    "lengthcomp_discarded_expected", "lengthcomp_immature_expected",
-    "lengthcomp_mature_expected"
+    "agecomp_expected",
+    "lengthcomp_expected",
+    "lengthcomp_retained_expected",
+    "lengthcomp_discarded_expected",
+    "lengthcomp_immature_expected",
+    "lengthcomp_mature_expected",
+    "sizecomp_retained_expected",
+    "sizehcomp_discarded_expected",
+    "sizecomp_immature_expected",
+    "sizeomp_mature_expected"
   )
   is_count_without_data <- is.na(estimates[["observed"]]) &
     estimates[["label"]] %in% composition_counts

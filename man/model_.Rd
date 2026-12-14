@@ -20,6 +20,9 @@
 \alias{model_length_comp}
 \alias{model_length_comp,FIMSFrame-method}
 \alias{model_length_comp,data.frame-method}
+\alias{model_size_comp}
+\alias{model_size_comp,FIMSFrame-method}
+\alias{model_size_comp,data.frame-method}
 \alias{model_weight_at_age}
 \alias{model_weight_at_age,FIMSFrame-method}
 \alias{model_weight_at_age,data.frame-method}
@@ -32,6 +35,12 @@
 \alias{model_terminal_molt_probability_at_length}
 \alias{model_terminal_molt_probability_at_length,FIMSFrame-method}
 \alias{model_terminal_molt_probability_at_length,data.frame-method}
+\alias{model_weight_at_size}
+\alias{model_weight_at_size,FIMSFrame-method}
+\alias{model_weight_at_size,data.frame-method}
+\alias{model_terminal_molt_probability_at_size}
+\alias{model_terminal_molt_probability_at_size,FIMSFrame-method}
+\alias{model_terminal_molt_probability_at_size,data.frame-method}
 \alias{model_growth_increment}
 \alias{model_growth_increment,FIMSFrame-method}
 \alias{model_growth_increment,data.frame-method}
@@ -73,6 +82,12 @@ model_length_comp(x, fleet)
 
 \S4method{model_length_comp}{data.frame}(x, fleet)
 
+model_size_comp(x, fleet)
+
+\S4method{model_size_comp}{FIMSFrame}(x, fleet)
+
+\S4method{model_size_comp}{data.frame}(x, fleet)
+
 model_weight_at_age(x, fleet = NA_character_)
 
 \S4method{model_weight_at_age}{FIMSFrame}(x, fleet = NA_character_)
@@ -96,6 +111,18 @@ model_terminal_molt_probability_at_length(x)
 \S4method{model_terminal_molt_probability_at_length}{FIMSFrame}(x)
 
 \S4method{model_terminal_molt_probability_at_length}{data.frame}(x)
+
+model_weight_at_size(x, maturity = NULL)
+
+\S4method{model_weight_at_size}{FIMSFrame}(x, maturity = NULL)
+
+\S4method{model_weight_at_size}{data.frame}(x, maturity = NULL)
+
+model_terminal_molt_probability_at_size(x)
+
+\S4method{model_terminal_molt_probability_at_size}{FIMSFrame}(x)
+
+\S4method{model_terminal_molt_probability_at_size}{data.frame}(x)
 
 model_growth_increment(x)
 
@@ -180,6 +207,25 @@ Returns a numeric vector of empirical weight at length (type
 Returns a numeric vector of terminal molt probabilities at length (type
 \code{"terminal_molt_probability_at_length"}), ordered by year (including the
 year after the last model year) and length bin.
+}
+
+\subsection{\code{model_size_comp()}}{
+
+Returns a numeric vector of size-composition data (type \code{"size_comp"})
+for the specified fleet(s).
+}
+
+\subsection{\code{model_weight_at_size()}}{
+
+Returns a numeric vector of empirical weight at size (type
+\code{"weight_at_size"}), ordered by maturity stage, then size bin.
+}
+
+\subsection{\code{model_terminal_molt_probability_at_size()}}{
+
+Returns a numeric vector of terminal molt probabilities at size (type
+\code{"terminal_molt_probability_at_size"}), ordered by year (including the
+year after the last model year) and size bin.
 }
 
 \subsection{\code{model_growth_increment()}}{

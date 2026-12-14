@@ -37,8 +37,10 @@ call_module <- function(functions, module_type, ..., parameters = list()) {
     logical(1)
   )
   required_names <- parameter_names[!has_default]
-  if (!all(required_names %in% names(parameters)) ||
-    !all(names(parameters) %in% parameter_names)) {
+  if (
+    !all(required_names %in% names(parameters)) ||
+      !all(names(parameters) %in% parameter_names)
+  ) {
     given <- if (length(parameters) == 0) {
       "no labels"
     } else {
@@ -92,14 +94,25 @@ call_module <- function(functions, module_type, ..., parameters = list()) {
 #' @param n_years Number of model years.
 #' @return Matrix, years by ages.
 #' @noRd
-evaluate_by_year <- function(functions, module_type, ages, parameters,
-                             n_years) {
+evaluate_by_year <- function(
+  functions,
+  module_type,
+  ages,
+  parameters,
+  n_years
+) {
   # RTMB: lets `x[i, ] <- value` store AD values in a plain matrix.
   "[<-" <- RTMB::ADoverload("[<-")
   module_function <- functions[[module_type]]
-  grid_name <- if (!is.null(module_function) &&
-    "length" %in% names(formals(module_function))) {
+  module_inputs <- if (is.null(module_function)) {
+    character(0)
+  } else {
+    names(formals(module_function))
+  }
+  grid_name <- if ("length" %in% module_inputs) {
     "length"
+  } else if ("size" %in% module_inputs) {
+    "size"
   } else {
     "age"
   }
@@ -162,10 +175,17 @@ can_vary_by_year <- function(label, module_name, model_type) {
   module_name != "Growth" &
     !(module_name == "Depletion" & !label %in% c("log_depletion", "log_sd")) &
     !(label == "proportion_female" & model_type != "CatchAtLength") &
-    !label %in% c(
-      "log_rzero", "logit_steep", "log_init_naa",
-      "log_init_nal_immature", "log_init_nal_mature",
-      "log_recruit_alpha", "log_recruit_beta", "max_recruit_length_bin",
-      "discard_mortality", "spawning_biomass_weight"
-    )
+    !label %in%
+      c(
+        "log_rzero",
+        "logit_steep",
+        "log_init_naa",
+        "log_init_nal_immature",
+        "log_init_nal_mature",
+        "log_recruit_alpha",
+        "log_recruit_beta",
+        "max_recruit_length_bin",
+        "discard_mortality",
+        "spawning_biomass_weight"
+      )
 }

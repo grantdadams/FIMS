@@ -7,7 +7,8 @@
 setup_default_Retention(
   data,
   fleet,
-  module_type = c("Logistic", "DoubleLogistic", "LengthSpecific", "Constant")
+  module_type = c("Logistic", "DoubleLogistic", "LengthSpecific", "SizeSpecific",
+    "Constant")
 )
 }
 \arguments{
@@ -18,9 +19,9 @@ your long input data.}
 parameters are being created.}
 
 \item{module_type}{A string specifying the desired form of retention:
-\code{"Logistic"} (the default), \code{"DoubleLogistic"}, \code{"LengthSpecific"}, or
-\code{"Constant"} (the same proportion retained at every length, such as 0
-for a sex that is never kept).}
+\code{"Logistic"} (the default), \code{"DoubleLogistic"}, \code{"LengthSpecific"},
+\code{"SizeSpecific"}, or \code{"Constant"} (the same proportion retained at every
+length or size, such as 0 for a sex that is never kept).}
 }
 \value{
 A tibble containing the default retention parameters.

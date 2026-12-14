@@ -50,12 +50,16 @@ initialize_parameters <- function(parameters) {
     # data, whatever its estimation type. Any other row with no estimation
     # type is a constant.
     dplyr::filter(
-      !(.data[["module_name"]] %in% "Growth" &
+      !(.data[["module_name"]] %in%
+        "Growth" &
         .data[["label"]] == "weight_at_age")
     ) |>
-    dplyr::mutate(estimation_type = dplyr::coalesce(
-      .data[["estimation_type"]], "constant"
-    ))
+    dplyr::mutate(
+      estimation_type = dplyr::coalesce(
+        .data[["estimation_type"]],
+        "constant"
+      )
+    )
   check_finite_values(parameter_table)
   parameter_table <- parameter_table |>
     growth_to_working_scale() |>
@@ -68,7 +72,7 @@ initialize_parameters <- function(parameters) {
   parameter_table <- parameter_table |>
     dplyr::arrange(
       factor(.data[["name"]], levels = unique(.data[["name"]])),
-      .data[["timing"]], .data[["age"]], .data[["length"]]
+      dplyr::across(dplyr::any_of(c("timing", "age", "length", "size")))
     )
 
   model_parameters <- list()
@@ -106,7 +110,8 @@ initialize_parameters <- function(parameters) {
     if (is_split) {
       splits[[name]] <- list(
         length = length(value),
-        random = position[is_random], fixed = position[!is_random],
+        random = position[is_random],
+        fixed = position[!is_random],
         dim = dim(value)
       )
     }
@@ -121,7 +126,8 @@ initialize_parameters <- function(parameters) {
     for (part in parts) {
       part_rows <- part[["rows"]]
       map_level <- map_levels(
-        estimation_type[part_rows] != "constant", rows[["map_group"]][part_rows]
+        estimation_type[part_rows] != "constant",
+        rows[["map_group"]][part_rows]
       )
       if (length(parts) == 1) {
         # Values and map in the parameter's own order (by column).
@@ -143,8 +149,11 @@ initialize_parameters <- function(parameters) {
     }
   }
   list(
-    parameters = model_parameters, map = map, random = random,
-    splits = splits, parameter_table = parameter_table
+    parameters = model_parameters,
+    map = map,
+    random = random,
+    splits = splits,
+    parameter_table = parameter_table
   )
 }
 
@@ -163,11 +172,14 @@ flat_label <- function(parameters) {
   dplyr::case_when(
     is.na(parameters[["target_label"]]) ~ parameters[["label"]],
     parameters[["distribution_type"]] %in% "prior" ~ paste(
-      parameters[["target_label"]], "prior", parameters[["label"]],
+      parameters[["target_label"]],
+      "prior",
+      parameters[["label"]],
       sep = "_"
     ),
     .default = paste(
-      parameters[["target_label"]], parameters[["label"]],
+      parameters[["target_label"]],
+      parameters[["label"]],
       sep = "_"
     )
   )
@@ -188,13 +200,17 @@ parameter_name <- function(parameters) {
   name <- dplyr::if_else(
     is.na(parameters[["fleet"]]),
     paste(parameters[["module_name"]], parameters[["flat_label"]], sep = "."),
-    paste(parameters[["module_name"]], parameters[["fleet"]],
+    paste(
+      parameters[["module_name"]],
+      parameters[["fleet"]],
       parameters[["flat_label"]],
       sep = "."
     )
   )
   dplyr::if_else(
-    is.na(parameters[["sex"]]), name, paste0(name, "@", parameters[["sex"]])
+    is.na(parameters[["sex"]]),
+    name,
+    paste0(name, "@", parameters[["sex"]])
   )
 }
 
@@ -208,8 +224,10 @@ parameter_name <- function(parameters) {
 add_process_columns <- function(parameters) {
   defaults <- list(
     length = NA_real_,
-    map_group = NA_integer_, target_label = NA_character_,
-    re_structure = NA_character_, prior_transform = NA_character_,
+    map_group = NA_integer_,
+    target_label = NA_character_,
+    re_structure = NA_character_,
+    prior_transform = NA_character_,
     sex = NA_character_
   )
   for (column in names(defaults)) {
@@ -266,7 +284,9 @@ value_position <- function(rows, value) {
     return(seq_len(nrow(rows)))
   }
   row_number_in_matrix <- matrix(
-    seq_len(nrow(rows)), nrow(value), ncol(value),
+    seq_len(nrow(rows)),
+    nrow(value),
+    ncol(value),
     byrow = TRUE
   )
   match(seq_len(nrow(rows)), as.vector(row_number_in_matrix))
@@ -277,7 +297,8 @@ value_position <- function(rows, value) {
 #' @noRd
 map_levels <- function(is_estimated, map_group) {
   key <- dplyr::if_else(
-    is.na(map_group), paste0("own_", seq_along(map_group)),
+    is.na(map_group),
+    paste0("own_", seq_along(map_group)),
     paste0("group_", map_group)
   )
   key[!is_estimated] <- NA
@@ -295,7 +316,9 @@ check_finite_values <- function(parameter_table) {
     labels <- dplyr::if_else(
       is.na(not_finite[["fleet"]]),
       paste(not_finite[["module_name"]], not_finite[["label"]], sep = "."),
-      paste(not_finite[["module_name"]], not_finite[["fleet"]],
+      paste(
+        not_finite[["module_name"]],
+        not_finite[["fleet"]],
         not_finite[["label"]],
         sep = "."
       )
@@ -319,10 +342,12 @@ check_finite_values <- function(parameter_table) {
 #' year.
 #' @noRd
 check_unique_rows <- function(parameter_table) {
+  value_columns <- intersect(
+    c("name", "timing", "age", "length", "size"),
+    names(parameter_table)
+  )
   repeated <- parameter_table |>
-    dplyr::count(
-      .data[["name"]], .data[["timing"]], .data[["age"]], .data[["length"]]
-    ) |>
+    dplyr::count(dplyr::across(dplyr::all_of(value_columns))) |>
     dplyr::filter(.data[["n"]] > 1) |>
     dplyr::pull(.data[["name"]]) |>
     unique()
@@ -333,8 +358,15 @@ check_unique_rows <- function(parameter_table) {
     } else {
       paste0("fleet == \"", first[["fleet"]], "\"")
     }
-    has_length <- !is.na(first[["length"]])
-    dimension_label <- if (has_length) "length" else "age"
+    dimension_label <- if (
+      "length" %in% names(first) && !is.na(first[["length"]])
+    ) {
+      "length"
+    } else if ("size" %in% names(first) && !is.na(first[["size"]])) {
+      "size"
+    } else {
+      "age"
+    }
     cli::cli_abort(c(
       "x" = "{.val {repeated}} {?has/have} more than 1 row with the same
       {.var timing} and {.var {dimension_label}}.",
@@ -471,23 +503,30 @@ growth_to_working_scale <- function(parameters) {
   is_logit <- parameters[["working_scale"]] %in% "logit"
   if (any(is_logit)) {
     # Logit bounded by 0 and L2, so L1 stays below L2: log(L1 / (L2 - L1)).
-    mean_length_old <- growth_rows[["value"]][growth_rows[["label"]] == "mean_length_old"]
+    mean_length_old <- growth_rows[["value"]][
+      growth_rows[["label"]] == "mean_length_old"
+    ]
     parameters[["value"]][is_logit] <- logit(
-      0, mean_length_old, parameters[["value"]][is_logit]
+      0,
+      mean_length_old,
+      parameters[["value"]][is_logit]
     )
   }
   is_log_difference <- parameters[["working_scale"]] %in% "log_difference"
   if (any(is_log_difference)) {
     # An estimated L2 is L1 plus a positive difference, log(L2 - L1), so L2
     # stays above L1. initialize_fims() has checked that L2 > L1.
-    mean_length_young <- growth_rows[["value"]][growth_rows[["label"]] == "mean_length_young"]
+    mean_length_young <- growth_rows[["value"]][
+      growth_rows[["label"]] == "mean_length_young"
+    ]
     parameters[["value"]][is_log_difference] <- log(
       parameters[["value"]][is_log_difference] - mean_length_young
     )
   }
   is_transformed <- !is.na(parameters[["working_scale"]])
   parameters[["label"]][is_transformed] <- paste0(
-    parameters[["working_scale"]][is_transformed], "_",
+    parameters[["working_scale"]][is_transformed],
+    "_",
     parameters[["label"]][is_transformed]
   )
   is_reference_age <- is_growth & grepl("^reference_age", parameters[["label"]])
@@ -568,7 +607,11 @@ assemble_split_parameters <- function(parameters, splits) {
     whole[split_info[["random"]]] <- parameters[[paste0(name, "|random")]]
     whole[split_info[["fixed"]]] <- parameters[[paste0(name, "|fixed")]]
     if (!is.null(split_info[["dim"]])) {
-      whole <- RTMB::matrix(whole, split_info[["dim"]][1], split_info[["dim"]][2])
+      whole <- RTMB::matrix(
+        whole,
+        split_info[["dim"]][1],
+        split_info[["dim"]][2]
+      )
     }
     parameters[[paste0(name, "|random")]] <- NULL
     parameters[[paste0(name, "|fixed")]] <- NULL

@@ -58,6 +58,8 @@ methods::setClass(
     n_ages = "integer",
     lengths = "numeric",
     n_lengths = "integer",
+    sizes = "numeric",
+    n_sizes = "integer",
     start_year = "integer",
     end_year = "integer"
   )
@@ -82,8 +84,8 @@ NULL
 #' @return
 #' [get_data()] returns a data frame of the class `tbl_df` containing data for
 #' a FIMS model in a long format. The tibble will potentially have the
-#' following columns depending if it fits to ages and lengths or just one of
-#' them:
+#' following columns depending if it fits to ages and lengths or sizes,
+#' or just one of them:
 #' `r glue::glue_collapse(colnames(data_big), sep = ", ", last = ", and ")`.
 #' @export
 #' @rdname get_FIMSFrame
@@ -267,6 +269,63 @@ methods::setMethod(
   function(x) FIMSFrame(x)@n_lengths
 )
 
+#' @return
+#' [get_lengths()] returns a vector of the lower edges of the fleet length bins
+#' used in the model. Population length bins are not included.
+#' @export
+#' @rdname get_FIMSFrame
+#' @keywords FIMSFrame
+methods::setGeneric("get_lengths", function(x) standardGeneric("get_lengths"))
+#' @rdname get_FIMSFrame
+#' @keywords FIMSFrame
+methods::setMethod("get_lengths", "FIMSFrame", function(x) x@lengths)
+#' @rdname get_FIMSFrame
+#' @keywords FIMSFrame
+methods::setMethod(
+  "get_lengths",
+  "data.frame",
+  function(x) FIMSFrame(x)@lengths
+)
+
+#' @return
+#' [get_sizes()] returns a vector of the lower edges of the fleet size bins
+#' used in the model. Population size bins are not included.
+#' @export
+#' @rdname get_FIMSFrame
+#' @keywords FIMSFrame
+methods::setGeneric("get_sizes", function(x) standardGeneric("get_sizes"))
+#' @rdname get_FIMSFrame
+#' @keywords FIMSFrame
+methods::setMethod("get_sizes", "FIMSFrame", function(x) x@sizes)
+#' @rdname get_FIMSFrame
+#' @keywords FIMSFrame
+methods::setMethod(
+  "get_sizes",
+  "data.frame",
+  function(x) FIMSFrame(x)@sizes
+)
+
+#' @return
+#' [get_n_sizes()] returns an integer specifying the number of fleet size
+#' bins used in the model.
+#' @export
+#' @rdname get_FIMSFrame
+#' @keywords FIMSFrame
+methods::setGeneric(
+  "get_n_sizes",
+  function(x) standardGeneric("get_n_sizes")
+)
+#' @rdname get_FIMSFrame
+#' @keywords FIMSFrame
+methods::setMethod("get_n_sizes", "FIMSFrame", function(x) x@n_sizes)
+#' @rdname get_FIMSFrame
+#' @keywords FIMSFrame
+methods::setMethod(
+  "get_n_sizes",
+  "data.frame",
+  function(x) FIMSFrame(x)@n_sizes
+)
+
 #' Get a vector of data to be passed to a FIMS module from a FIMSFrame object
 #'
 #' There is an accessor function for each data type needed to run a FIMS model.
@@ -330,6 +389,19 @@ NULL
 #' Returns a numeric vector of terminal molt probabilities at length (type
 #' `"terminal_molt_probability_at_length"`), ordered by year (including the
 #' year after the last model year) and length bin.
+#'
+#' ## `model_size_comp()`
+#' Returns a numeric vector of size-composition data (type `"size_comp"`)
+#' for the specified fleet(s).
+#'
+#' ## `model_weight_at_size()`
+#' Returns a numeric vector of empirical weight at size (type
+#' `"weight_at_size"`), ordered by maturity stage, then size bin.
+#'
+#' ## `model_terminal_molt_probability_at_size()`
+#' Returns a numeric vector of terminal molt probabilities at size (type
+#' `"terminal_molt_probability_at_size"`), ordered by year (including the
+#' year after the last model year) and size bin.
 #'
 #' ## `model_growth_increment()`
 #' Returns a numeric vector of observed molt increments (type
@@ -572,6 +644,50 @@ methods::setMethod(
 #' @rdname model_
 #' @keywords FIMSFrame
 methods::setGeneric(
+  "model_size_comp",
+  function(x, fleet) standardGeneric("model_size_comp")
+)
+#' @rdname model_
+#' @keywords FIMSFrame
+methods::setMethod(
+  "model_size_comp",
+  "FIMSFrame",
+  function(x, fleet) {
+    dplyr::filter(
+      .data = x@data,
+      .data[["type"]] == "size_comp",
+      .data[["fleet"]] %in% .env$fleet
+    ) |>
+      dplyr::mutate(
+        sample_size = ifelse(
+          .data$observed == -999,
+          1,
+          unlist(
+            parse_data_distribution(.data$uncertainty)$size,
+            use.names = FALSE
+          )
+        ),
+        probabilities = ifelse(
+          .data$unit == "number",
+          .data$observed,
+          .data$observed * .data$sample_size
+        )
+      ) |>
+      dplyr::pull(.data[["probabilities"]])
+  }
+)
+#' @rdname model_
+#' @keywords FIMSFrame
+methods::setMethod(
+  "model_size_comp",
+  "data.frame",
+  function(x, fleet) model_size_comp(FIMSFrame(x), fleet)
+)
+
+#' @export
+#' @rdname model_
+#' @keywords FIMSFrame
+methods::setGeneric(
   "model_weight_at_age",
   function(x, fleet = NA_character_) standardGeneric("model_weight_at_age")
 )
@@ -773,6 +889,72 @@ methods::setMethod(
   "data.frame",
   function(x) {
     model_terminal_molt_probability_at_length(FIMSFrame(x))
+  }
+)
+
+#' @export
+#' @rdname model_
+#' @keywords FIMSFrame
+methods::setGeneric(
+  "model_weight_at_size",
+  function(x, maturity = NULL) standardGeneric("model_weight_at_size")
+)
+#' @rdname model_
+#' @keywords FIMSFrame
+methods::setMethod(
+  "model_weight_at_size",
+  "FIMSFrame",
+  function(x, maturity = NULL) {
+    rows <- dplyr::filter(.data = x@data, .data[["type"]] == "weight_at_size")
+    if (!is.null(maturity) && "maturity" %in% colnames(rows)) {
+      rows <- dplyr::filter(rows, .data[["maturity"]] %in% .env[["maturity"]])
+    }
+    if ("maturity" %in% colnames(rows)) {
+      rows <- dplyr::arrange(rows, .data[["maturity"]], .data[["size"]])
+    } else {
+      rows <- dplyr::arrange(rows, .data[["size"]])
+    }
+    dplyr::pull(rows, .data[["observed"]])
+  }
+)
+#' @rdname model_
+#' @keywords FIMSFrame
+methods::setMethod(
+  "model_weight_at_size",
+  "data.frame",
+  function(x, maturity = NULL) {
+    model_weight_at_size(FIMSFrame(x), maturity)
+  }
+)
+
+#' @export
+#' @rdname model_
+#' @keywords FIMSFrame
+methods::setGeneric(
+  "model_terminal_molt_probability_at_size",
+  function(x) standardGeneric("model_terminal_molt_probability_at_size")
+)
+#' @rdname model_
+#' @keywords FIMSFrame
+methods::setMethod(
+  "model_terminal_molt_probability_at_size",
+  "FIMSFrame",
+  function(x) {
+    dplyr::filter(
+      .data = x@data,
+      .data[["type"]] == "terminal_molt_probability_at_size"
+    ) |>
+      dplyr::arrange(.data[["timing"]], .data[["size"]]) |>
+      dplyr::pull(.data[["observed"]])
+  }
+)
+#' @rdname model_
+#' @keywords FIMSFrame
+methods::setMethod(
+  "model_terminal_molt_probability_at_size",
+  "data.frame",
+  function(x) {
+    model_terminal_molt_probability_at_size(FIMSFrame(x))
   }
 )
 
@@ -992,14 +1174,15 @@ validate_data_colnames <- function(data) {
   if (!"unit" %in% the_column_names) {
     errors <- c(errors, "data must contain 'unit'")
   }
-  if (!any(c("age", "length") %in% the_column_names)) {
-    errors <- c(errors, "data must contain 'ages' and/or 'lengths'")
+  if (!any(c("age", "length", "size") %in% the_column_names)) {
+    errors <- c(errors, "data must contain 'ages' and/or 'lengths' or 'sizes'")
   }
   return(errors)
 }
 
-# The uncertainty column is optional. For catch, index, age-composition, and
-# length-composition rows it must hold the distribution formula that the data
+# The uncertainty column is optional. For catch, index, age-composition,
+# length-composition, and size composition rows,
+# it must hold the distribution formula that the data
 # are fit to. A numeric column is easy to create by accident and would
 # otherwise only fail when the model is initialized.
 validate_uncertainty <- function(data) {
@@ -1007,7 +1190,7 @@ validate_uncertainty <- function(data) {
     return(invisible(TRUE))
   }
   distribution_rows <- data[["type"]] %in%
-    c("catch", "index", "age_comp", "length_comp")
+    c("catch", "index", "age_comp", "length_comp", "size_comp")
   supplied <- data[["uncertainty"]][distribution_rows]
   supplied <- supplied[!is.na(supplied)]
   if (length(supplied) == 0) {
@@ -1131,7 +1314,7 @@ validate_dimension_of_conversion <- function(data, n_groups, n_timings) {
 validate_fleets_have_observations <- function(data) {
   observation_types <- c(
     "age_comp", "catch", "catch_discarded", "catch_retained",
-    "index", "length_comp"
+    "index", "length_comp", "size_comp"
   )
   observed_fleets <- data |>
     dplyr::filter(.data[["type"]] %in% observation_types) |>
@@ -1983,6 +2166,47 @@ validate_weight_at_length <- function(data, lengths) {
   invisible(TRUE)
 }
 
+validate_weight_at_size <- function(data, sizes) {
+  weight_data <- dplyr::filter(data, .data[["type"]] == "weight_at_size")
+  if (NROW(weight_data) == 0) {
+    return(invisible(TRUE))
+  }
+  invalid_weights <- weight_data[["observed"]][
+    !is.finite(weight_data[["observed"]]) | weight_data[["observed"]] <= 0
+  ]
+  if (length(invalid_weights) > 0) {
+    cli::cli_abort(c(
+      "x" = "{.var weight_at_size} has values that are missing or not
+      positive: {.val {unique(invalid_weights)}}.",
+      "i" = "Weight at size is used to calculate biomass and catch weight, so
+      every row needs a positive weight.",
+      "i" = "Find the rows with {.code dplyr::filter(data,
+      type == \"weight_at_size\", !is.finite(observed) | observed <= 0)}."
+    ))
+  }
+  # 1 set of rows per maturity stage, and per sex in a model with 2 sexes.
+  group_columns <- intersect(c("sex", "maturity"), colnames(weight_data))
+  weight_groups <- if (length(group_columns) == 0) {
+    list(weight_data)
+  } else {
+    dplyr::group_split(weight_data, dplyr::across(dplyr::all_of(group_columns)))
+  }
+  for (group_rows in weight_groups) {
+    if (nrow(group_rows) != length(sizes) ||
+      !setequal(group_rows[["size"]], sizes)) {
+      cli::cli_abort(c(
+        "x" = "{.var weight_at_size} does not have 1 row for each model
+        size bin ({.val {length(sizes)}} bins).",
+        "i" = "Give 1 {.var weight_at_size} row per size bin for each
+        maturity stage, and for each sex in a model with 2 sexes.",
+        "i" = "Count the rows with {.code dplyr::count(dplyr::filter(data,
+        type == \"weight_at_size\"), sex, maturity)}."
+      ))
+    }
+  }
+  invisible(TRUE)
+}
+
 validate_terminal_molt_probability_at_length <- function(data, lengths, years) {
   molt_data <- dplyr::filter(
     data,
@@ -2038,6 +2262,67 @@ validate_terminal_molt_probability_at_length <- function(data, lengths, years) {
         {.val {max(years)}}, for each sex in a model with 2 sexes.",
         "i" = "Count the rows with {.code dplyr::count(dplyr::filter(data,
         type == \"terminal_molt_probability_at_length\"), sex, timing)}."
+      ))
+    }
+  }
+  invisible(TRUE)
+}
+
+validate_terminal_molt_probability_at_size <- function(data, sizes, years) {
+  molt_data <- dplyr::filter(
+    data,
+    .data[["type"]] == "terminal_molt_probability_at_size"
+  )
+  if (NROW(molt_data) == 0) {
+    return(invisible(TRUE))
+  }
+  invalid_values <- molt_data[["observed"]][
+    !is.finite(molt_data[["observed"]]) |
+      molt_data[["observed"]] < 0 |
+      molt_data[["observed"]] > 1
+  ]
+  if (length(invalid_values) > 0) {
+    cli::cli_abort(c(
+      "x" = "{.var terminal_molt_probability_at_size} has values outside
+      [0, 1]: {.val {unique(invalid_values)}}.",
+      "i" = "Each value is the probability that a molting immature individual
+      molted to maturity, so it must be between 0 and 1.",
+      "i" = "Find the rows with {.code dplyr::filter(data,
+      type == \"terminal_molt_probability_at_size\",
+      !is.finite(observed) | observed < 0 | observed > 1)}."
+    ))
+  }
+  if (!setequal(molt_data[["size"]], sizes)) {
+    cli::cli_abort(c(
+      "x" = "{.var terminal_molt_probability_at_size} does not cover all
+      model length bins ({.val {length(sizes)}} bins).",
+      "i" = "Give 1 {.var terminal_molt_probability_at_size} row per model
+      length bin for each year.",
+      "i" = "Check the size bins with {.code dplyr::count(dplyr::filter(data,
+      type == \"terminal_molt_probability_at_size\"), size)}."
+    ))
+  }
+  # The model takes 1 set of values for all years, or 1 per year from the
+  # first model year to the year after the last, for each sex in a model
+  # with 2 sexes.
+  molt_groups <- if ("sex" %in% colnames(molt_data)) {
+    dplyr::group_split(molt_data, .data[["sex"]])
+  } else {
+    list(molt_data)
+  }
+  for (group_rows in molt_groups) {
+    molt_years <- unique(group_rows[["timing"]])
+    rows_per_year <- dplyr::count(group_rows, .data[["timing"]])[["n"]]
+    if (!(all(is.na(molt_years)) || setequal(molt_years, years)) ||
+      any(rows_per_year != length(sizes))) {
+      cli::cli_abort(c(
+        "x" = "{.var terminal_molt_probability_at_size} has rows for years
+        {.val {molt_years}}.",
+        "i" = "Give 1 row per length bin, either with {.var timing} NA for
+        all years or for each year from {.val {min(years)}} to
+        {.val {max(years)}}, for each sex in a model with 2 sexes.",
+        "i" = "Count the rows with {.code dplyr::count(dplyr::filter(data,
+        type == \"terminal_molt_probability_at_size\"), sex, timing)}."
       ))
     }
   }
@@ -2424,6 +2709,199 @@ validate_population_length_bins <- function(data, fleet_length_bins) {
   invisible(TRUE)
 }
 
+# Keep fleet-bin resolution explicit by default. Fixed age-to-size rows are
+# only treated as bin geometry when a caller intentionally opts into that path.
+resolve_fleet_size_bins <- function(
+  data,
+  allow_global_conversion_fallback = FALSE
+) {
+  data_tbl <- tibble::as_tibble(data)
+
+  if (!all(c("fleet", "type", "size") %in% colnames(data_tbl))) {
+    return(list())
+  }
+
+  fleets <- sort(unique(stats::na.omit(data_tbl[["fleet"]])))
+  if (length(fleets) == 0) {
+    return(list())
+  }
+
+  global_conversion_bins <- if (allow_global_conversion_fallback) {
+    data_tbl |>
+      dplyr::filter(
+        .data$type == "age_to_size_conversion",
+        !is.na(.data$size)
+      ) |>
+      dplyr::pull(.data$size) |>
+      unique() |>
+      sort()
+  } else {
+    numeric()
+  }
+
+  out <- stats::setNames(vector("list", length(fleets)), fleets)
+
+  for (fleet_i in fleets) {
+    explicit_bins <- data_tbl |>
+      dplyr::filter(
+        .data$fleet == fleet_i,
+        .data$type == "size_bin",
+        !is.na(.data$size)
+      ) |>
+      dplyr::pull(.data$size) |>
+      unique() |>
+      sort()
+
+    comp_bins <- data_tbl |>
+      dplyr::filter(
+        .data$fleet == fleet_i,
+        .data$type == "size_comp",
+        !is.na(.data$size)
+      ) |>
+      dplyr::pull(.data$size) |>
+      unique() |>
+      sort()
+
+    out[[fleet_i]] <- if (length(explicit_bins) > 0) {
+      explicit_bins
+    } else if (length(comp_bins) > 0) {
+      comp_bins
+    } else if (allow_global_conversion_fallback) {
+      global_conversion_bins
+    } else {
+      numeric()
+    }
+  }
+
+  out
+}
+
+# An empty vector means FIMS builds the population size bins from the fleet
+# bins.
+population_size_bins <- function(data) {
+  if (!all(c("fleet", "type", "size") %in% colnames(data))) {
+    return(numeric())
+  }
+  data |>
+    dplyr::filter(.data[["type"]] == "size_bin", is.na(.data[["fleet"]])) |>
+    dplyr::pull(.data[["size"]]) |>
+    sort()
+}
+
+# Adds the upper edge of the last bin to a vector of lower edges. As in C++
+# (SizeGridBuilder::BuildObservationEdgesFromLowerEdges()), the last bin is as
+# wide as the bin before it.
+size_bin_edges <- function(lower_edges) {
+  n_bins <- length(lower_edges)
+  c(
+    lower_edges,
+    lower_edges[n_bins] + (lower_edges[n_bins] - lower_edges[n_bins - 1])
+  )
+}
+
+# Fish reach a fleet bin only through its overlap with the population size
+# bins. A fleet bin outside them gets an expected proportion near 0, so
+# observed fish there give a very large likelihood penalty. C++ also rejects a
+# population bin that is wider than a fleet bin it overlaps, and this check
+# gives the user a clearer message.
+validate_population_size_bins <- function(data, fleet_size_bins) {
+  population_rows <- dplyr::filter(
+    data,
+    .data[["type"]] == "size_bin",
+    is.na(.data[["fleet"]])
+  )
+  if (NROW(population_rows) == 0) {
+    return(invisible(TRUE))
+  }
+
+  if (any(!is.na(population_rows[["timing"]]))) {
+    cli::cli_abort(c(
+      "x" = "{.var size_bin} rows with {.code fleet = NA} have non-missing
+      {.var timing} values:
+      {.val {unique(stats::na.omit(population_rows[['timing']]))}}.",
+      "i" = "These rows set the population size bins, which are the same in
+      every year, so they need {.code timing = NA}.",
+      "i" = "Use {.code dplyr::filter(data, type == 'size_bin', is.na(fleet),
+      !is.na(timing))} to find the rows."
+    ))
+  }
+
+  sizes <- population_rows[["size"]]
+  # An infinite lower edge gives an infinite or NaN upper edge, which C++
+  # rejects. The last bin already holds all larger fish, so Inf is not needed.
+  if (!all(is.finite(sizes)) || anyDuplicated(sizes) > 0 ||
+    length(sizes) < 2) {
+    cli::cli_abort(c(
+      "x" = "{.var size_bin} rows with {.code fleet = NA} have these
+      sizes: {.val {sort(sizes, na.last = TRUE)}}.",
+      "i" = "These rows need at least 2 different sizes and no missing or
+      infinite sizes. Each row gives the lower edge of 1 population size
+      bin.",
+      "i" = "Use {.code dplyr::count(dplyr::filter(data, type == 'size_bin',
+      is.na(fleet)), size)} to see the sizes."
+    ))
+  }
+
+  population_edges <- size_bin_edges(sort(sizes))
+  first_edge <- population_edges[1]
+  last_edge <- population_edges[length(population_edges)]
+  # Upper edges are computed, so a population edge can miss a fleet edge by
+  # rounding. Coverage is checked with a tolerance for this reason.
+  tolerance <- 1e-8 * max(1, last_edge - first_edge)
+  fleet_edges <- fleet_size_bins |>
+    purrr::keep(\(bins) length(bins) >= 2) |>
+    purrr::map(size_bin_edges)
+
+  uncovered_fleets <- fleet_edges |>
+    purrr::keep(\(edges) {
+      first_edge > edges[1] + tolerance ||
+        last_edge < edges[length(edges)] - tolerance
+    }) |>
+    names()
+  if (length(uncovered_fleets) > 0) {
+    cli::cli_abort(c(
+      "x" = "The population size bins span {.val {first_edge}} to
+      {.val {last_edge}}. This does not cover the size bins of
+      {cli::qty(length(uncovered_fleets))}fleet{?s}
+      {.val {uncovered_fleets}}.",
+      "i" = "The population size bins must span every fleet's size bins.
+      The last bin of each set is as wide as the bin before it.",
+      "i" = "Use {.code dplyr::distinct(dplyr::filter(data, type %in%
+      c('size_bin', 'size_comp')), fleet, size)} to compare the
+      population and fleet sizes."
+    ))
+  }
+
+  # Same rule and tolerance as EnforcePopulationGridNotCoarserThanFleetBins()
+  # in C++, which runs only with growth that gives size at age. R also checks
+  # with EWAA growth, so invalid bins are caught before they are ignored.
+  population_widths <- diff(population_edges)
+  width_tolerance <- 1e-12 * pmax(population_widths, 1)
+  coarser_fleets <- fleet_edges |>
+    purrr::keep(\(edges) {
+      n_population <- length(population_edges)
+      n_fleet <- length(edges)
+      overlap <- outer(population_edges[-1], edges[-1], pmin) -
+        outer(population_edges[-n_population], edges[-n_fleet], pmax)
+      wider <- outer(population_widths, diff(edges), "-")
+      any(overlap > 0 & wider > width_tolerance)
+    }) |>
+    names()
+  if (length(coarser_fleets) > 0) {
+    cli::cli_abort(c(
+      "x" = "Some population size bins are wider than a size bin they
+      overlap for {cli::qty(length(coarser_fleets))}fleet{?s}
+      {.val {coarser_fleets}}.",
+      "i" = "Each population size bin must be no wider than any fleet size
+      bin it overlaps.",
+      "i" = "Use {.code dplyr::distinct(dplyr::filter(data, type %in%
+      c('size_bin', 'size_comp')), fleet, size)} to compare the
+      population and fleet sizes."
+    ))
+  }
+  invisible(TRUE)
+}
+
 # Constructors ----
 
 # All constructors in this file are documented in 1 roxygen file via @rdname.
@@ -2494,7 +2972,7 @@ validate_population_length_bins <- function(data, fleet_length_bins) {
 #' | age_comp | fleet1   | 2022    | 2    | 0.7    |
 #' | age_comp | fleet1   | 2023    | 1    | 0.5    |
 #'
-#' `length_comp` data are sorted the same way but by length bin instead of
+#' `length_comp`/`size_comp` data are sorted the same way but by length/size bin instead of
 #' by age bin. It becomes more complicated for the `age_to_length_conversion`
 #' data, which are sorted by fleet, type, timing, age, and then length. So, a
 #' full set of length, e.g., length 10, length 20, length 30, etc., is placed
@@ -2550,6 +3028,7 @@ FIMSFrame <- function(data) {
     !.data$type %in% c(
       "age_to_length_conversion", "weight_at_age", "ageing_error",
       "weight_at_length", "terminal_molt_probability_at_length",
+      "weight_at_size", "terminal_molt_probability_at_size",
       "growth_increment"
     )
   ) |>
@@ -2561,9 +3040,10 @@ FIMSFrame <- function(data) {
   # numbers after the last molt. Catch cannot be later than the last model
   # year.
   molt_timings <- data |>
-    dplyr::filter(.data$type == "terminal_molt_probability_at_length") |>
+    dplyr::filter(.data$type %in% c("terminal_molt_probability_at_length",
+                                    "terminal_molt_probability_at_size")) |>
     dplyr::pull(.data$timing) |>
-    stats::na.omit()
+    stats::na.omit();
   if (length(molt_timings) > 0) {
     end_year <- as.integer(floor(max(molt_timings))) - 1L
     catch_timings <- data |>
@@ -2600,7 +3080,7 @@ FIMSFrame <- function(data) {
       # Catch and index data alone, as for a surplus production model, or
       # catch-at-length data with weight_at_length, have no ages.
       if (!all(data[["type"]] %in% c("catch", "index")) &&
-        !"weight_at_length" %in% data[["type"]]) {
+        !any(c("weight_at_length","weight_at_size") %in% data[["type"]])) {
         cli::cli_abort(c(
           "x" = "The {.var age} column exists in {.var data} but they are all
           {.code NA}.",
@@ -2697,6 +3177,57 @@ FIMSFrame <- function(data) {
   }
   n_lengths <- length(lengths)
 
+  if ("size" %in% colnames(data)) {
+    resolved_fleet_size_bins <- resolve_fleet_size_bins(data)
+    # Check before the all-missing test. Otherwise population size bins with
+    # only missing sizes are dropped without a message.
+    validate_population_size_bins(data, resolved_fleet_size_bins)
+
+    if (all(is.na(data[["size"]]))) {
+      sizes <- numeric()
+    } else {
+      weight_at_size_bins <- data |>
+        dplyr::filter(.data$type == "weight_at_size", !is.na(.data$size)) |>
+        dplyr::pull(.data$size) |>
+        unique() |>
+        sort()
+      sizes <- sort(unique(c(
+        unlist(resolved_fleet_size_bins, use.names = FALSE),
+        weight_at_size_bins
+      )))
+
+      # Check that the age column exists because conversion data depends on
+      # it, unless weight_at_size is present (CatchAtSize).
+      if (!"age" %in% colnames(data) &&
+        !"weight_at_size" %in% data[["type"]]) {
+        cli::cli_abort(
+          "You have size-composition data, which requires having an age column
+          because you have to convert sizes to ages using the
+          {.var age_to_size_conversion} type."
+        )
+      }
+
+      conversion_data <- dplyr::filter(data, .data$type == "age_to_size_conversion")
+      if (NROW(conversion_data) > 0) {
+        conversion_sizes <- sort(na.omit(unique(conversion_data[["size"]])))
+        validate_age_to_size_conversion(
+          data,
+          ages = ages,
+          years = years,
+          fleet_size_bins = resolved_fleet_size_bins
+        )
+        validate_dimension_of_conversion(
+          conversion_data,
+          n_groups = n_ages * length(conversion_sizes),
+          n_timings = 1
+        )
+      }
+    }
+  } else {
+    sizes <- numeric()
+  }
+  n_sizes <- length(sizes)
+
   validate_weight_at_age(
     data,
     ages = ages,
@@ -2706,6 +3237,12 @@ FIMSFrame <- function(data) {
   validate_terminal_molt_probability_at_length(
     data,
     lengths = lengths,
+    years = start_year:(end_year + 1)
+  )
+  validate_weight_at_size(data, sizes = sizes)
+  validate_terminal_molt_probability_at_size(
+    data,
+    sizes = sizes,
     years = start_year:(end_year + 1)
   )
   validate_ageing_error(data, ages = ages, years = years)
@@ -2721,12 +3258,13 @@ FIMSFrame <- function(data) {
   catch_fleets <- unique(stats::na.omit(
     formatted_data[["fleet"]][formatted_data[["type"]] %in% catch_types]
   ))
-  has_projection_survey <- "weight_at_length" %in% formatted_data[["type"]] &&
-    any(
-      formatted_data[["type"]] %in% c("index", "length_comp") &
-        formatted_data[["timing"]] == end_year + 1L,
-      na.rm = TRUE
-    )
+  has_projection_survey <-  any(c("weight_at_length","weight_at_size") %in%
+                                  formatted_data[["type"]]) &&
+                            any(
+                              formatted_data[["type"]] %in% c("index", "length_comp", "size_comp") &
+                                formatted_data[["timing"]] == end_year + 1L,
+                              na.rm = TRUE
+                            )
   survey_years <- if (has_projection_survey) {
     start_year:(end_year + 1L)
   } else {
@@ -2831,6 +3369,69 @@ FIMSFrame <- function(data) {
   } else {
     missing_lengths <- missing_time_series[0, ]
   }
+  if ("size" %in% colnames(formatted_data)) {
+    fleet_size_bins <- resolve_fleet_size_bins(formatted_data)
+
+    missing_sizes <- purrr::imap_dfr(fleet_size_bins, \(bins, fleet_i) {
+      fleet_size_data <- formatted_data |>
+        dplyr::filter(
+          .data$fleet == fleet_i,
+          .data$type == "size_comp"
+        )
+
+      if (length(bins) == 0 || NROW(fleet_size_data) == 0) {
+        return(formatted_data[0, ])
+      }
+
+      fleet_timings <- if (fleet_i %in% catch_fleets) years else survey_years
+      create_missing_data(
+        data = fleet_size_data,
+        bins = bins,
+        timings = fleet_timings,
+        column = "size",
+        types = "size_comp"
+      )
+    })
+
+    expected_size_counts <- tibble::tibble(
+      fleet = names(fleet_size_bins),
+      expected_n = purrr::map_int(fleet_size_bins, length)
+    )
+
+    size_count_columns <- intersect(
+      c("fleet", "timing", "sex", "maturity"),
+      colnames(missing_sizes)
+    )
+    missing_sizes_for_count <- missing_sizes
+    if ("uncertainty" %in% colnames(missing_sizes_for_count)) {
+      missing_sizes_for_count <- missing_sizes_for_count |>
+        dplyr::mutate(
+          .comp_link = uncertainty_link(.data[["uncertainty"]])
+        )
+      size_count_columns <- c(size_count_columns, ".comp_link")
+    }
+    summary_by_name <- missing_sizes_for_count |>
+      dplyr::count(
+        dplyr::across(dplyr::all_of(size_count_columns))
+      ) |>
+      dplyr::left_join(expected_size_counts, by = "fleet") |>
+      dplyr::filter(.data$n != .data$expected_n) |>
+      dplyr::summarize(
+        timings = paste(.data$timing, collapse = ", "),
+        .by = dplyr::all_of("fleet")
+      )
+
+    if (NROW(summary_by_name) > 0) {
+      cli::cli_abort(
+        "You cannot have missing size values for a given timing and fleet
+        combination. Please check the size-composition data for missing
+        sizes in the following fleets, {summary_by_name$fleet},
+        for the following timings, {summary_by_name$timings}, respectively."
+      )
+    }
+  } else {
+    missing_sizes <- missing_time_series[0, ]
+  }
   if ("age_to_length_conversion" %in% formatted_data[["type"]]) {
     if (!"age" %in% colnames(data)) {
       cli::cli_abort(
@@ -2846,10 +3447,11 @@ FIMSFrame <- function(data) {
   missing_data <- dplyr::bind_rows(
     missing_time_series,
     missing_ages,
-    missing_lengths
+    missing_lengths,
+    missing_sizes
   )
   sort_order <- intersect(
-    c("fleet", "type", "sex", "maturity", "timing", "age", "length"),
+    c("fleet", "type", "sex", "maturity", "timing", "age", "length","size"),
     colnames(formatted_data)
   )
   complete_data <- dplyr::full_join(
@@ -2869,7 +3471,9 @@ FIMSFrame <- function(data) {
     ages = ages,
     n_ages = n_ages,
     lengths = lengths,
-    n_lengths = n_lengths
+    n_lengths = n_lengths,
+    sizes = sizes,
+    n_sizes = n_sizes
   )
 }
 
@@ -2910,7 +3514,7 @@ create_missing_data <- function(
   )
   has_multiple_links <- FALSE
   if ("uncertainty" %in% colnames(filtered_data) &&
-    identical(types, "length_comp")) {
+    (identical(types, "length_comp")||identical(types, "size_comp"))) {
     filtered_data[[".comp_link"]] <- uncertainty_link(
       filtered_data[["uncertainty"]]
     )

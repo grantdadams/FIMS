@@ -24,7 +24,8 @@ lookup_tables <- list(
   # The model joins the 2 process mean tables with c(), so a name must be
   # unique across both.
   process_means = c(
-    FIMS:::recruitment_process_means, FIMS:::depletion_process_means
+    FIMS:::recruitment_process_means,
+    FIMS:::depletion_process_means
   ),
   depletion_functions = FIMS:::depletion_functions
 )
@@ -34,16 +35,20 @@ test_that("`call_module()` works with correct inputs", {
   #' @description Test that `call_module()` calls the function for the module type with its parameters by label.
   expect_equal(
     object = FIMS:::call_module(
-      FIMS:::selectivity_functions, "Logistic",
-      age = 1:12, parameters = logistic_parameters
+      FIMS:::selectivity_functions,
+      "Logistic",
+      age = 1:12,
+      parameters = logistic_parameters
     ),
     expected = FIMS:::logistic_selectivity(1:12, 4, 1)
   )
   #' @description Test that `call_module()` gives logistic selectivity of 0.5 at the inflection point.
   expect_equal(
     object = FIMS:::call_module(
-      FIMS:::selectivity_functions, "Logistic",
-      age = 4, parameters = logistic_parameters
+      FIMS:::selectivity_functions,
+      "Logistic",
+      age = 4,
+      parameters = logistic_parameters
     ),
     expected = 0.5
   )
@@ -57,32 +62,40 @@ test_that("`call_module()` returns correct error messages", {
   #' @description Test that `call_module()` errors for a module type that has no function.
   expect_error(
     object = FIMS:::call_module(
-      FIMS:::selectivity_functions, "Gompertz",
-      age = 1:12, parameters = logistic_parameters
+      FIMS:::selectivity_functions,
+      "Gompertz",
+      age = 1:12,
+      parameters = logistic_parameters
     ),
     regexp = "no function for module type"
   )
   #' @description Test that `call_module()` names the parameters when one has no rows, here the slope.
   expect_error(
     object = FIMS:::call_module(
-      FIMS:::selectivity_functions, "Logistic",
-      age = 1:12, parameters = logistic_parameters["inflection_point"]
+      FIMS:::selectivity_functions,
+      "Logistic",
+      age = 1:12,
+      parameters = logistic_parameters["inflection_point"]
     ),
     regexp = "has the parameters"
   )
   #' @description Test that `call_module()` names the parameters when the rows are for another module type.
   expect_error(
     object = FIMS:::call_module(
-      FIMS:::selectivity_functions, "DoubleLogistic",
-      age = 1:12, parameters = logistic_parameters
+      FIMS:::selectivity_functions,
+      "DoubleLogistic",
+      age = 1:12,
+      parameters = logistic_parameters
     ),
     regexp = "inflection_point_asc"
   )
   #' @description Test that `call_module()` lists the labels a module type can take, such as the logit_asymptote of Logistic, when a label is not one of them.
   expect_error(
     object = FIMS:::call_module(
-      FIMS:::selectivity_functions, "Logistic",
-      age = 1:12, parameters = c(logistic_parameters, list(asymptote = 0))
+      FIMS:::selectivity_functions,
+      "Logistic",
+      age = 1:12,
+      parameters = c(logistic_parameters, list(asymptote = 0))
     ),
     regexp = "can take.*logit_asymptote"
   )
@@ -96,8 +109,10 @@ test_that("`call_module()` returns correct error messages", {
   #' @description Test that `call_module()` errors when a module returns 1 value for 12 ages, rather than letting R recycle it.
   expect_error(
     object = FIMS:::call_module(
-      wrong_length, "Logistic",
-      age = 1:12, parameters = logistic_parameters
+      wrong_length,
+      "Logistic",
+      age = 1:12,
+      parameters = logistic_parameters
     ),
     regexp = "returned 1 value"
   )
@@ -146,7 +161,8 @@ expect_tape_matches_r <- function(evaluate, taped, label) {
     plus <- replace(flat, index, flat[[index]] + step_size)
     minus <- replace(flat, index, flat[[index]] - step_size)
     central_difference <- (as.vector(evaluate(utils::relist(plus, taped))) -
-      as.vector(evaluate(utils::relist(minus, taped)))) / (2 * step_size)
+      as.vector(evaluate(utils::relist(minus, taped)))) /
+      (2 * step_size)
     # The floor of 1e-8 means a column that is 0 in plain R must be within
     # 1e-14 of 0 on the tape.
     relative_error <- max(abs(taped_jacobian[, index] - central_difference)) /
@@ -168,10 +184,18 @@ expect_tape_matches_r <- function(evaluate, taped, label) {
 is_by_length <- function(module_function) {
   "length" %in% names(formals(module_function))
 }
+is_by_size <- function(module_function) {
+  "size" %in% names(formals(module_function))
+}
 length_bins <- get_lengths(data_4_model)
+size_data <- FIMSFrame(data_snow_crab_two_sex_sizes)
+size_bins <- get_sizes(size_data)
 selectivity_rows <- function(module_type) {
+  data <- if (module_type == "SizeSpecific") size_data else data_4_model
   setup_default_Selectivity(
-    data_4_model, get_fleets(data_4_model)[1], module_type
+    data,
+    get_fleets(data)[1],
+    module_type
   )
 }
 
@@ -181,7 +205,12 @@ selectivity_rows <- function(module_type) {
 # they are taped with the parameters. `n_values` is the length of the output.
 module_tables <- list(
   Selectivity = list(
-    functions = Filter(Negate(is_by_length), FIMS:::selectivity_functions),
+    functions = Filter(
+      function(module_function) {
+        !is_by_length(module_function) && !is_by_size(module_function)
+      },
+      FIMS:::selectivity_functions
+    ),
     default_rows = selectivity_rows,
     data_inputs = list(age = ages),
     taped_inputs = list(),
@@ -193,6 +222,13 @@ module_tables <- list(
     data_inputs = list(length = length_bins),
     taped_inputs = list(),
     n_values = length(length_bins)
+  ),
+  SelectivityBySize = list(
+    functions = Filter(is_by_size, FIMS:::selectivity_functions),
+    default_rows = selectivity_rows,
+    data_inputs = list(size = size_bins),
+    taped_inputs = list(),
+    n_values = length(size_bins)
   ),
   Maturity = list(
     functions = FIMS:::maturity_functions,
@@ -209,9 +245,13 @@ module_tables <- list(
     functions = FIMS:::recruitment_functions,
     default_rows = function(module_type) {
       setup_default_Recruitment(data_4_model, module_type) |>
-        dplyr::filter(!label %in% c(
-          names(FIMS:::recruitment_process_functions), "log_sd"
-        ))
+        dplyr::filter(
+          !label %in%
+            c(
+              names(FIMS:::recruitment_process_functions),
+              "log_sd"
+            )
+        )
     },
     data_inputs = list(),
     taped_inputs = list(spawning_biomass = 5e4, phi_0 = 0.1),
@@ -235,9 +275,14 @@ module_tables <- list(
     functions = FIMS:::depletion_functions,
     default_rows = function(module_type) {
       setup_default_Depletion(data_4_depletion, module_type) |>
-        dplyr::filter(!label %in% c(
-          "log_init_depletion", names(FIMS:::depletion_process_means), "log_sd"
-        ))
+        dplyr::filter(
+          !label %in%
+            c(
+              "log_init_depletion",
+              names(FIMS:::depletion_process_means),
+              "log_sd"
+            )
+        )
     },
     data_inputs = list(catch = 2e4),
     taped_inputs = list(depletion = 0.6),
@@ -257,7 +302,8 @@ test_that("every module type in the `call_module()` tables runs, and its tape ma
         parameters_by_label()
       module_formals <- formals(module_function)
       required_arguments <- names(module_formals)[vapply(
-        module_formals, function(default) identical(default, quote(expr = )),
+        module_formals,
+        function(default) identical(default, quote(expr = )),
         logical(1)
       )]
       #' @description Test that the required arguments of each module function, other than its inputs, are the labels setup_default_*() writes for its module type.
@@ -270,7 +316,8 @@ test_that("every module type in the `call_module()` tables runs, and its tape ma
       output <- do.call(
         FIMS:::call_module,
         c(
-          list(module_table[["functions"]], module_type), inputs,
+          list(module_table[["functions"]], module_type),
+          inputs,
           list(parameters = parameters)
         )
       )
@@ -285,7 +332,9 @@ test_that("every module type in the `call_module()` tables runs, and its tape ma
         do.call(module_function, c(module_table[["data_inputs"]], taped))
       }
       expect_tape_matches_r(
-        evaluate, c(module_table[["taped_inputs"]], parameters), module
+        evaluate,
+        c(module_table[["taped_inputs"]], parameters),
+        module
       )
     }
   }
@@ -298,7 +347,14 @@ test_that("every growth type in `growth_modules` runs, and its tape matches plai
   growth_types <- names(FIMS:::growth_modules)
   growth_cases <- lapply(
     stats::setNames(growth_types, growth_types),
-    function(growth_type) setup_default_Growth(data_4_model, growth_type)
+    function(growth_type) {
+      data <- if (growth_type == "LinearGammaSizeIncrement") {
+        size_data
+      } else {
+        data_4_model
+      }
+      setup_default_Growth(data, growth_type)
+    }
   )
   von_bertalanffy <- growth_cases[["VonBertalanffySchnute"]]
   growth_cases[["VonBertalanffySchnute with L2 constant"]] <-
@@ -332,8 +388,15 @@ test_that("every growth type in `growth_modules` runs, and its tape matches plai
     rows <- growth_cases[[growth_case]]
     growth_type <- unique(rows[["module_type"]])
     growth_module <- FIMS:::growth_modules[[growth_type]]
-    is_catch_at_length <- growth_type == "LinearGammaIncrement"
-    fims_frame <- if (growth_case == "LinearGammaIncrement") {
+    is_size_increment <- growth_type == "LinearGammaSizeIncrement"
+    is_molt_increment <- growth_type %in%
+      c(
+        "LinearGammaIncrement",
+        "LinearGammaSizeIncrement"
+      )
+    fims_frame <- if (is_size_increment) {
+      size_data
+    } else if (growth_case == "LinearGammaIncrement") {
       cal_frame
     } else {
       data_4_model
@@ -347,13 +410,14 @@ test_that("every growth type in `growth_modules` runs, and its tape matches plai
     #' @description Test that every default label of each growth type, on its working scale, is an argument of its growth function.
     expect_equal(
       object = setdiff(
-        names(parameters), names(formals(growth_module[["evaluate"]]))
+        names(parameters),
+        names(formals(growth_module[["evaluate"]]))
       ),
       expected = character(0),
       label = paste(growth_case, "labels that are not arguments")
     )
     output <- do.call(growth_module[["evaluate"]], c(inputs, parameters))
-    if (!is_catch_at_length) {
+    if (!is_molt_increment) {
       # Weight at age is 1 value per age, or a matrix by year when it is
       # data, with a row for the year after the last model year.
       weight_at_age <- output[["weight_at_age"]]
@@ -406,6 +470,24 @@ test_that("GammaLength recruitment by length bin has a tape that matches plain R
     evaluate,
     list(log_recruit_alpha = log(75), log_recruit_beta = log(10)),
     "GammaLength recruitment"
+  )
+})
+
+test_that("GammaSize recruitment by size bin has a tape that matches plain R", {
+  size_edges <- FIMS:::edges_from_lower_edges(c(25, 30, 35, 40))
+  evaluate <- function(taped) {
+    FIMS:::gamma_size_recruitment_distribution(
+      size_edges,
+      recruit_gamma_shape = exp(taped[["log_recruit_alpha"]]),
+      recruit_gamma_scale = exp(taped[["log_recruit_beta"]]),
+      max_recruit_size_bin = 3
+    )
+  }
+  #' @description Test that GammaSize recruitment has the same plain-R and taped values and derivatives.
+  expect_tape_matches_r(
+    evaluate,
+    list(log_recruit_alpha = log(30), log_recruit_beta = log(5)),
+    "GammaSize recruitment"
   )
 })
 
@@ -470,10 +552,14 @@ test_that("every likelihood family and process structure has a tape that matches
     }
     for (step_case in names(structure_step_cases)) {
       evaluate <- function(taped) {
-        do.call(lpdf, c(
-          unname(taped[1:2]), taped[-(1:2)],
-          list(steps = step_cases[[step_case]])
-        ))
+        do.call(
+          lpdf,
+          c(
+            unname(taped[1:2]),
+            taped[-(1:2)],
+            list(steps = step_cases[[step_case]])
+          )
+        )
       }
       expect_tape_matches_r(
         evaluate,
@@ -499,7 +585,10 @@ test_that("every lookup table names each type once, and each likelihood family h
   # A family copied from another that kept its name would label its rows
   # with the other family's name in get_estimates().
   distribution_names <- vapply(
-    FIMS:::likelihood_families, `[[`, character(1), "distribution"
+    FIMS:::likelihood_families,
+    `[[`,
+    character(1),
+    "distribution"
   )
   #' @description Test that each likelihood family has its own distribution name for the output tables.
   expect_equal(
@@ -516,8 +605,17 @@ test_that("no module function, or package function it calls, changes state outsi
   # function, so the same inputs could give a different result on a later
   # call.
   state_changers <- c(
-    "<<-", "assign", "list2env", "parent.frame", "parent.env", "sys.frame",
-    "sys.function", "globalenv", ".GlobalEnv", "environment", "options"
+    "<<-",
+    "assign",
+    "list2env",
+    "parent.frame",
+    "parent.env",
+    "sys.frame",
+    "sys.function",
+    "globalenv",
+    ".GlobalEnv",
+    "environment",
+    "options"
   )
   # The function each module type runs in the model: the table entry itself,
   # or its `evaluate` (growth) or `lpdf` (likelihoods and processes).
@@ -532,9 +630,14 @@ test_that("no module function, or package function it calls, changes state outsi
   }
   # The means tables hold names, not functions. model_functions builds the
   # whole model, and its report assigns values to local names.
-  is_module_table <- !vapply(lookup_tables, function(table) {
-    is.character(table[[1]])
-  }, logical(1)) & names(lookup_tables) != "model_functions"
+  is_module_table <- !vapply(
+    lookup_tables,
+    function(table) {
+      is.character(table[[1]])
+    },
+    logical(1)
+  ) &
+    names(lookup_tables) != "model_functions"
   module_functions <- lapply(lookup_tables[is_module_table], function(table) {
     lapply(table, module_function)
   })
@@ -549,9 +652,13 @@ test_that("no module function, or package function it calls, changes state outsi
       body_names <- all.names(body(to_check[[1]]))
       to_check <- to_check[-1]
       used <- union(used, body_names)
-      is_package_function <- vapply(body_names, function(name) {
-        is.function(get0(name, envir = package, inherits = FALSE))
-      }, logical(1))
+      is_package_function <- vapply(
+        body_names,
+        function(name) {
+          is.function(get0(name, envir = package, inherits = FALSE))
+        },
+        logical(1)
+      )
       helpers <- setdiff(body_names[is_package_function], checked)
       checked <- c(checked, helpers)
       to_check <- c(to_check, mget(helpers, envir = package))
@@ -561,13 +668,18 @@ test_that("no module function, or package function it calls, changes state outsi
   for (table_name in names(module_functions)) {
     for (module_type in names(module_functions[[table_name]])) {
       used <- names_used(module_functions[[table_name]][[module_type]])
-      is_package_environment <- vapply(used, function(name) {
-        is.environment(get0(name, envir = package, inherits = FALSE))
-      }, logical(1))
+      is_package_environment <- vapply(
+        used,
+        function(name) {
+          is.environment(get0(name, envir = package, inherits = FALSE))
+        },
+        logical(1)
+      )
       #' @description Test that no module function, or package function it calls, uses `<<-`, `assign()`, environments or `options()`.
       expect_equal(
         object = c(
-          intersect(state_changers, used), used[is_package_environment]
+          intersect(state_changers, used),
+          used[is_package_environment]
         ),
         expected = character(0),
         label = paste(table_name, module_type, "state changers")

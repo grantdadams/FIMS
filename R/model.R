@@ -46,6 +46,7 @@ model_predictions <- function(parameters, model_data) {
   predictions <- switch(model_data[["model_type"]],
     CatchAtAge = catch_at_age(module_parameters, model_data),
     CatchAtLength = catch_at_length(module_parameters, model_data),
+    GMACS = gmacs_predictions(module_parameters, model_data),
     SurplusProduction = surplus_production(
       module_parameters, model_data, parameters
     )

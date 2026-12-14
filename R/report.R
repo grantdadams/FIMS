@@ -104,6 +104,26 @@ quantity_dimensions <- c(
   index_numbers_at_length = "year_length",
   index_weight_at_length = "year_length",
   conditional_age_at_length_proportion = "conditional_age_at_length",
+  catchability = "na",
+  sizecomp_expected = "year_size",
+  sizecomp_proportion = "year_size",
+  sizecomp_retained_expected = "year_size",
+  sizecomp_retained_proportion = "year_size",
+  sizecomp_discarded_expected = "year_size",
+  sizecomp_discarded_proportion = "year_size",
+  sizecomp_immature_expected = "year_size",
+  sizecomp_immature_proportion = "year_size",
+  sizecomp_mature_expected = "year_size",
+  sizecomp_mature_proportion = "year_size",
+  catch_numbers_at_size = "year_size",
+  catch_weight_at_size = "year_size",
+  catch_retained_numbers_at_size = "year_size",
+  catch_retained_weight_at_size = "year_size",
+  catch_discarded_numbers_at_size = "year_size",
+  catch_discarded_weight_at_size = "year_size",
+  index_numbers_at_size = "year_size",
+  index_weight_at_size = "year_size",
+  conditional_age_at_size_proportion = "conditional_age_at_size",
   catchability = "na"
 )
 
@@ -131,7 +151,7 @@ report_model <- function(model_data, model, likelihood) {
 
   population_values <- population_quantities(model, model_type)
   fleet_quantities <- fleet_quantity_lists(fleets)
-  by_sex <- sex_quantities(model)
+  by_sex <- sex_quantities(model_type,model)
 
   # Growth and the age-to-length keys are catch-at-age quantities, reported
   # without standard errors.
@@ -183,7 +203,55 @@ report_model <- function(model_data, model, likelihood) {
     }
     fleet_quantities[names(key_quantities)] <- key_quantities
     no_standard_error <- c(names(key_quantities), "growth_derived_mean_WAA")
-  }
+  } # model_type == "CatchAtAge"
+
+  # if (model_type == "GMACS") {
+  #   # Growth by age, empty unless growth models size. Growth does not
+  #   # change by year, but it is reported for every year, like the other
+  #   # at-age quantities.
+  #   growth <- model[["biology"]][["growth"]]
+  #   by_year <- function(name) {
+  #     if (!utils::hasName(growth, "mean_size_at_age")) numeric(0) else rep(growth[[name]], n_years)
+  #   }
+  #   growth_quantities <- list(
+  #     growth_mean_LAA = by_year("mean_size_at_age"),
+  #     growth_sd_LAA = by_year("sd_size_at_age"),
+  #     growth_mean_WAA = by_year("weight_at_age")
+  #   )
+  #   # The age-to-size keys. The full derived key, 1 copy per year, is
+  #   # large, so it is reported only when asked for with fit_fims()'s
+  #   # report_age_to_size_conversion_derived argument.
+  #   fleet_data <- unname(model_data[["fleets"]])
+  #   derived_key <- fleet_quantities[["age_to_size_conversion_derived"]]
+  #   if (is.null(derived_key)) {
+  #     derived_key <- lapply(fleet_data, function(x) numeric(0))
+  #   }
+  #   key_quantities <- list(
+  #     # A fleet with no fixed key reports NULL.
+  #     age_to_size_conversion = lapply(fleet_data, function(fleet) {
+  #       key <- if (utils::hasName(fleet, "age_to_size_conversion")) {
+  #         fleet[["age_to_size_conversion"]]
+  #       }
+  #       if (is.matrix(key)) key <- list(key)
+  #       unlist(lapply(key, flatten_by_year))
+  #     }),
+  #     age_to_size_conversion_derived = lapply(derived_key, function(key) {
+  #       if (model_data[["report_age_to_size_conversion_derived_tensor"]]) {
+  #         rep(key, n_years)
+  #       } else {
+  #         numeric(0)
+  #       }
+  #     }),
+  #     age_to_length_conversion_derived_used = lapply(fleet_data, function(fleet) {
+  #       as.numeric(utils::hasName(fleet, "rebin_weights"))
+  #     })
+  #   )
+  #   if (is.null(fleet_quantities[["growth_derived_mean_WAA"]])) {
+  #     key_quantities[["growth_derived_mean_WAA"]] <- lapply(fleet_data, function(x) numeric(0))
+  #   }
+  #   fleet_quantities[names(key_quantities)] <- key_quantities
+  #   no_standard_error <- c(names(key_quantities), "growth_derived_mean_WAA")
+  # } # model_type == "GMACS"
 
   report_list(lapply(
     c(population_values, growth_quantities, by_sex[["population"]]), list
@@ -258,7 +326,34 @@ population_quantities <- function(model, model_type) {
       total_catch_numbers = Reduce(`+`, lapply(fleets, `[[`, "catch_numbers")),
       total_catch_weight = Reduce(`+`, lapply(fleets, `[[`, "catch_weight"))
     ))
-  }
+  } #--CatchAtLength
+  if (model_type == "GMACS") {
+    population <- model[["population"]]
+    fleets <- model[["fleets"]]
+    if (!utils::hasName(population, "by_sex")) {
+      return(gmacs_population_quantities(
+        model[["biology"]], population, fleets
+      ))
+    }
+    # A model with 2 sexes: the quantities that add over sexes. Rates,
+    # selectivity and growth are reported by sex (sex_quantities()).
+    return(list(
+      biomass = population[["biomass"]],
+      expected_recruitment = population[["expected_recruitment"]],
+      numbers_at_size_immature = flatten_by_year(
+        population[["numbers_at_size_immature"]]
+      ),
+      numbers_at_size_mature = flatten_by_year(
+        population[["numbers_at_size_mature"]]
+      ),
+      total_numbers_at_size = flatten_by_year(
+        population[["total_numbers_at_size"]]
+      ),
+      spawning_biomass = population[["spawning_biomass"]],
+      total_catch_numbers = Reduce(`+`, lapply(fleets, `[[`, "catch_numbers")),
+      total_catch_weight = Reduce(`+`, lapply(fleets, `[[`, "catch_weight"))
+    ))
+  } #--GMACS catch_at_size
   biology <- model[["biology"]]
   population <- model[["population"]]
   fleets <- model[["fleets"]]
@@ -324,7 +419,50 @@ catch_at_length_population_quantities <- function(biology, population,
       population[["log_growth_increment_expected"]]
   }
   quantities
-}
+} # catch_at_length_population_quantities
+
+#' The population quantities of 1 sex of a GMACS catch-at-size model
+#'
+#' With 1 sex, these are the model's population quantities.
+#'
+#' @param biology The sex's biology and mortality.
+#' @param population The sex's numbers at size and biomass.
+#' @param fleets The sex's predictions, by fleet.
+#' @noRd
+gmacs_population_quantities <- function(biology, population,
+                                                  fleets) {
+  mortality_M <- biology[["mortality_M"]]
+  mortality_Z <- biology[["mortality_Z"]]
+  quantities <- list(
+    biomass = population[["biomass"]],
+    expected_recruitment = population[["expected_recruitment"]],
+    mortality_F = flatten_by_year(biology[["mortality_F"]]),
+    mortality_M_immature = flatten_by_year(mortality_M[["immature"]]),
+    mortality_M_mature = flatten_by_year(mortality_M[["mature"]]),
+    mortality_Z_immature = flatten_by_year(mortality_Z[["immature"]]),
+    mortality_Z_mature = flatten_by_year(mortality_Z[["mature"]]),
+    numbers_at_size_immature = flatten_by_year(
+      population[["numbers_at_size_immature"]]
+    ),
+    numbers_at_size_mature = flatten_by_year(
+      population[["numbers_at_size_mature"]]
+    ),
+    total_numbers_at_size = flatten_by_year(
+      population[["total_numbers_at_size"]]
+    ),
+    spawning_biomass = population[["spawning_biomass"]],
+    sum_selectivity = flatten_by_year(biology[["sum_selectivity"]]),
+    total_catch_numbers = Reduce(`+`, lapply(fleets, `[[`, "catch_numbers")),
+    total_catch_weight = Reduce(`+`, lapply(fleets, `[[`, "catch_weight"))
+  )
+  if (utils::hasName(population, "growth_increment_expected")) {
+    quantities[["growth_increment_expected"]] <-
+      population[["growth_increment_expected"]]
+    quantities[["log_growth_increment_expected"]] <-
+      population[["log_growth_increment_expected"]]
+  }
+  quantities
+} # gmacs_population_quantities
 
 #' Each fleet quantity as a list with 1 element per fleet
 #'
@@ -358,11 +496,12 @@ fleet_quantity_lists <- function(fleets) {
 #' The index of both sexes together is of the stage in their data, or of all
 #' stages. So the sexes' indices need not add to the total.
 #'
+#' @param model_type name of model (e.g. "GMACS" or "CatchAtLength").
 #' @param model Output of model_predictions().
 #' @return A list with the `population` and `fleets` quantities of each sex,
 #'   both empty for a model without sexes.
 #' @noRd
-sex_quantities <- function(model) {
+sex_quantities <- function(model_type, model) {
   population <- model[["population"]]
   by_sex <- list(population = list(), fleets = list())
   if (!utils::hasName(population, "by_sex")) {
@@ -372,10 +511,18 @@ sex_quantities <- function(model) {
     fleets <- lapply(model[["fleets"]], function(fleet) {
       fleet[["by_sex"]][[sex]]
     })
-    population_values <- catch_at_length_population_quantities(
-      model[["biology"]][["by_sex"]][[sex]], population[["by_sex"]][[sex]],
-      fleets
-    )
+    if (model_type == "CatchAtLength") {
+      population_values <- catch_at_length_population_quantities(
+        model[["biology"]][["by_sex"]][[sex]], population[["by_sex"]][[sex]],
+        fleets
+      )
+    }
+    if (model_type == "GMACS") {
+      population_values <- gmacs_population_quantities(
+        model[["biology"]][["by_sex"]][[sex]], population[["by_sex"]][[sex]],
+        fleets
+      )
+    }
     fleet_values <- fleet_quantity_lists(fleets)
     by_sex[["population"]][paste0(names(population_values), "@", sex)] <-
       population_values

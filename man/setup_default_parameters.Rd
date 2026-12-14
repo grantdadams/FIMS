@@ -6,7 +6,7 @@
 \usage{
 setup_default_parameters(
   data,
-  model_type = c("CatchAtAge", "CatchAtLength", "SurplusProduction")
+  model_type = c("CatchAtAge", "CatchAtLength", "GMACS", "SurplusProduction")
 )
 }
 \arguments{
@@ -14,7 +14,8 @@ setup_default_parameters(
 your long input data.}
 
 \item{model_type}{A string specifying the model, \code{"CatchAtAge"} (the
-default), \code{"CatchAtLength"}, or \code{"SurplusProduction"}. A surplus
+default), \code{"CatchAtLength"}, \code{"GMACS"}, or \code{"SurplusProduction"}. A GMACS model
+is an expanded, crab-oriented, CatchAtLength model. A surplus
 production model has only the Depletion rows from
 \code{\link[=setup_default_Depletion]{setup_default_Depletion()}}. Its fleets have no parameters, because catch
 is known and q is calculated from the index.}
@@ -35,6 +36,8 @@ in PascalCase to match the names used in the C++ code.}
 \item{\code{label}:}{The parameter name (e.g., "inflection_point").}
 \item{\code{age}:}{The age the parameter applies to.}
 \item{\code{length}:}{The length bin the parameter applies to.}
+\item{\code{size}:}{The size bin the parameter applies to.}
+\item{\code{maturity}:}{The maturity state the parameter applies to.}
 \item{\code{timing}:}{The timing step (year) the parameter applies to.}
 \item{\code{value}:}{The initial value of the parameter.}
 \item{\code{estimation_type}:}{The estimation type (e.g., "constant",
@@ -48,12 +51,6 @@ in PascalCase to match the names used in the C++ code.}
 }
 }
 \description{
-Initializing a FIMS model, i.e., \code{initialize_fims()} requires a \code{FIMSFrame}
-object and a tibble of parameters. The parameter tibble can be automatically
-generated using this function or by building up your own tibble from
-helper functions used within this function. The resulting tibble will have
-all of the necessary parameters, specific to your data, to run a FIMS
-model.
 Initializing a FIMS model, i.e., \code{initialize_fims()} requires a \code{FIMSFrame}
 object and a tibble of parameters. The parameter tibble can be automatically
 generated using this function or by building up your own tibble from

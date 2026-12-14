@@ -32,6 +32,14 @@ test_that("`initialize_parameters()` works with correct inputs", {
       "Fleet.survey1.log_q_prior_log_sd"
     )
   )
+
+  size_parameters <- small_parameters |>
+    dplyr::rename(size = length)
+  #' @description Test that `initialize_parameters()` accepts either a length or size dimension column.
+  expect_equal(
+    object = FIMS:::initialize_parameters(size_parameters)["parameters"],
+    expected = FIMS:::initialize_parameters(small_parameters)["parameters"]
+  )
 })
 
 ## Edge handling ----
@@ -74,9 +82,14 @@ test_that("`initialize_parameters()` returns correct error messages", {
   #' @description Test that `initialize_parameters()` errors for 2 rows of a parameter in the same year.
   expect_error(
     object = FIMS:::initialize_parameters(
-      dplyr::mutate(small_parameters, timing = dplyr::if_else(
-        timing %in% 2, 1, timing
-      ))
+      dplyr::mutate(
+        small_parameters,
+        timing = dplyr::if_else(
+          timing %in% 2,
+          1,
+          timing
+        )
+      )
     ),
     regexp = "more than 1 row with\\s+the\\s+same"
   )

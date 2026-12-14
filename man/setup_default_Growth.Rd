@@ -6,7 +6,8 @@
 \usage{
 setup_default_Growth(
   data = NULL,
-  module_type = c("EWAA", "VonBertalanffySchnute", "LinearGammaIncrement")
+  module_type = c("EWAA", "VonBertalanffySchnute", "LinearGammaIncrement",
+    "LinearGammaSizeIncrement")
 )
 }
 \arguments{

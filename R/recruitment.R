@@ -20,12 +20,19 @@
 #' @param phi_0 Unfished spawning biomass per recruit, from
 #'   spawning_biomass_per_recruit().
 #' @noRd
-beverton_holt_recruitment <- function(spawning_biomass, log_rzero,
-                                      logit_steep, phi_0) {
+beverton_holt_recruitment <- function(
+  spawning_biomass,
+  log_rzero,
+  logit_steep,
+  phi_0
+) {
   rzero <- exp(log_rzero)
   steepness <- inv_logit(0.2, 1, logit_steep)
   (0.8 * rzero * steepness * spawning_biomass) /
-    (0.2 * phi_0 * rzero * (1 - steepness) +
+    (0.2 *
+      phi_0 *
+      rzero *
+      (1 - steepness) +
       spawning_biomass * (steepness - 0.2))
 }
 
@@ -42,10 +49,18 @@ beverton_holt_recruitment <- function(spawning_biomass, log_rzero,
 #' @param proportion_mature Proportion mature at age (first model year).
 #' @param weight_at_age Weight at age (first model year).
 #' @noRd
-spawning_biomass_per_recruit <- function(mortality_M, proportion_female,
-                                         proportion_mature, weight_at_age) {
-  sum(numbers_per_recruit(mortality_M) * proportion_female *
-    proportion_mature * weight_at_age)
+spawning_biomass_per_recruit <- function(
+  mortality_M,
+  proportion_female,
+  proportion_mature,
+  weight_at_age
+) {
+  sum(
+    numbers_per_recruit(mortality_M) *
+      proportion_female *
+      proportion_mature *
+      weight_at_age
+  )
 }
 
 #' Unfished numbers at age per recruit
@@ -81,10 +96,12 @@ numbers_per_recruit <- function(mortality_M) {
 #' @param max_recruit_length_bin Number of length bins recruits can enter.
 #' @return Vector of proportions of length `n_lengths` summing to 1.
 #' @noRd
-gamma_length_recruitment_distribution <- function(length_edges,
-                                                  recruit_gamma_shape,
-                                                  recruit_gamma_scale,
-                                                  max_recruit_length_bin) {
+gamma_length_recruitment_distribution <- function(
+  length_edges,
+  recruit_gamma_shape,
+  recruit_gamma_scale,
+  max_recruit_length_bin
+) {
   # RTMB: lets `x[i] <- value` store AD values in a plain vector.
   "[<-" <- RTMB::ADoverload("[<-")
   n_lengths <- length(length_edges) - 1L
@@ -107,6 +124,48 @@ gamma_length_recruitment_distribution <- function(length_edges,
   bin_mass / sum(bin_mass)
 }
 
+#' Gamma size distribution of recruits
+#'
+#' Integrates a gamma distribution with shape `recruit_gamma_shape /
+#' recruit_gamma_scale` and scale `recruit_gamma_scale` over the first
+#' `max_recruit_size_bin` population size bins and normalizes to sum to 1
+#' (`calc_recruitment_size_distribution` in GMACS).
+#'
+#' @param size_edges Population size-bin edges (`n_sizes + 1`).
+#' @param recruit_gamma_shape Mean size of recruits (mm, `ra` in GMACS).
+#' @param recruit_gamma_scale Scale of the gamma distribution (mm, `rb` in
+#'   GMACS).
+#' @param max_recruit_size_bin Number of size bins recruits can enter.
+#' @return Vector of proportions of length `n_sizes` summing to 1.
+#' @noRd
+gamma_size_recruitment_distribution <- function(
+  size_edges,
+  recruit_gamma_shape,
+  recruit_gamma_scale,
+  max_recruit_size_bin
+) {
+  # RTMB: lets `x[i] <- value` store AD values in a plain vector.
+  "[<-" <- RTMB::ADoverload("[<-")
+  n_sizes <- length(size_edges) - 1L
+  max_bin <- as.integer(round(max_recruit_size_bin))
+  shape <- recruit_gamma_shape / recruit_gamma_scale
+  # The gamma CDF is 0 at an edge of 0. RTMB::pgamma() gives that value, but
+  # its derivative with respect to the shape is NaN there, which makes every
+  # gradient NaN. So it is called only at positive edges. The edges are data,
+  # so the tape is the same for any parameter values.
+  is_positive_edge <- size_edges > 0
+  cumulative <- numeric(n_sizes + 1L)
+  cumulative[is_positive_edge] <- RTMB::pgamma(
+    size_edges[is_positive_edge] / recruit_gamma_scale,
+    shape = shape
+  )
+  bin_mass <- diff(cumulative)
+  if (max_bin < n_sizes) {
+    bin_mass[(max_bin + 1L):n_sizes] <- 0
+  }
+  bin_mass / sum(bin_mass)
+}
+
 # Recruitment processes
 #
 # A process gives log recruitment in a year from that year's value of its
@@ -124,8 +183,10 @@ gamma_length_recruitment_distribution <- function(length_edges,
 #'   stock-recruit curve, log R_hat_y.
 #' @param process_value The log deviation for the same year.
 #' @noRd
-log_devs_recruitment_process <- function(log_expected_recruitment,
-                                         process_value) {
+log_devs_recruitment_process <- function(
+  log_expected_recruitment,
+  process_value
+) {
   log_expected_recruitment + process_value
 }
 
@@ -138,8 +199,7 @@ log_devs_recruitment_process <- function(log_expected_recruitment,
 #' @inheritParams log_devs_recruitment_process
 #' @param process_value Log recruitment for the same year.
 #' @noRd
-log_r_recruitment_process <- function(log_expected_recruitment,
-                                      process_value) {
+log_r_recruitment_process <- function(log_expected_recruitment, process_value) {
   process_value
 }
 
