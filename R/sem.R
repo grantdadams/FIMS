@@ -243,8 +243,10 @@ bound_ar1_paths <- function(path_rows, parameters) {
 #' [get_estimates()], so the AR1 paths of `log_q[survey1]` and
 #' `log_q[fleet1]` are both printed as `log_q_logit_rho`. A fixed AR1 path's
 #' value is printed as rho, not on the logit scale, to 15 significant
-#' digits. rho rounds to 1 when `logit_rho` is above about 36.7, and to -1
-#' when it is below about -38.1. [add_sem()] refuses a rho of 1 or -1.
+#' digits. So rho prints as 1 when `logit_rho` is above about 35.6, and as -1
+#' when it is below about -35.7. [add_sem()] refuses a rho of 1 or -1, so it
+#' cannot read such a line back. Rule 4 of [add_sem()] says when the value of
+#' rho itself rounds to 1 or -1.
 #'
 #' To read the text back with [add_sem()], onto a tibble made by the same
 #' calls to [add_covariate()] and [add_process()], replace each line of a

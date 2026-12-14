@@ -20,8 +20,10 @@ its own. An AR1 path is named \verb{<label>_logit_rho}, its label in
 \code{\link[=get_estimates]{get_estimates()}}, so the AR1 paths of \code{log_q[survey1]} and
 \code{log_q[fleet1]} are both printed as \code{log_q_logit_rho}. A fixed AR1 path's
 value is printed as rho, not on the logit scale, to 15 significant
-digits. rho rounds to 1 when \code{logit_rho} is above about 36.7, and to -1
-when it is below about -38.1. \code{\link[=add_sem]{add_sem()}} refuses a rho of 1 or -1.
+digits. So rho prints as 1 when \code{logit_rho} is above about 35.6, and as -1
+when it is below about -35.7. \code{\link[=add_sem]{add_sem()}} refuses a rho of 1 or -1, so it
+cannot read such a line back. Rule 4 of \code{\link[=add_sem]{add_sem()}} says when the value of
+rho itself rounds to 1 or -1.
 }
 \details{
 To read the text back with \code{\link[=add_sem]{add_sem()}}, onto a tibble made by the same
