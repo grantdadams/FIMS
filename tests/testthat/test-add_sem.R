@@ -825,7 +825,7 @@ test_that("add_sem() returns correct error messages", {
     ),
     regexp = "has\\s+no\\s+path"
   )
-  # Tibbles edited by hand, or written before AR1 paths were logit_rho rows.
+  # Tibbles edited by hand.
   is_ar1_row <- covariates[["module_name"]] %in% "SEM"
   unbounded <- covariates
   unbounded[["label"]][is_ar1_row] <- "SST_rho"

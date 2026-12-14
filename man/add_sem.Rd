@@ -61,8 +61,8 @@ year in \code{\link[=get_estimates]{get_estimates()}}, the year the recruits ent
 starts with a letter and has only letters, numbers and \verb{_}. The
 coefficient starts at 0 and is estimated. A 4th field is its starting
 value. With \code{NA} as the name, the path is fixed at its starting value,
-such as \verb{SST -> log_devs, 0, NA, 0.5}. Only an AR1 path (rule 3) has a
-name that ends in \code{logit_rho}.
+such as \verb{SST -> log_devs, 0, NA, 0.5}. A name that ends in \code{logit_rho}
+is refused on any path but an AR1 path (rule 3).
 \item A coefficient is the change in \code{to} for a change of 1 in \code{from}, on the
 scales in \code{\link[=get_estimates]{get_estimates()}}.
 \item A line with only a node puts the node in the SEM with no path.
@@ -80,7 +80,7 @@ random term by year, such as \code{log_devs} from
 year, is not a node.
 \item A process in the SEM takes its variance only from the SEM. Its own
 density is not added, and its mean and SD are the node's mean and SD.
-A random walk process becomes a path from the node to itself with a
+A random walk process gets a path from the node to itself with a
 lag of 1, named after the node and \verb{_rho}, such as \code{log_q_survey1_rho},
 and fixed at 1.
 \item A path from a node to itself with a lag of 1 is an AR1 path. Its
@@ -97,13 +97,14 @@ this path already. An AR1 process is not a node. Give the process
 \verb{log_q[survey1] -> log_q[survey1], 1, log_q_logit_rho}. With no other
 path, this is the density of the AR1 process. A path from a node to
 itself with a lag of 2 or more has no bounds.
-\item Every year of a node, except a random walk's first, has the node's SD
-given its parents, as in dsem. The first year of a node with an AR1
-path has no value the year before. So it has the SD
-\eqn{\sigma / \sqrt{1 - \rho^2}} given its other parents, the
-stationary SD of an AR1 process. dsem gives it \eqn{\sigma}. rho
-rounds to -1 or 1 when \code{logit_rho} is beyond about -37 or 37. There the
-SD is infinite and the density is not finite, as for an AR1 process.
+\item Every year of a node has the node's SD given its parents, as in dsem,
+except the first year of a random walk or of a node with an AR1 path.
+The first year of a node with an AR1 path has no value the year
+before. So it has the SD \eqn{\sigma / \sqrt{1 - \rho^2}} given its
+other parents, the stationary SD of an AR1 process. dsem gives it
+\eqn{\sigma}. rho rounds to 1 when \code{logit_rho} is above about 36.7,
+and to -1 when it is below about -38.1. There the SD is infinite and
+the density is not finite, as for an AR1 process.
 \item A path from a random walk passes on its value minus its first year's
 value. A path into a random walk acts on its step, its value minus its
 value the year before, and has no effect in its first year. A path has

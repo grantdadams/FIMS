@@ -67,8 +67,8 @@
 #'   starts with a letter and has only letters, numbers and `_`. The
 #'   coefficient starts at 0 and is estimated. A 4th field is its starting
 #'   value. With `NA` as the name, the path is fixed at its starting value,
-#'   such as `SST -> log_devs, 0, NA, 0.5`. Only an AR1 path (rule 3) has a
-#'   name that ends in `logit_rho`.
+#'   such as `SST -> log_devs, 0, NA, 0.5`. A name that ends in `logit_rho`
+#'   is refused on any path but an AR1 path (rule 3).
 #' - A coefficient is the change in `to` for a change of 1 in `from`, on the
 #'   scales in [get_estimates()].
 #' - A line with only a node puts the node in the SEM with no path.
@@ -84,7 +84,7 @@
 #'    year, is not a node.
 #' 2. A process in the SEM takes its variance only from the SEM. Its own
 #'    density is not added, and its mean and SD are the node's mean and SD.
-#'    A random walk process becomes a path from the node to itself with a
+#'    A random walk process gets a path from the node to itself with a
 #'    lag of 1, named after the node and `_rho`, such as `log_q_survey1_rho`,
 #'    and fixed at 1.
 #' 3. A path from a node to itself with a lag of 1 is an AR1 path. Its
@@ -101,13 +101,14 @@
 #'    `log_q[survey1] -> log_q[survey1], 1, log_q_logit_rho`. With no other
 #'    path, this is the density of the AR1 process. A path from a node to
 #'    itself with a lag of 2 or more has no bounds.
-#' 4. Every year of a node, except a random walk's first, has the node's SD
-#'    given its parents, as in dsem. The first year of a node with an AR1
-#'    path has no value the year before. So it has the SD
-#'    \eqn{\sigma / \sqrt{1 - \rho^2}} given its other parents, the
-#'    stationary SD of an AR1 process. dsem gives it \eqn{\sigma}. rho
-#'    rounds to -1 or 1 when `logit_rho` is beyond about -37 or 37. There the
-#'    SD is infinite and the density is not finite, as for an AR1 process.
+#' 4. Every year of a node has the node's SD given its parents, as in dsem,
+#'    except the first year of a random walk or of a node with an AR1 path.
+#'    The first year of a node with an AR1 path has no value the year
+#'    before. So it has the SD \eqn{\sigma / \sqrt{1 - \rho^2}} given its
+#'    other parents, the stationary SD of an AR1 process. dsem gives it
+#'    \eqn{\sigma}. rho rounds to 1 when `logit_rho` is above about 36.7,
+#'    and to -1 when it is below about -38.1. There the SD is infinite and
+#'    the density is not finite, as for an AR1 process.
 #' 5. A path from a random walk passes on its value minus its first year's
 #'    value. A path into a random walk acts on its step, its value minus its
 #'    value the year before, and has no effect in its first year. A path has
@@ -241,8 +242,8 @@ bound_ar1_paths <- function(path_rows, parameters) {
 #' [get_estimates()], so the AR1 paths of `log_q[survey1]` and
 #' `log_q[fleet1]` are both printed as `log_q_logit_rho`. A fixed AR1 path's
 #' value is printed as rho, not on the logit scale, to 15 significant
-#' digits. When `logit_rho` is beyond about -37 or 37, rho rounds to -1 or 1,
-#' which [add_sem()] refuses.
+#' digits. rho rounds to 1 when `logit_rho` is above about 36.7, and to -1
+#' when it is below about -38.1. [add_sem()] refuses a rho of 1 or -1.
 #'
 #' To read the text back with [add_sem()], onto a tibble made by the same
 #' calls to [add_covariate()] and [add_process()], replace each line of a
@@ -409,7 +410,7 @@ parse_sem_line <- function(line) {
   }
   # A path from a node to itself with a lag of 1 is an AR1 correlation,
   # estimated as logit_rho and named <label>_logit_rho (bound_ar1_paths()),
-  # so no other path can have a name like it.
+  # so no other path written here can have a name like it.
   is_ar1 <- arrow[1] == arrow[2] && lag == 1
   if (!is_ar1 && !is.na(name) && grepl("logit_rho$", name)) {
     hint <- if (arrow[1] == arrow[2]) {
@@ -422,9 +423,9 @@ parse_sem_line <- function(line) {
     }
     cli::cli_abort(c(
       "x" = "The path name {.val {name}} ends in {.val logit_rho}.",
-      "i" = "FIMS gives this ending only to an AR1 correlation, a path from a
-      node to itself with a lag of 1, as it is estimated on the logit
-      scale.",
+      "i" = "In {.fn add_sem}, only an AR1 correlation, a path from a node to
+      itself with a lag of 1, can have a name that ends in {.val logit_rho},
+      as it is estimated on the logit scale.",
       "i" = hint,
       "i" = "Print the paths so far with {.fn get_sem}."
     ))
@@ -1046,9 +1047,9 @@ sem_log_density <- function(density, parameters, model, model_data) {
   }, density[["hyperparameters"]][["path"]], density[["is_logit_rho"]])
   # The first year of a node with an AR1 path has no value the year before,
   # so it has the stationary SD of an AR1 process, as in ar1_process_lpdf().
-  # With other parents, it is the SD given them. rho rounds to -1 or 1 for
-  # |logit_rho| above about 37, where this SD is infinite, as in
-  # ar1_process_lpdf().
+  # With other parents, it is the SD given them. rho rounds to 1 when
+  # logit_rho is above about 36.7, and to -1 when it is below about -38.1.
+  # There this SD is infinite, as in ar1_process_lpdf().
   stationary_cell <- density[["stationary_cell"]]
   if (length(stationary_cell) > 0) {
     rho <- do.call(c, coefficients[density[["stationary_path"]]])
