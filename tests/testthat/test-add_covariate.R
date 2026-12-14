@@ -184,6 +184,35 @@ test_that("add_covariate() works with correct inputs", {
     object = add_covariate(with_ngao, SST ~ (1 | year), family = gaussian_fixed_sd(0.02)),
     expected = add_covariate(with_ngao, SST ~ (1 | year), family = gaussian_fixed_sd(sd = sd))
   )
+  # Helpers that pass `...` on to add_covariate(), as a user might write.
+  add_sst <- function(parameters, ...) {
+    add_covariate(parameters, SST ~ ar1(1 | year), ...)
+  }
+  add_sst_with_own_s <- function(parameters, ...) {
+    s <- 99
+    add_covariate(parameters, SST ~ ar1(1 | year), ...)
+  }
+  written_sd <- function(parameters) {
+    parameters |>
+      dplyr::filter(label == "observation_log_sd", target_label == "SST") |>
+      dplyr::pull(value) |>
+      exp()
+  }
+  s <- 0.5
+  #' @description Test that add_covariate() evaluates the sd of gaussian_fixed_sd() where the call was written, through a helper that passes ... on.
+  expect_equal(
+    object = purrr::map_dbl(c(0.01, 0.05, 0.1), function(s) {
+      written_sd(add_sst(with_ngao, family = gaussian_fixed_sd(sd = s)))
+    }),
+    expected = c(0.01, 0.05, 0.1)
+  )
+  #' @description Test that add_covariate() does not use a helper's own variable with the name of the variable in the sd of gaussian_fixed_sd().
+  expect_equal(
+    object = written_sd(
+      add_sst_with_own_s(with_ngao, family = gaussian_fixed_sd(sd = s))
+    ),
+    expected = 0.5
+  )
   # A function named fixed() where add_covariate() is called, as after
   # library(stringr).
   fixed <- function(...) stop("This fixed() is not a covariate family.")

@@ -109,11 +109,13 @@ add_covariate <- function(parameters, formula, family = fixed(),
                           standardize = TRUE) {
   # The family is read from its call, as add_priors() reads normal(), so
   # FIMS has no functions named fixed() or gaussian_fixed_sd() that would
-  # mask those of other packages, such as stringr::fixed().
-  family_call <- substitute(family)
+  # mask those of other packages, such as stringr::fixed(). The quosure
+  # keeps the environment the call was written in, as a formula does, so
+  # its sd is found there, also through a function that passes `...` on.
+  family_quosure <- rlang::enquo(family)
   parameters <- add_sem_columns(add_process_columns(parameters))
   covariate <- check_covariate(parameters, formula, standardize)
-  family <- covariate_family(family_call, covariate[["name"]], parent.frame())
+  family <- covariate_family(family_quosure, covariate[["name"]])
   write_covariate(parameters, covariate, family, standardize)
 }
 
@@ -122,15 +124,15 @@ utils::globalVariables("fixed")
 
 #' Read the family of a covariate from its call
 #'
-#' @param family_call The `family` argument of add_covariate(), not
-#'   evaluated.
+#' @param family_quosure The `family` argument of add_covariate() as a
+#'   quosure: its call, not evaluated, and the environment it was written
+#'   in, where the `sd` of gaussian_fixed_sd() is evaluated.
 #' @param name The covariate's name.
-#' @param env The frame add_covariate() was called from, where the `sd` of
-#'   gaussian_fixed_sd() is evaluated.
 #' @return A list with the `family`, "Fixed" or "GaussianFixedSD", and the
 #'   `sd` of gaussian_fixed_sd().
 #' @noRd
-covariate_family <- function(family_call, name, env) {
+covariate_family <- function(family_quosure, name) {
+  family_call <- rlang::quo_get_expr(family_quosure)
   family_name <- if (is.call(family_call) && is.name(family_call[[1]])) {
     as.character(family_call[[1]])
   }
@@ -148,8 +150,8 @@ covariate_family <- function(family_call, name, env) {
   }
   # Match the arguments as R would, so gaussian_fixed_sd(0.02) works too.
   family_arguments <- as.list(match.call(function(sd) NULL, family_call))[-1]
-  # The sd may name a variable from where add_covariate() was called.
-  sd <- eval(family_arguments[["sd"]], env)
+  # The sd may name a variable from where the call was written.
+  sd <- eval(family_arguments[["sd"]], rlang::quo_get_env(family_quosure))
   # The SD is written as its log, which is finite only above 0.
   if (!is_single_number(sd) || sd <= 0) {
     cli::cli_abort(c(
