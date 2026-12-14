@@ -767,18 +767,44 @@ methods::setValidity(
       ))
     }
 
-    # Ensure composition data sum to 1.0 per group if units are proportions
+    # Ensure composition data sum to 1.0 per group if units are proportions.
+    # A composition is the rows that share fleet, timing and every column FIMS
+    # does not read itself, such as an axis of a partition (R/partition.R),
+    # so a female and a male composition each sum to 1.
+    composition_columns <- c(
+      "fleet", "timing", setdiff(names(object@data), data_columns)
+    )
     for (present_type in grep("_comp", present_types, value = TRUE)) {
       test <- object@data |>
         dplyr::filter(.data$type == present_type, .data$observed != -999) |>
-        dplyr::group_by(.data$fleet, .data$timing, .drop = FALSE) |>
+        dplyr::group_by(
+          dplyr::across(dplyr::all_of(composition_columns)),
+          .drop = FALSE
+        ) |>
         dplyr::group_map(.keep = TRUE, \(.x, .y) {
           validate_composition_data(.x)
         })
       if (sum(unlist(test)) > 0) {
-        cli::cli_abort(
-          "The above errors were found in your {present_type}."
+        # A column that is not an axis, such as notes with a value for each
+        # row, splits the composition of 1 fleet and year into parts that do
+        # not each sum to 1, so the columns that split it are named.
+        type_rows <- dplyr::filter(
+          object@data,
+          .data$type == present_type, .data$observed != -999
         )
+        fleet_year <- paste(type_rows[["fleet"]], type_rows[["timing"]])
+        split_columns <- Filter(function(column) {
+          any(tapply(type_rows[[column]], fleet_year, dplyr::n_distinct) > 1)
+        }, setdiff(composition_columns, c("fleet", "timing")))
+        cli::cli_abort(c(
+          "x" = "The above errors were found in your {present_type}.",
+          "i" = if (length(split_columns) > 0) {
+            "The rows of 1 fleet and year differ in {.val {split_columns}},
+            so they form more than 1 composition. FIMS treats every data
+            column it does not use as an axis, with 1 composition per level.
+            If 1 of these columns is not an axis, remove it from the data."
+          }
+        ))
       }
     }
     if (length(errors) > 0) {
@@ -2187,7 +2213,8 @@ FIMSFrame <- function(data) {
   data_to_use_4_timing <- dplyr::filter(
     data,
     !.data$type %in% c(
-      "age_to_length_conversion", "weight_at_age", "ageing_error"
+      "age_to_length_conversion", "weight_at_age", "ageing_error",
+      "fecundity_at_age"
     )
   ) |>
     dplyr::pull(.data$timing)
@@ -2207,14 +2234,19 @@ FIMSFrame <- function(data) {
 
   if ("age" %in% colnames(data)) {
     if (all(is.na(data[["age"]]))) {
-      cli::cli_abort(c(
-        "x" = "The {.var age} column exists in {.var data} but they are all
-        {.code NA}.",
-        "i" = "FIMS takes the model ages from the {.code age_comp} and
-        {.code weight_at_age} rows, so give those rows an {.var age}.",
-        "i" = "Without age-composition data, {.code weight_at_age} rows are
-        the only source of model ages."
-      ))
+      # Catch and index data alone, as for a surplus production model, have
+      # no ages. Every other data type is fit at age or length.
+      if (!all(data[["type"]] %in% c("catch", "index"))) {
+        cli::cli_abort(c(
+          "x" = "The {.var age} column exists in {.var data} but they are all
+          {.code NA}.",
+          "i" = "FIMS takes the model ages from the {.code age_comp} and
+          {.code weight_at_age} rows, so give those rows an {.var age}.",
+          "i" = "Without age-composition data, {.code weight_at_age} rows are
+          the only source of model ages."
+        ))
+      }
+      ages <- integer()
     } else {
       # Forced to use annual age bins because the model has an annual time step
       # FUTURE: allow for different age bins rather than 1 year increment

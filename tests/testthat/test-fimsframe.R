@@ -358,6 +358,9 @@ test_that("`FIMSFrame()` accepts population length bins that cover the fleet len
 
 ## Edge handling ----
 test_that("`FIMSFrame()` returns correct outputs for edge cases", {
+  #' @description Test that `FIMSFrame()` reads catch and index data whose ages are all `NA`, as for a surplus production model, with no model ages.
+  expect_equal(get_n_ages(FIMSFrame(data_limited_tuna)), 0)
+
   #' @description Test that `get_data()` retrieves the data slot as a data frame when passed a data frame rather than a FIMSFrame object.
   expect_s3_class(get_data(data_big), "data.frame")
 
@@ -505,6 +508,22 @@ test_that("`FIMSFrame()` returns correct error messages", {
       unit = ifelse(type == "age_comp", "Proportion", unit)
     )),
     regexp = "units that FIMS does not\\s+use: \"Proportion\""
+  )
+
+  # A notes column with a value for each row splits each age composition into
+  # compositions of 1 row, which do not sum to 1. The bullets of each
+  # composition are messages.
+  #' @description Test that `FIMSFrame()` names a data column it does not use that splits a composition of proportions, and says to remove it if it is not an axis.
+  expect_error(
+    suppressMessages(FIMSFrame(dplyr::mutate(
+      data_big,
+      notes = paste("row", dplyr::row_number())
+    ))),
+    regexp = paste0(
+      "found\\s+in\\s+your\\s+age_comp(.|\n)*differ\\s+in\\s+\"notes\"",
+      "(.|\n)*treats\\s+every\\s+data\\s+column\\s+it\\s+does\\s+not\\s+use\\s+",
+      "as\\s+an\\s+axis(.|\n)*not\\s+an\\s+axis,\\s+remove\\s+it\\s+from\\s+the\\s+data"
+    )
   )
 
   #' @description Test that `FIMSFrame()` returns an error when an index of 0 is fit with dlnorm.
@@ -758,6 +777,14 @@ test_that("`FIMSFrame()` returns correct error messages", {
   #' @description Test that `FIMSFrame()` returns an error when there are no age data.
   expect_error(
     FIMSFrame(dplyr::mutate(data_big, age = NA_integer_)),
+    regexp = "they are all\\s+`NA`"
+  )
+  #' @description Test that `FIMSFrame()` returns an error when length compositions come with ages that are all `NA`, because only catch and index data can have no ages.
+  expect_error(
+    data_big |>
+      dplyr::filter(type %in% c("catch", "index", "length_comp")) |>
+      dplyr::mutate(age = NA_integer_) |>
+      FIMSFrame(),
     regexp = "they are all\\s+`NA`"
   )
 

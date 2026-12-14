@@ -30,18 +30,20 @@ estimates_table <- function(input, obj, report, gradient, sdreport) {
   )
   values <- assemble_split_parameters(
     parameter_list, input[["model_data"]][["split_parameters"]]
-  )
+  ) |>
+    derive_parameters(input[["model_data"]])
   model <- model_predictions(parameter_list, input[["model_data"]])
   fleets <- names(input[["model_data"]][["fleets"]])
   dplyr::bind_rows(
     parameter_rows(input, obj, gradient, sdreport, values),
     derived_quantity_rows(
-      input, report, sdreport, names(population_quantities(model))
+      input, report, sdreport,
+      names(population_quantities(model, input[["model_data"]][["model_type"]]))
     ),
     weight_at_age_rows(input)
   ) |>
-    fill_data_columns(input, report, values) |>
-    fill_process_columns(input, values, model[["population"]]) |>
+    fill_data_columns(input, report, values, model) |>
+    fill_process_columns(input, values, model) |>
     dplyr::mutate(
       # Fleet rows, and the rows of each fleet's selectivity and data
       # modules, are numbered by fleet order. The model has 1 population, so
@@ -58,7 +60,35 @@ estimates_table <- function(input, obj, report, gradient, sdreport) {
       # from a parameter tibble built by hand.
       year = as.integer(.data[["year"]])
     ) |>
-    dplyr::select(dplyr::all_of(estimate_columns))
+    schedule_columns(input[["model_data"]])
+}
+
+#' The columns of the get_estimates() table
+#'
+#' The schedule core adds a `population` column, with 1 population in
+#' stage 1, and 1 column per axis after `fleet`. A row with `NA` on an axis
+#' is summed over its levels. With transitions, `transition_name` and `to`
+#' follow the axes, so each flow's rows say which transition and flow they
+#' belong to, with the from level in the axis column.
+#' @noRd
+schedule_columns <- function(estimates, model_data) {
+  if (!utils::hasName(model_data, "schedule")) {
+    return(dplyr::select(estimates, dplyr::all_of(estimate_columns)))
+  }
+  schedule <- model_data[["schedule"]]
+  axes <- names(schedule[["categories"]])
+  flow_columns <- if (length(schedule[["transitions"]]) > 0) {
+    c("transition_name", "to")
+  }
+  estimates[["population"]] <- schedule[["population"]]
+  for (column in setdiff(c(axes, flow_columns), names(estimates))) {
+    estimates[[column]] <- NA_character_
+  }
+  columns <- append(
+    estimate_columns, c("population", axes, flow_columns),
+    after = match("fleet", estimate_columns)
+  )
+  dplyr::select(estimates, dplyr::all_of(columns))
 }
 
 #' 1 row per parameter value, with its estimate, standard error and gradient
@@ -176,15 +206,18 @@ parameter_rows <- function(input, obj, gradient, sdreport, values) {
     !parameter_table[["name"]] %in%
       input[["model_data"]][["used_parameter_names"]]
   parameter_table <- dplyr::filter(parameter_table, !is_unused_hyperparameter)
-  # The log_sd of each process is the sd of its normal density.
-  process_log_sd_names <- unlist(lapply(
-    input[["model_data"]][["densities"]],
-    function(density) {
-      if (density[["distribution_type"]] == "process") {
-        density[["hyperparameters"]][["log_sd"]]
-      }
+  # Each process's log_sd row takes its density's `distribution`, "normal"
+  # for every process structure.
+  log_sd_distribution <- character(0)
+  for (density in input[["model_data"]][["densities"]]) {
+    if (density[["distribution_type"]] != "process") {
+      next
     }
-  ))
+    for (log_sd_source in density[["hyperparameters"]][["log_sd"]]) {
+      log_sd_distribution[[log_sd_source[["name"]]]] <-
+        density_functions[[density[["family"]]]][["distribution"]]
+    }
+  }
   # Reference ages are data in the model. They are listed as constants, with
   # the other growth inputs.
   reference_ages <- input[["tibble"]] |>
@@ -198,9 +231,7 @@ parameter_rows <- function(input, obj, gradient, sdreport, values) {
       type = "vector",
       year = .data[["timing"]],
       input = .data[["value"]],
-      distribution = dplyr::if_else(
-        .data[["name"]] %in% process_log_sd_names, "normal", NA_character_
-      )
+      distribution = unname(log_sd_distribution[.data[["name"]]])
     )
 }
 
@@ -208,29 +239,33 @@ parameter_rows <- function(input, obj, gradient, sdreport, values) {
 #'
 #' `likelihood` is each value's log density and `lpdf` the process total.
 #' Only random effects get them. A fixed-effect (penalized) process is in the
-#' objective, but its rows are left NA. Other process structures have no
-#' density for 1 value on its own, so their rows are left NA too.
+#' objective, but its rows are left NA. An AR1 process or random walk has no
+#' density for 1 value on its own (its log density is 1 total), so its rows
+#' are left NA too.
 #' @noRd
-fill_process_columns <- function(estimates, input, values, population) {
-  for (density_entry in input[["model_data"]][["densities"]]) {
-    target <- which(estimates[["name"]] %in% density_entry[["target"]])
-    if (density_entry[["distribution_type"]] != "process" ||
-      density_entry[["structure"]] != "iid" ||
+fill_process_columns <- function(estimates, input, values, model) {
+  for (density in input[["model_data"]][["densities"]]) {
+    target <- which(estimates[["name"]] %in% density_targets(density))
+    if (density[["distribution_type"]] != "process" ||
       !all(estimates[["estimation_type"]][target] == "random_effects")) {
       next
     }
-    inputs <- density_inputs(density_entry, values, population)
-    process_values <- as.vector(inputs[["x"]])
-    process_mean <- rep_len(as.vector(inputs[["mean"]]), length(process_values))
+    inputs <- density_inputs(density, values, model, input[["model_data"]])
+    # Each value's log density, from the same function the model uses.
+    log_density <- evaluate_density(density, inputs)
+    process_values <- as.vector(inputs[["observed"]])
+    if (length(log_density) != length(process_values)) {
+      next
+    }
+    log_density <- as.vector(log_density)
+    process_mean <- rep_len(
+      as.vector(inputs[["expected"]]), length(process_values)
+    )
     log_sd <- rep_len(
       inputs[["hyperparameters"]][["log_sd"]], length(process_values)
     )
-    # Each value's log density, from the same function the model uses.
-    log_density <- purrr::map_dbl(seq_along(process_values), function(i) {
-      iid_process_lpdf(process_values[i], process_mean[i], log_sd[i])
-    })
     # Each row's position in the parameter's own order (by column).
-    position <- value_position(estimates[target, ], inputs[["x"]])
+    position <- value_position(estimates[target, ], inputs[["observed"]])
     estimates[["expected"]][target] <- process_mean[position]
     estimates[["log_sd"]][target] <- log_sd[position]
     estimates[["likelihood"]][target] <- log_density[position]
@@ -250,12 +285,13 @@ fill_process_columns <- function(estimates, input, values, population) {
 #' @noRd
 derived_quantity_rows <- function(input, report, sdreport, population_names) {
   model_data <- input[["model_data"]]
-  fleets <- names(model_data[["fleets"]])
+  groups <- report_groups(model_data)
   has_se <- length(sdreport) > 0
   # Not derived quantities, or the growth and age-to-length diagnostics,
   # which are in the report but not in the table.
   skip <- c(
     "jnll", "nll_components", "observation_lpdf", "log_expected_recruitment",
+    "log_expected_depletion",
     "age_to_length_conversion", "age_to_length_conversion_derived",
     "age_to_length_conversion_derived_used", "growth_derived_mean_WAA",
     "growth_mean_WAA", "growth_mean_LAA", "growth_sd_LAA"
@@ -275,35 +311,103 @@ derived_quantity_rows <- function(input, report, sdreport, population_names) {
       ))
     }
     is_fleet <- !name %in% population_names
-    groups <- if (is_fleet) fleets else NA_character_
+    quantity_groups <- if (is_fleet) groups[["fleet"]] else groups[["population"]]
     standard_errors <- if (has_se && name %in% names(sdreport[["value"]])) {
       sdreport[["sd"]][names(sdreport[["value"]]) == name]
     }
     n_earlier_values <- 0
-    for (i in seq_along(groups)) {
+    for (i in seq_len(min(length(report[[name]]), nrow(quantity_groups)))) {
       value <- report[[name]][[i]]
       if (length(value) == 0) {
         next
       }
+      group <- quantity_groups[i, ]
       dimensions <- value_dimensions(
-        name, dimension, length(value), model_data, groups[i]
+        name, dimension, length(value), model_data, group[["fleet"]],
+        fleet_data = group_fleet_data(model_data, group)
       )
+      # Only the first group, the pooled values, has standard errors.
       index <- n_earlier_values + seq_along(value)
       n_earlier_values <- n_earlier_values + length(value)
-      rows[[length(rows) + 1]] <- tibble::tibble(
-        module_name = if (is_fleet) "Fleet" else "Population",
-        label = name, fleet = groups[i],
-        year = dimensions[["year"]], age = dimensions[["age"]],
-        length = dimensions[["length"]],
-        # A value that is not finite (for example the log of a catch of 0) is
-        # shown as -999, the code for a missing value.
-        estimated = dplyr::if_else(is.finite(value), value, -999),
-        uncertainty = if (is.null(standard_errors)) NA_real_ else standard_errors[index],
-        estimation_type = "derived_quantity"
+      rows[[length(rows) + 1]] <- dplyr::bind_cols(
+        tibble::tibble(
+          module_name = if (is_fleet) "Fleet" else "Population",
+          label = name, fleet = group[["fleet"]],
+          year = dimensions[["year"]], age = dimensions[["age"]],
+          length = dimensions[["length"]],
+          # A value that is not finite (for example the log of a catch of 0)
+          # is shown as -999, the code for a missing value.
+          estimated = dplyr::if_else(is.finite(value), value, -999),
+          uncertainty = if (is.null(standard_errors) ||
+            max(index) > length(standard_errors)) {
+            NA_real_
+          } else {
+            standard_errors[index]
+          },
+          estimation_type = "derived_quantity",
+          report_group = group[["report_group"]]
+        ),
+        group[setdiff(names(group), c("fleet", "component", "report_group"))]
       )
     }
   }
   dplyr::bind_rows(rows)
+}
+
+#' The groups of the report's population and fleet quantities
+#'
+#' The catch-at-age model has 1 population group and 1 group per fleet. The
+#' schedule core's population quantities are pooled, then by category, and
+#' its fleet quantities are by fleet, then by data component with axis
+#' levels. Each group has its `report_group` id, its `fleet` and its axis
+#' levels (`NA` where summed).
+#' @return A list with the `population` and `fleet` groups, 1 row per
+#'   element of a reported quantity, in order.
+#' @noRd
+report_groups <- function(model_data) {
+  fleets <- names(model_data[["fleets"]])
+  if (!utils::hasName(model_data, "schedule")) {
+    return(list(
+      population = tibble::tibble(
+        fleet = NA_character_, report_group = "population"
+      ),
+      fleet = tibble::tibble(
+        fleet = fleets, component = NA_character_,
+        report_group = paste0("fleet:", fleets)
+      )
+    ))
+  }
+  schedule <- model_data[["schedule"]]
+  categories <- schedule[["categories"]]
+  population <- tibble::tibble(fleet = NA_character_, report_group = "population")
+  if (nrow(categories) > 1) {
+    population <- dplyr::bind_rows(
+      population,
+      dplyr::bind_cols(
+        tibble::tibble(
+          fleet = NA_character_,
+          report_group = paste0("category:", category_labels(categories))
+        ),
+        categories
+      )
+    )
+  }
+  fleet <- schedule[["fleet_groups"]]
+  fleet[["report_group"]] <- dplyr::if_else(
+    is.na(fleet[["component"]]),
+    paste0("fleet:", fleet[["fleet"]]),
+    paste0("component:", fleet[["component"]])
+  )
+  list(population = population, fleet = fleet)
+}
+
+#' The fleet data of a fleet group: its fleet's, or its data component's
+#' @noRd
+group_fleet_data <- function(model_data, group) {
+  if (!utils::hasName(group, "component") || is.na(group[["component"]])) {
+    return(NULL)
+  }
+  model_data[["schedule"]][["components"]][[group[["component"]]]][["fleet_data"]]
 }
 
 #' 1 row per empirical weight at age
@@ -313,9 +417,11 @@ derived_quantity_rows <- function(input, report, sdreport, population_names) {
 #' @noRd
 weight_at_age_rows <- function(input) {
   model_data <- input[["model_data"]]
-  # The model has 1 population.
+  # The model has 1 population. A surplus production model has no growth.
   population <- model_data[["populations"]][[1]]
-  if (population[["module_types"]][["growth"]] != "EWAA") {
+  module_types <- population[["module_types"]]
+  if (!utils::hasName(module_types, "growth") ||
+    !identical(module_types[["growth"]], "EWAA")) {
     return(NULL)
   }
   weight_at_age <- population[["growth_inputs"]][["weight_at_age"]]
@@ -340,23 +446,32 @@ weight_at_age_rows <- function(input) {
 #'
 #' @param name The quantity's name, for the error message.
 #' @param dimension The quantity's dimension: "year", "year_age",
-#'   "year_length" or "conditional_age_at_length".
+#'   "year_length", "conditional_age_at_length" or "na".
 #' @param n_values The number of values.
 #' @param model_data The `model_data` element of initialize_fims().
 #' @param fleet The fleet, for a quantity by length bin or conditional
 #'   age-at-length.
+#' @param fleet_data The fleet data of a data component, whose conditional
+#'   age-at-length rows are its own, or NULL for the fleet's.
 #' @return A list with `year` (the calendar year), `age` and `length`, with 1
 #'   value per value of the quantity, or NA when it is not by age or by length
 #'   bin.
 #' @noRd
 value_dimensions <- function(name, dimension, n_values, model_data,
-                             fleet = NA) {
-  ages <- model_data[["ages"]]
+                             fleet = NA, fleet_data = NULL) {
+  # A surplus production model has no ages.
+  ages <- if (utils::hasName(model_data, "ages")) model_data[["ages"]]
+  if (dimension == "na") {
+    return(list(year = NA, age = NA, length = NA))
+  }
   # The model data number years from 1, the first model year.
   first_year <- model_data[["start_year"]]
   if (dimension == "conditional_age_at_length") {
-    rows <- model_data[["fleets"]][[fleet]][["conditional_age_at_length"]]
-    length_bins <- model_data[["fleets"]][[fleet]][["length_bins"]]
+    if (is.null(fleet_data)) {
+      fleet_data <- model_data[["fleets"]][[fleet]]
+    }
+    rows <- fleet_data[["conditional_age_at_length"]]
+    length_bins <- fleet_data[["length_bins"]]
     return(list(
       year = rep(first_year + rows[["year"]] - 1L, each = length(ages)),
       age = rep(ages, length(rows[["year"]])),
@@ -398,15 +513,42 @@ estimate_row_for_link <- c(
   lengthcomp_proportion = "lengthcomp_expected"
 )
 
+#' The report group of a data component's expected values
+#'
+#' A component with no axis levels is reported with its fleet.
+#' @noRd
+observation_report_group <- function(model_data, component_name) {
+  component <- model_data[["schedule"]][["components"]][[component_name]]
+  if (component[["is_fleet_level"]]) {
+    paste0("fleet:", component[["fleet"]])
+  } else {
+    paste0("component:", component_name)
+  }
+}
+
+#' The label of the get_estimates() rows that hold a data set's values
+#'
+#' @param link The name of the quantity the data set is compared with.
+#' @noRd
+estimate_row_label <- function(link) {
+  if (link %in% names(estimate_row_for_link)) {
+    estimate_row_for_link[[link]]
+  } else {
+    link
+  }
+}
+
 #' Add observations and likelihood values to the derived-quantity rows
 #'
 #' `expected` holds the value the likelihood uses (log scale for lognormal
 #' data, proportions for compositions). `likelihood` is the log-likelihood of
 #' each observation and `lpdf` the total for the data set. Missing
 #' observations are NA in `observed`, and so are the expected composition
-#' counts in `estimated` where there is no observation.
+#' counts in `estimated` where there is no observation. A data set compared
+#' with a population quantity is on that quantity's rows for the model
+#' years. A data set compared with a parameter or a constant is not listed.
 #' @noRd
-fill_data_columns <- function(estimates, input, report, values) {
+fill_data_columns <- function(estimates, input, report, values, model) {
   estimates <- dplyr::mutate(
     estimates,
     expected = NA_real_, observed = NA_real_, lpdf = NA_real_,
@@ -415,7 +557,13 @@ fill_data_columns <- function(estimates, input, report, values) {
   )
   observation_lpdf <- report[["observation_lpdf"]]
   n_earlier_observations <- 0
-  for (component in input[["model_data"]][["likelihoods"]]) {
+  for (density in input[["model_data"]][["densities"]]) {
+    if (density[["distribution_type"]] != "data") {
+      next
+    }
+    component <- input[["model_data"]][["likelihoods"]][[
+      density[["observed"]][[1]][["name"]]
+    ]]
     observed <- flatten_by_year(component[["observed"]])
     # The multinomial skips a row (a year, or a year and length bin) with any
     # missing bin (multinomial_lpmf()), so no bin of that row is data.
@@ -428,20 +576,41 @@ fill_data_columns <- function(estimates, input, report, values) {
       n_earlier_observations + seq_len(n_observations)
     ]
     n_earlier_observations <- n_earlier_observations + n_observations
-    link <- component[["link"]]
-    row_label <- if (link %in% names(estimate_row_for_link)) {
-      estimate_row_for_link[[link]]
-    } else {
-      link
+    expected_source <- density[["expected"]][[1]]
+    if (!expected_source[["kind"]] %in% c("fleet", "population", "observation")) {
+      next
     }
-    is_fleet <- estimates[["fleet"]] %in% component[["fleet"]]
-    target <- which(estimates[["label"]] == row_label & is_fleet)
-    link_rows <- which(estimates[["label"]] == link & is_fleet)
+    link <- expected_source[["name"]]
+    row_label <- estimate_row_label(link)
+    # The rows of the group the expected values are reported in: the
+    # fleet's, a data component's with axis levels, or the pooled
+    # population's.
+    owner_group <- switch(expected_source[["kind"]],
+      fleet = paste0("fleet:", expected_source[["fleet"]]),
+      observation = observation_report_group(
+        input[["model_data"]], expected_source[["component"]]
+      ),
+      population = "population"
+    )
+    is_owner <- estimates[["report_group"]] %in% owner_group
+    target <- which(estimates[["label"]] == row_label & is_owner)
+    link_rows <- which(estimates[["label"]] == link & is_owner)
+    # A population quantity by year can have 1 more year than the data,
+    # which are compared with its model years (density_inputs()).
+    if (expected_source[["kind"]] == "population") {
+      target <- utils::head(target, n_observations)
+      link_rows <- utils::head(link_rows, n_observations)
+    }
     if (length(target) != n_observations || length(link_rows) != n_observations) {
+      owner <- if (expected_source[["kind"]] == "fleet") {
+        cli::format_inline("fleet {.val {expected_source[['fleet']]}}")
+      } else {
+        "the population"
+      }
       cli::cli_abort(c(
-        "x" = "There are {.val {length(target)}} {.val {row_label}} rows for
-        {.val {component[['fleet']]}}, but {.val {n_observations}}
-        observations.",
+        "x" = "The data density {.val {density[['nll_label']]}} has
+        {.val {n_observations}} observations, but there are
+        {.val {length(target)}} {.val {row_label}} rows for {owner}.",
         "i" = "Each observation needs 1 expected value in the report.",
         "i" = "Compare the fleet's data, from
         {.code dplyr::count(get_data(data), fleet, type)}, with its
@@ -453,14 +622,16 @@ fill_data_columns <- function(estimates, input, report, values) {
     estimates[["likelihood"]][target] <- log_density
     estimates[["lpdf"]][target] <- sum(log_density)
     # Only some families, such as the lognormal, have a log_sd.
-    family_values <- family_parameters(component, values)
-    if (utils::hasName(family_values, "log_sd")) {
+    hyperparameters <- density_inputs(
+      density, values, model, input[["model_data"]]
+    )[["hyperparameters"]]
+    if (utils::hasName(hyperparameters, "log_sd")) {
       estimates[["log_sd"]][target] <- rep_len(
-        family_values[["log_sd"]], n_observations
+        hyperparameters[["log_sd"]], n_observations
       )
     }
     estimates[["distribution"]][target] <-
-      likelihood_families[[component[["family"]]]][["distribution"]]
+      density_functions[[density[["family"]]]][["distribution"]]
     estimates[["input_type"]][target] <- "data"
   }
   # Expected composition counts are the expected proportions scaled to the

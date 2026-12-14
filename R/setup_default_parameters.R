@@ -33,6 +33,10 @@
 #'
 #' @param data A `FIMSFrame` object returned from running [FIMSFrame()] on
 #'   your long input data.
+#' @param model_type A string specifying the model, `"CatchAtAge"` (the
+#'   default) or `"SurplusProduction"`. A surplus production model has only
+#'   the Depletion rows from [setup_default_Depletion()]. Its fleets have no
+#'   parameters, because catch is known and q is calculated from the index.
 #' @return
 #' A `tibble` containing default parameter values and metadata for your model.
 #' Key columns are listed below:
@@ -97,9 +101,33 @@
 #'       module_type = "DoubleLogistic"
 #'     )
 #'   )
+#'
+#' # Set up a surplus production model
+#' data("data_limited_tuna")
+#' surplus_production_parameters <- setup_default_parameters(
+#'   data = FIMSFrame(data_limited_tuna),
+#'   model_type = "SurplusProduction"
+#' )
 #' }
-setup_default_parameters <- function(data) {
+setup_default_parameters <- function(
+  data,
+  model_type = c("CatchAtAge", "SurplusProduction")
+) {
   is.FIMSFrame(data)
+  model_type <- rlang::arg_match(model_type)
+  if (model_type == "SurplusProduction") {
+    return(setup_default_Depletion(data = data))
+  }
+  if (get_n_ages(data) == 0) {
+    cli::cli_abort(c(
+      "x" = "The data have no ages, so {.fn setup_default_parameters} cannot
+      set up a catch-at-age model.",
+      "i" = "For catch and index data with no ages, use
+      {.code model_type = \"SurplusProduction\"}.",
+      "i" = "Check the data types with {.code dplyr::count(get_data(data),
+      type)}."
+    ))
+  }
 
   fleets <- get_fleets(data)
 
@@ -729,12 +757,22 @@ setup_default_Selectivity <- function(
 #' @description
 #' This function sets up default parameters for a fleet module, including natural log of
 #' catchability coefficients (log_q) and fishing mortality (log_Fmort) for fleets.
-#' For fishing fleets, log_q is set to an estimation type of "constant" with a
-#' default value of 0, while log_Fmort is set to "fixed_effects". For survey
-#' fleets, log_q is set to "fixed_effects" and log_Fmort is set to "constant"
-#' with a default value of -200. For a year with a catch of 0, log_Fmort is
-#' also set to "constant" at -200, so fishing mortality is effectively 0 that
-#' year.
+#' Fleets with index data have log_q set to "fixed_effects"; otherwise, log_q is
+#' set to "constant". The default value of log_q is 0. Fleets with catch data
+#' have log_Fmort set to "fixed_effects" at -3, even if they also have index data.
+#' Fleets without catch data, including composition-only fleets, have log_Fmort
+#' set to "constant" at -200. For a year with a catch of 0, log_Fmort is also set
+#' to "constant" at -200, so fishing mortality is effectively 0 that year.
+#'
+#' log_Fmort follows the catch rows. Every data column that FIMS does not
+#' read itself, such as `area`, is taken as an axis, so remove a column that
+#' is not one. A fleet gets 1 log_Fmort for each year and set of levels in
+#' that year's catch rows, in a column of the same name. A catch of 0 sets
+#' only the log_Fmort of its year and levels to -200. A year with catch by
+#' area and a sum over areas gets log_Fmort by area only. [add_partition()] keeps these levels. A fleet
+#' with catch data also gets 1 `Fmort_multiplier` row, fixed at 1 with `NA` on
+#' every axis: the fleet fishes every category its catch rows cover at its
+#' full F until more specific rows set 0 or a fraction.
 #'
 #' @param fleet A character. Name of the fleet.
 #' @inherit setup_default_parameters
@@ -760,10 +798,9 @@ setup_default_Fleet <- function(
   assert_presence_of_fleet(data, fleet)
 
   # Extract fleet's type
-  fleet_types <- get_data(data) |>
-    dplyr::filter(.data$fleet == .env$fleet) |>
-    dplyr::pull(.data$type) |>
-    unique()
+  fleet_rows <- get_data(data) |>
+    dplyr::filter(.data$fleet == .env$fleet)
+  fleet_types <- unique(fleet_rows[["type"]])
 
   # Evaluate conditions upfront
   has_catch <- "catch" %in% fleet_types
@@ -776,46 +813,102 @@ setup_default_Fleet <- function(
       fleet = .env$fleet,
       label = "log_q",
       value = 0,
-      estimation_type = if (has_catch) "constant" else "fixed_effects"
+      estimation_type = if (has_index) "fixed_effects" else "constant"
     )
 
-  # Set up default parameters for fishing mortality
+  # Set up default parameters for fishing mortality: 1 per year for a fleet
+  # without catch, and 1 per catch cell for a fleet with catch
+  # (fishing_cells()).
+  cells <- if (has_catch) {
+    fishing_cells(dplyr::filter(fleet_rows, .data$type == "catch"))
+  } else {
+    tibble::tibble(
+      timing = get_start_year(data):get_end_year(data), is_zero = FALSE
+    )
+  }
   log_Fmort_default <- setup_default_parameters_template(
-    n_parameters = get_n_years(data)
+    n_parameters = nrow(cells)
   ) |>
     dplyr::mutate(
       module_name = "Fleet",
       fleet = .env$fleet,
       label = "log_Fmort",
-      timing = get_start_year(data):get_end_year(data),
-      value = if (has_index) -200 else -3,
-      estimation_type = if (has_index) "constant" else "fixed_effects"
-    )
+      # The data store years as doubles, and the parameter tibble as
+      # integers.
+      timing = as.integer(cells[["timing"]]),
+      value = if (has_catch) -3 else -200,
+      estimation_type = if (has_catch) "fixed_effects" else "constant"
+    ) |>
+    dplyr::bind_cols(dplyr::select(cells, -dplyr::any_of(c("timing", "is_zero"))))
 
   # A catch of 0 means the fleet did not fish that year. Nothing in the data
   # informs F then, so F is fixed at effectively 0 with the same -200 used for
   # fleets without catch, rather than estimated.
-  zero_catch_years <- get_data(data) |>
-    dplyr::filter(
-      .data$fleet == .env$fleet,
-      .data$type == "catch",
-      .data$observed == 0
-    ) |>
-    dplyr::pull(.data$timing)
   log_Fmort_default <- log_Fmort_default |>
     dplyr::mutate(
-      value = dplyr::if_else(
-        .data$timing %in% zero_catch_years, -200, .data$value
-      ),
+      value = dplyr::if_else(cells[["is_zero"]], -200, .data$value),
       estimation_type = dplyr::if_else(
-        .data$timing %in% zero_catch_years, "constant", .data$estimation_type
+        cells[["is_zero"]], "constant", .data$estimation_type
       )
     )
+
+  # A fleet with catch fishes each category its catch rows cover at its full
+  # F. Rows with axis levels, added after add_partition(), override this row
+  # for their categories: 0 where the fleet does not fish and a fraction where
+  # it fishes less. Surveys fish no category, so they have no row.
+  multiplier_default <- if (has_catch) {
+    setup_default_parameters_template(n_parameters = 1) |>
+      dplyr::mutate(
+        module_name = "Fleet",
+        fleet = .env$fleet,
+        label = "Fmort_multiplier",
+        value = 1,
+        estimation_type = "constant"
+      )
+  }
   # Compile all default parameters into a single list
   default <- dplyr::bind_rows(
     q_default,
-    log_Fmort_default
+    log_Fmort_default,
+    multiplier_default
   )
+}
+
+#' The catch cells of 1 fleet: 1 fishing mortality per cell
+#'
+#' F follows the catch rows. A cell is a year and the axis levels of that
+#' year's catch rows, so catch by area gives the fleet its own F in each area
+#' that year. FIMSFrame() gives every year a catch row, with -999 and NA on
+#' every axis for a missing year, so a year with no catch keeps 1 F over the
+#' categories the fleet fishes. In a year with a total and rows by area, only
+#' the rows by area are cells, and the total is their sum, so a year has no
+#' cell that a more specific one splits. The axes are the data columns that
+#' FIMS does not read itself and that have a level in the catch rows.
+#'
+#' @param catch_rows The catch rows of 1 fleet.
+#' @return A tibble with 1 row per cell: `timing`, 1 column per axis with
+#'   levels, and `is_zero`, whether every catch of the cell is 0.
+#' @noRd
+fishing_cells <- function(catch_rows) {
+  axes <- Filter(function(column) {
+    any(!is.na(catch_rows[[column]]))
+  }, setdiff(names(catch_rows), data_columns))
+  cells <- catch_rows |>
+    dplyr::summarize(
+      is_zero = all(.data[["observed"]] == 0),
+      .by = dplyr::all_of(c("timing", axes))
+    ) |>
+    dplyr::arrange(.data[["timing"]])
+  levels <- as.matrix(cells[axes])
+  # A cell is split when another cell of its year has its levels and more.
+  is_split <- vapply(seq_len(nrow(cells)), function(cell) {
+    given <- !is.na(levels[cell, ])
+    others <- setdiff(which(cells[["timing"]] == cells[["timing"]][cell]), cell)
+    any(vapply(others, function(other) {
+      identical(levels[other, given], levels[cell, given])
+    }, logical(1)))
+  }, logical(1))
+  cells[!is_split, c("timing", axes, "is_zero")]
 }
 
 #' Set up default maturity parameters
@@ -1110,4 +1203,136 @@ setup_default_Recruitment <- function(
 
   default <- dplyr::bind_rows(module_type_default, distribution_default) |>
     tidyr::fill(dplyr::all_of(c("module_name", "module_type")))
+}
+
+#' Set up default Pella--Tomlinson depletion parameters
+#'
+#' @description
+#' This function sets up default parameters for Pella--Tomlinson depletion,
+#' the population dynamics of the surplus production model. Parameters are
+#' the natural log of the growth rate, carrying capacity, shape and
+#' first-year depletion, log depletion in every later year, and the natural
+#' log of its process standard deviation.
+#'
+#' @inherit setup_default_parameters
+#' @return
+#' A tibble containing default depletion parameters. See
+#' [setup_default_Depletion()] for the model and the defaults.
+#' @seealso
+#' * [setup_default_Depletion()]
+#' @noRd
+#' @examples
+#' \dontrun{
+#' FIMS:::setup_default_PellaTomlinsonDepletion(
+#'   data = FIMSFrame(data_limited_tuna)
+#' )
+#' }
+setup_default_PellaTomlinsonDepletion <- function(data) {
+  is.FIMSFrame(data)
+  # K starts from the largest annual catch, so the catch is checked first.
+  catch_rows <- dplyr::filter(get_data(data), .data[["type"]] == "catch")
+  check_surplus_production_catch(catch_rows)
+  annual_catch <- catch_rows |>
+    dplyr::summarize(
+      observed = sum(.data[["observed"]]),
+      .by = dplyr::all_of("timing")
+    ) |>
+    dplyr::pull(.data[["observed"]])
+
+  module_defaults <- setup_default_parameters_template(n_parameters = 4) |>
+    dplyr::mutate(
+      label = c(
+        "log_growth_rate", "log_carrying_capacity", "log_shape",
+        "log_init_depletion"
+      ),
+      value = c(log(0.2), log(10 * max(annual_catch)), log(2), 0),
+      estimation_type = c(
+        "fixed_effects", "fixed_effects", "constant", "constant"
+      )
+    )
+  log_depletion <- setup_default_parameters_template(
+    n_parameters = get_n_years(data) - 1
+  ) |>
+    dplyr::mutate(
+      label = "log_depletion",
+      value = 0.0,
+      timing = (get_start_year(data) + 1):get_end_year(data),
+      estimation_type = "random_effects",
+      distribution_type = "process",
+      distribution = "Dnorm"
+    )
+  log_sd <- setup_default_parameters_template(n_parameters = 1) |>
+    dplyr::mutate(
+      label = "log_sd",
+      value = log(0.1),
+      estimation_type = "constant",
+      distribution_type = "process",
+      distribution = "Dnorm",
+      target_label = "log_depletion"
+    )
+
+  dplyr::bind_rows(module_defaults, log_depletion, log_sd) |>
+    dplyr::mutate(
+      module_name = "Depletion",
+      module_type = "PellaTomlinson"
+    )
+}
+
+#' Set up default depletion parameters
+#'
+#' @description
+#' This function sets up default parameters for a depletion module, the
+#' population dynamics of a surplus production model.
+#'
+#' @param module_type A string specifying the type of depletion module. The
+#'   available options are
+#'   `r toString(eval(formals(setup_default_Depletion)[["module_type"]]))`.
+#' @details
+#' Expected depletion (biomass divided by carrying capacity K) at the start of
+#' the next year is
+#' \deqn{P_{t+1} = P_t + \frac{r}{m - 1} P_t (1 - P_t^{m - 1}) - \frac{C_t}{K},}
+#' where r is the growth rate, m the shape and C the total catch of all
+#' fleets, which is known and taken after production. Growth per unit
+#' biomass near 0 is r / (m - 1), so r is the intrinsic growth rate only for
+#' the Schaefer model (m = 2). From the second year on, log depletion is a
+#' random effect with normal process error around the log of the expected
+#' depletion. Depletion in the first year is the initial depletion, without
+#' process error. Each index is q times biomass at the start of the year,
+#' where log q is the mean of log(index / biomass) weighted by 1 / sd^2, its
+#' maximum likelihood estimate given biomass. q is not a parameter, so the
+#' standard error of `catchability` comes from biomass only and leaves out
+#' the variance of log q given biomass. `glance()` counts 1 q per index in
+#' the number of parameters.
+#'
+#' The defaults are a Schaefer model (shape of 2) that starts unfished
+#' (initial depletion of 1). The starting values are a growth rate of 0.2 and
+#' a carrying capacity of 10 times the largest annual catch, and both are
+#' estimated. The process standard deviation is 0.1 and constant, because
+#' without a prior its maximum likelihood estimate often goes to 0.
+#' @inherit setup_default_parameters
+#' @return
+#' A tibble containing default depletion parameters. See
+#' \code{\link{setup_default_parameters}} for full column descriptions. The
+#' process standard deviation row names its target, `log_depletion`, in the
+#' `target_label` column.
+#' @export
+#' @keywords setup_default_parameters
+#' @seealso
+#' * [setup_default_parameters()]
+#' @examples
+#' \dontrun{
+#' default_depletion_parameters <- setup_default_Depletion(
+#'   data = FIMSFrame(data_limited_tuna),
+#'   module_type = "PellaTomlinson"
+#' )
+#' }
+setup_default_Depletion <- function(
+  data,
+  module_type = c("PellaTomlinson")
+) {
+  is.FIMSFrame(data)
+  module_type <- rlang::arg_match(module_type)
+  switch(module_type,
+    "PellaTomlinson" = setup_default_PellaTomlinsonDepletion(data)
+  )
 }

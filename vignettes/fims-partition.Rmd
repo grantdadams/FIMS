@@ -1,0 +1,371 @@
+---
+title: "Categories and transitions in the draft schedule core"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Categories and transitions in the draft schedule core}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+level: "contributor"
+summary: "How to set up sexes, areas and movement in the draft schedule core, for review of the interface"
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
+# Set local options so vignette output is clean and consistent
+# (avoids color codes and subtle formatting in rendered docs)
+withr::local_options(list(
+  cli.num_colors = 1,
+  crayon.enabled = FALSE,
+  pillar.subtle = FALSE,
+  width = 100
+))
+```
+
+## The draft core
+
+This vignette shows how to set up a model with sexes, areas and movement in the draft partition and timing core of FIMS. It is written for review of the interface, so each model is evaluated at its starting values and none is fit.
+
+The core splits a population into categories. An axis is 1 way to split it, such as sex or area. A level is a value on an axis, such as `"female"`. A category is 1 combination of levels, such as females in the west. Each year runs a schedule of events that `get_schedule()` prints. A transition moves fish between categories once a year, after ageing and before recruitment.
+
+Inside the core, the numbers at age of a population are 1 matrix, with 1 row per category, in the order `get_schedule()` lists them, and 1 column per age. M, F, selectivity, maturity and the other values by age are matrices of the same shape, made before the first year. So every category has the model's ages, and the build stops if a category's values by age do not cover them. The report still gives each category on its own.
+
+A figure of how the core builds, runs and reports a model is at `system.file("architecture", "fims-architecture.pdf", package = "FIMS")`.
+
+The core is a draft. It runs beside the catch-at-age model, which stays the default. Turn it on with `options(fims.core = "schedule")`. The catch-at-age model refuses partition rows, with a message that names the option.
+
+With no axes, the draft core gives the catch-at-age model. Here is the default model of `data_big` in both cores, at its starting values.
+
+```{r no-axes}
+library(FIMS)
+data_4_model <- FIMSFrame(data_big)
+default_parameters <- setup_default_parameters(data_4_model)
+catch_at_age_fit <- initialize_fims(default_parameters, data_4_model) |>
+  fit_fims(optimize = FALSE)
+
+options(fims.core = "schedule")
+no_axes_fit <- initialize_fims(default_parameters, data_4_model) |>
+  fit_fims(optimize = FALSE)
+
+# The joint negative log-likelihood from the report, and the Laplace
+# objective that the fit minimizes, at the starting values
+objectives <- function(fit) {
+  obj <- get_obj(fit)
+  c(jnll = get_report(fit)[["jnll"]], objective = obj[["fn"]](obj[["par"]]))
+}
+core_objectives <- rbind(
+  catch_at_age = objectives(catch_at_age_fit),
+  schedule = objectives(no_axes_fit)
+)
+print(core_objectives, digits = 15)
+core_objectives["catch_at_age", ] - core_objectives["schedule", ]
+```
+
+The joint negative log-likelihood is the same to the last digit. The Laplace objective differs by `r format(abs(diff(core_objectives[, "objective"])), digits = 2)`, from rounding in the inner optimization over the recruitment deviations.
+
+## 2 sexes
+
+### The data
+
+Each axis needs a column of the same name in the data. `NA` on an axis means every level of it. So an observation with `sex = NA` is fit to the sum over both sexes, and a row with `sex = "female"` is fit to females alone. Here every observation in `data_big` is pooled over sex.
+
+A model with axes also needs `fecundity_at_age`, the spawning output of 1 fish at each age, for every category. Each row needs a level on every axis, so no category counts toward spawning output unless the data say so. Here fecundity is weight at age for females and 0 for males.
+
+```{r two-sex-data}
+weight_at_age <- dplyr::filter(data_big, type == "weight_at_age")
+sex_levels <- tibble::tibble(sex = c("female", "male"))
+fecundity_at_age <- weight_at_age |>
+  dplyr::cross_join(sex_levels) |>
+  dplyr::mutate(
+    type = "fecundity_at_age",
+    observed = dplyr::if_else(sex == "female", observed, 0)
+  )
+data_two_sex <- data_big |>
+  dplyr::mutate(sex = NA_character_) |>
+  dplyr::bind_rows(fecundity_at_age) |>
+  FIMSFrame()
+```
+
+### The parameters
+
+`add_partition()` adds a `sex` column to the parameter tibble, `NA` on every row, and 1 `Partition` row per category. It crosses the axes it is given. It also takes `exclude`, or a table with 1 row per category, for axes that are not fully crossed. `add_recruitment_split()` gives each category its share of the recruits.
+
+```{r two-sex-partition}
+two_sex <- setup_default_parameters(data_two_sex) |>
+  add_partition(sex = c("female", "male")) |>
+  add_recruitment_split(sex = c(female = 0.5, male = 0.5))
+two_sex |>
+  dplyr::filter(
+    module_name == "Partition" | label == "recruitment_proportion"
+  ) |>
+  dplyr::select(module_name, label, sex, value, estimation_type)
+```
+
+The draft needs 2 more kinds of rows, and it has no verb for them yet:
+
+* `log_init_naa`, 1 row per category and age. A shared row would give every category all of the initial numbers.
+* `proportion_female`, 1 row per category. Here it is 1 in both sexes, and fecundity says which sex spawns.
+
+`write_category_rows()` writes them with dplyr. It is part of this vignette, not of FIMS. Initial numbers are split by each category's share of the recruits.
+
+```{r write-category-rows}
+write_category_rows <- function(parameters, axes) {
+  shares <- parameters |>
+    dplyr::filter(label == "recruitment_proportion") |>
+    dplyr::select(dplyr::all_of(axes), share = value)
+  by_category <- parameters |>
+    dplyr::filter(label %in% c("log_init_naa", "proportion_female")) |>
+    dplyr::select(-dplyr::all_of(axes)) |>
+    dplyr::cross_join(shares) |>
+    dplyr::mutate(value = dplyr::if_else(
+      label == "log_init_naa", value + log(share), 1
+    )) |>
+    dplyr::select(-share)
+  parameters |>
+    dplyr::filter(!label %in% c("log_init_naa", "proportion_female")) |>
+    dplyr::bind_rows(by_category)
+}
+two_sex <- write_category_rows(two_sex, axes = "sex")
+```
+
+### The schedule
+
+`get_schedule()` prints the categories and the order of events in each year. It runs only the estimation type, partition, F and schedule checks of `initialize_fims()`. `initialize_fims()` runs more checks, such as those of fecundity and of recruitment levels, and that the data of a fleet with no axis levels are read at 1 fraction of the year. It also checks that every fleet has `log_Fmort` rows, that a model with no partition has 1 catch row per fleet and year, that the rows of a prior are constant, and that the rows `add_process()` makes `derived` keep that estimation type and a `value` of `NA`. So a model whose schedule prints can still stop when it is built. Ageing and recruitment happen at the year boundary, so they are listed from year 2.
+
+```{r two-sex-schedule}
+get_schedule(two_sex, data_two_sex)
+```
+
+2 parameter rows place spawning and recruitment in the year. A `Population` row with the label `spawning_fraction` is the fraction of the year, from 0 up to but not including 1, at which spawning output is read. Give 1 row with a `timing` of `NA`, or 1 row for each model year. A `Recruitment` row with the label `recruitment_lag` is the whole number of years from spawning to the recruits it gives. Without these rows, spawning output is read at the start of the year and its recruits come 1 year later, as in the catch-at-age model. The build reads both rows as fixed inputs, so their `estimation_type` is `"constant"` and they have `NA` on every axis.
+
+### Spawning output
+
+Both sexes have the same biology here, and each gets half of the recruits and half of the initial numbers. Females spawn by their fecundity, so recruitment reads the spawning output of the model with no axes, and the objective is the same.
+
+```{r two-sex-objective}
+two_sex_fit <- initialize_fims(two_sex, data_two_sex) |>
+  fit_fims(optimize = FALSE)
+print(
+  rbind(no_axes = objectives(no_axes_fit), two_sex = objectives(two_sex_fit)),
+  digits = 15
+)
+```
+
+Spawning biomass does not use fecundity. It uses `proportion_female` and weight at age. With `proportion_female` of 1 in both sexes, it counts mature males too.
+
+```{r two-sex-spawning-biomass}
+spawning_biomass <- dplyr::bind_rows(
+  no_axes = get_estimates(no_axes_fit),
+  two_sex = get_estimates(two_sex_fit),
+  .id = "model"
+) |>
+  dplyr::filter(label == "spawning_biomass", year == 1) |>
+  dplyr::select(model, label, sex, year, estimated)
+spawning_biomass
+```
+
+```{r two-sex-ratio, include = FALSE}
+pooled <- dplyr::filter(spawning_biomass, is.na(sex))
+biomass_ratio <- pooled[["estimated"]][pooled[["model"]] == "two_sex"] /
+  pooled[["estimated"]][pooled[["model"]] == "no_axes"]
+```
+
+The pooled 2-sex spawning biomass is `r round(biomass_ratio, 2)` times the value with no axes. Setting `proportion_female` to 0 for males would give female spawning biomass. Spawning output, which recruitment reads, is not in `get_estimates()` yet. How FIMS should define spawning output and spawning biomass with a sex axis is not settled. It is an open decision for the group (#2004, #1854).
+
+## Sexes and areas, with movement
+
+`add_partition()` takes every axis in 1 call, so a model with sexes and areas starts again from the default parameters. The data need an `area` column, and fecundity for each of the 4 categories.
+
+```{r sex-area-data}
+categories <- tidyr::expand_grid(
+  sex = c("female", "male"), area = c("west", "east")
+)
+fecundity_at_age <- weight_at_age |>
+  dplyr::cross_join(categories) |>
+  dplyr::mutate(
+    type = "fecundity_at_age",
+    observed = dplyr::if_else(sex == "female", observed, 0)
+  )
+data_sex_area <- data_big |>
+  dplyr::mutate(sex = NA_character_, area = NA_character_) |>
+  dplyr::bind_rows(fecundity_at_age) |>
+  FIMSFrame()
+```
+
+`add_recruitment_split()` multiplies the shares on each axis. `add_transition()` adds the movement, named by `transition_name`. `add_process()` finds a transition's rows by that name, as it finds a fleet's selectivity by `fleet`.
+
+```{r sex-area-parameters}
+sex_area <- setup_default_parameters(data_sex_area) |>
+  add_partition(sex = c("female", "male"), area = c("west", "east")) |>
+  add_recruitment_split(
+    sex = c(female = 0.5, male = 0.5), area = c(west = 0.7, east = 0.3)
+  ) |>
+  write_category_rows(axes = c("sex", "area")) |>
+  add_transition(
+    transition_name = "Movement", axis = "area",
+    module_type = "AdditiveLogistic"
+  )
+sex_area |>
+  dplyr::filter(label == "recruitment_proportion") |>
+  dplyr::select(label, sex, area, value)
+movement_rows <- sex_area |>
+  dplyr::filter(module_name == "Transition") |>
+  dplyr::select(
+    module_name, transition_name, label, sex, area, to, value, estimation_type
+  )
+movement_rows
+```
+
+`AdditiveLogistic` is a matrix form. It has a flow between every pair of levels on the axis, so it takes no `from` or `to`. Each row is 1 flow, with the from level in the axis column and the to level in `to`. `NA` on `sex` applies each flow to both sexes. `logit_probability` is the log of the ratio of the fish that take a flow to the fish that stay. With no values given, it starts at `r round(movement_rows[["value"]][1], 2)`, so a proportion of `r plogis(movement_rows[["value"]][1])` of the fish in each area moves each year. The rows are estimated by default. The flow form, `Logistic`, takes `from` and `to` and gives each flow a proportion by age, such as a sex change in a protogynous species.
+
+The schedule shows the movement after ageing and before recruitment, so new recruits do not move in their first year.
+
+```{r sex-area-schedule}
+get_schedule(sex_area, data_sex_area)
+```
+
+Which year's value a transition uses is a choice still to confirm. The draft applies the value of year y as fish enter year y, as recruitment uses the process value of the year recruits enter. The values of year 1 set the unfished equilibrium.
+
+## Overlapping rows
+
+`NA` on an axis means every level, so 2 rows can cover 1 category. The draft follows option 2A of discussion #2045: the more specific row wins. Here every category reads the default `log_M` rows, except males in the east, who read their own.
+
+```{r overlap}
+log_M_male_east <- sex_area |>
+  dplyr::filter(label == "log_M") |>
+  dplyr::mutate(sex = "male", area = "east", value = log(0.3))
+male_east <- dplyr::bind_rows(sex_area, log_M_male_east)
+male_east_fit <- initialize_fims(male_east, data_sex_area) |>
+  fit_fims(optimize = FALSE)
+get_estimates(male_east_fit) |>
+  dplyr::filter(label == "mortality_M", year == 1, age == 1) |>
+  dplyr::select(label, sex, area, year, age, estimated)
+```
+
+The row with `NA` on both axes is M pooled over the categories, weighted by numbers at the start of the year.
+
+When 2 rows cover a category and neither is more specific, the build stops. A row for males and a row for the east both cover males in the east.
+
+```{r overlap-error, error = TRUE}
+log_M_male <- sex_area |>
+  dplyr::filter(label == "log_M") |>
+  dplyr::mutate(sex = "male", value = log(0.3))
+log_M_east <- sex_area |>
+  dplyr::filter(label == "log_M") |>
+  dplyr::mutate(area = "east", value = log(0.25))
+dplyr::bind_rows(sex_area, log_M_male, log_M_east) |>
+  initialize_fims(data_sex_area)
+```
+
+The same rule picks the row of a transition flow and of an `Fmort_multiplier`. `recruitment_proportion`, `log_init_naa` and `proportion_female` still need 1 row per category.
+
+## Where a fleet fishes
+
+F follows the catch rows. For each fleet and year, `setup_default_parameters()` writes 1 `log_Fmort` row per set of axis levels in that year's catch rows. In a year with a total and rows by level, it writes the rows by level only. Here `fleet1`'s catch is summed over areas through year 10 and given by area from year 11.
+
+```{r catch-by-area}
+# From year 11, split the catch 70% west and 30% east, as the recruits are.
+catch_by_area <- data_big |>
+  dplyr::filter(type == "catch", timing > 10) |>
+  tidyr::crossing(area = c("west", "east")) |>
+  dplyr::mutate(
+    sex = NA_character_,
+    observed = observed * dplyr::if_else(area == "west", 0.7, 0.3)
+  )
+data_catch_by_area <- data_big |>
+  dplyr::mutate(sex = NA_character_, area = NA_character_) |>
+  dplyr::filter(!(type == "catch" & timing > 10)) |>
+  dplyr::bind_rows(catch_by_area, fecundity_at_age) |>
+  FIMSFrame()
+area_catch <- setup_default_parameters(data_catch_by_area) |>
+  add_partition(sex = c("female", "male"), area = c("west", "east")) |>
+  add_recruitment_split(
+    sex = c(female = 0.5, male = 0.5), area = c(west = 0.7, east = 0.3)
+  ) |>
+  write_category_rows(axes = c("sex", "area"))
+area_catch |>
+  dplyr::filter(fleet == "fleet1", label == "log_Fmort", timing %in% 10:11) |>
+  dplyr::select(label, fleet, sex, area, timing, value, estimation_type)
+```
+
+`add_partition()` keeps the `log_Fmort` rows by area that `setup_default_parameters()` wrote. In a year with catch by area and a total over areas, the total is fit to the predicted catch summed over areas. A catch of 0 fixes `log_Fmort` for that year and those levels at -200. A year with no catch, which `FIMSFrame()` fills with -999 and `NA` on every axis, gets 1 estimated `log_Fmort` over the categories the fleet fishes. In a year with catch by area, each area the fleet fishes needs a row, with -999 if its catch is not known.
+
+A fleet fishes only the categories its catch rows cover with a value other than -999, in some year. A level whose catch is -999 in every year is not fished, and the build stops until its `log_Fmort` rows are removed. A fleet whose catch is -999 in every year fishes no category, so the build stops. Give a fishery known catch, or 0, in at least 1 year. For a fleet that does not fish, such as a survey, remove its catch rows and rerun `setup_default_parameters()`, which then writes its `log_Fmort` rows as constant. Whether a -999 should say where a fleet fishes is a question for the group. Fleets without catch, such as `survey1`, fish no category, and the build stops if their `log_Fmort` is estimated.
+
+`Fmort_multiplier` scales a fleet's F by category. It is a fixed number from 0 to 1, the same in every year. `setup_default_parameters()` gives each fleet with catch 1 row with a value of 1 and `NA` on every axis. A more specific row wins, as for M above. A fleet whose F on females is half its F on males at every age, such as a trap fleet that releases half the females it catches alive, would have:
+
+```{r multiplier}
+half_females <- dplyr::bind_rows(area_catch, tibble::tibble(
+  module_name = "Fleet", fleet = "fleet1", label = "Fmort_multiplier",
+  sex = "female", value = 0.5, estimation_type = "constant"
+))
+half_females |>
+  dplyr::filter(label == "Fmort_multiplier") |>
+  dplyr::select(label, fleet, sex, area, value, estimation_type)
+half_females_fit <- initialize_fims(half_females, data_catch_by_area) |>
+  fit_fims(optimize = FALSE)
+oldest_age <- max(get_ages(data_catch_by_area))
+get_estimates(half_females_fit) |>
+  dplyr::filter(
+    label == "mortality_F", year == 11, age == oldest_age, !is.na(sex)
+  ) |>
+  dplyr::select(label, sex, area, year, age, estimated)
+```
+
+Each `log_Fmort` value needs a multiplier of 1 in at least 1 category it covers, so `log_Fmort` is always the F where the fleet fishes hardest. A multiplier of 0 leaves the category out of the fleet. A composition of a fleet's catch only in categories the fleet does not fish would have expected proportions of 0 / 0, so the build stops. It also stops if a multiplier is estimated. A difference in F between levels belongs in `log_Fmort` instead, which for now means `log_Fmort` rows by level each year. If you write `log_Fmort` rows by level without catch by that level, the build warns, since those F values rest on the compositions and indices.
+
+## A random effect shared across levels
+
+With axes, the random term of an `add_process()` formula can group values more coarsely than the rows. `inflection_point ~ sex + (1 | year)` gives the fishery's selectivity 1 inflection point per sex and 1 deviation per year shared by both sexes. So the gap between the sexes is the same every year.
+
+```{r shared-random-effect}
+add_process(
+  sex_area, inflection_point ~ sex + (1 | year),
+  module_name = "Selectivity", fleet = "fleet1"
+) |>
+  dplyr::filter(module_name == "Selectivity", fleet == "fleet1") |>
+  dplyr::count(label, sex, area, estimation_type)
+```
+
+The `expected_mean` rows of each sex share 1 estimate through `map_group`. The deviations are rows of their own, with `NA` on `sex`, so both sexes read them. Each `inflection_point` is `derived`: its sex's mean plus its year's deviation, computed in the model, with no design matrix. So its `value` is `NA`, and the build stops if it is a number. Start values go on the `expected_mean` and `deviation` rows. `(1 | sex:year)` would give each sex its own deviations, and `logit_probability ~ from + (1 | from:year)` varies a transition by from level and year. A random term shared across levels is iid, or AR1 by year alone. Derived values are listed in `get_estimates()`, with an `input` of `NA`, but have no standard error yet.
+
+## What get_estimates() returns
+
+`get_estimates()` gains a `population` column and 1 column per axis after `fleet`. With transitions, `transition_name` and `to` follow.
+
+```{r estimates}
+sex_area_fit <- initialize_fims(sex_area, data_sex_area) |>
+  fit_fims(optimize = FALSE)
+estimates <- get_estimates(sex_area_fit)
+names(estimates)
+```
+
+Each flow's row names its transition, with the from level in the axis column and the to level in `to`.
+
+```{r estimates-flows}
+estimates |>
+  dplyr::filter(label == "logit_probability") |>
+  dplyr::select(transition_name, label, sex, area, to, estimated)
+```
+
+Population quantities are reported by category, and pooled with `NA` on every axis. Pooled numbers, biomass and catch are sums over the categories. Only the pooled values go to `ADREPORT()`, so only they will have standard errors.
+
+```{r estimates-by-category}
+estimates |>
+  dplyr::filter(label == "biomass", year == get_end_year(data_sex_area)) |>
+  dplyr::select(label, population, sex, area, year, estimated)
+```
+
+## Not in the draft yet
+
+* Weight at age, growth, ageing error and length bins by category. The build refuses them, so a 2-sex model cannot yet have weight at age by sex.
+* Seasons, fishing over part of the year, and transitions at times other than the year boundary.
+* 2 transitions on the same category, such as changing sex and moving between areas. The build refuses them, as the result depends on which runs first.
+* Recruitment parameters by category, and more than 1 population.
+* An estimated ratio of F between levels, such as `log_Fmort ~ factor(year) + sex`, which needs linear predictors (#1943).
+* Priors on transition parameters. `add_priors()` refuses them.
+
+To go back to the catch-at-age model:
+
+```{r reset}
+options(fims.core = NULL)
+```

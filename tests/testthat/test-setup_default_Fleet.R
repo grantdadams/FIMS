@@ -27,10 +27,113 @@ test_that("`setup_default_Fleet()` works with correct inputs", {
   #' @description Test that yearly Fmort rows match the number of years in data.
   expect_equal(sum(result[["label"]] == "log_Fmort"), get_n_years(data))
 
+  #' @description Test that a fleet with catch gets 1 constant Fmort_multiplier of 1 and a survey gets none.
+  expect_equal(
+    object = dplyr::filter(result, label == "Fmort_multiplier")[
+      c("value", "estimation_type", "timing")
+    ],
+    expected = tibble::tibble(
+      value = 1, estimation_type = "constant", timing = NA_integer_
+    )
+  )
+  expect_false(
+    "Fmort_multiplier" %in% setup_default_Fleet(data, "survey1")[["label"]]
+  )
+
+  clear()
+})
+
+test_that("`setup_default_Fleet()` writes 1 log_Fmort per catch cell", {
+  # Catch summed over areas in years 1-10 and by area in years 11-30. Year
+  # 30 also has the sum, and the west catch is 0 in year 12.
+  catch <- dplyr::filter(data_big, type == "catch")
+  by_area <- catch |>
+    dplyr::filter(timing > 10) |>
+    tidyr::crossing(area = c("west", "east")) |>
+    dplyr::mutate(observed = dplyr::case_when(
+      area == "west" & timing == 12 ~ 0,
+      area == "west" ~ 0.7 * observed,
+      .default = 0.3 * observed
+    ))
+  area_data <- data_big |>
+    dplyr::mutate(area = NA_character_) |>
+    dplyr::filter(!(type == "catch" & timing %in% 11:29)) |>
+    dplyr::bind_rows(by_area) |>
+    FIMSFrame()
+  mortality <- setup_default_Fleet(data = area_data, fleet = "fleet1") |>
+    dplyr::filter(label == "log_Fmort") |>
+    dplyr::arrange(timing, area)
+
+  #' @description Test that setup_default_Fleet() gives 1 F per year for catch summed over areas, 1 F per year and area for catch by area, and no F for a sum in a year that has catch by area.
+  expect_equal(
+    object = mortality[c("timing", "area")],
+    expected = tibble::tibble(
+      timing = c(1:10, rep(11:30, each = 2)),
+      area = c(rep(NA, 10), rep(c("east", "west"), 20))
+    )
+  )
+  #' @description Test that setup_default_Fleet() fixes F at -200 only in the area and year with a catch of 0.
+  expect_equal(
+    object = dplyr::filter(mortality, estimation_type == "constant")[
+      c("timing", "area", "value")
+    ],
+    expected = tibble::tibble(timing = 12L, area = "west", value = -200)
+  )
+
   clear()
 })
 
 ## Edge handling ----
+test_that("`setup_default_Fleet()` bases defaults on catch and index independently", {
+  index_data <- data_big |>
+    dplyr::filter(.data[["type"]] == "index") |>
+    dplyr::mutate(fleet = "fleet1")
+  fleet_data <- data_big |>
+    dplyr::bind_rows(index_data) |>
+    dplyr::mutate(
+      observed = dplyr::if_else(
+        .data[["type"]] == "catch" & .data[["timing"]] == 3,
+        0, .data[["observed"]]
+      )
+    )
+
+  for (data_types in list(
+    "catch", "index", c("catch", "index"), character()
+  )) {
+    frame <- fleet_data |>
+      dplyr::filter(
+        .data[["fleet"]] != "fleet1" |
+          !.data[["type"]] %in% c("catch", "index") |
+          .data[["type"]] %in% data_types
+      ) |>
+      FIMSFrame()
+    result <- setup_default_Fleet(data = frame, fleet = "fleet1")
+    catchability <- dplyr::filter(result, .data[["label"]] == "log_q")
+    mortality <- dplyr::filter(result, .data[["label"]] == "log_Fmort")
+
+    #' @description Test that q is estimated only when the fleet has an index, regardless of catch.
+    expect_equal(catchability[["value"]], 0)
+    expect_equal(
+      catchability[["estimation_type"]],
+      if ("index" %in% data_types) "fixed_effects" else "constant"
+    )
+
+    fishing_years <- "catch" %in% data_types & mortality[["timing"]] != 3
+
+    #' @description Test that F is estimated only for fleets with catch, excluding zero-catch years, regardless of index.
+    expect_equal(
+      mortality[["value"]],
+      dplyr::if_else(fishing_years, -3, -200)
+    )
+    expect_equal(
+      mortality[["estimation_type"]],
+      dplyr::if_else(fishing_years, "fixed_effects", "constant")
+    )
+  }
+
+  clear()
+})
+
 test_that("`setup_default_Fleet()` works with edge cases", {
   result <- setup_default_Fleet(data = data, fleet = fleet)
 

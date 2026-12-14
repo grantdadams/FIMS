@@ -1,0 +1,1089 @@
+# The schedule: the order of events within each year
+#
+# The build makes 1 list of events per model year before the model is
+# recorded, and get_schedule() prints it. Each event sets rates, changes
+# numbers or observes them, at a fraction of the year, and names its function
+# in `event_functions` (R/events.R). step_year() (R/step_year.R) runs a
+# year's events in order. Between events, numbers decline by exp(-Z dt).
+#
+# Ageing and recruitment happen at the year boundary. The code runs them as
+# the last events of the year before, and get_schedule() prints them at
+# fraction 0, the start of the year they begin.
+
+# Ties at 1 fraction follow this order of process phases, never the order
+# the user wrote things in. At the year boundary: ageing, transitions, then
+# recruitment, so new recruits do not move in their first year. Within the
+# year: rates, then observations. Change this 1 line to change the rule.
+event_phase_order <- c("ageing", "transition", "recruitment", "rates", "observe")
+
+# Parameter rows the schedule reads when the model is built, by label, with
+# their module. They place events in the year, so they are inputs, not
+# parameters: the build reads them and leaves them out of the RTMB
+# parameters.
+# - spawning_fraction: the fraction of the year at which spawning output is
+#   read, 1 value or 1 per year. 0 when not given, as in the catch-at-age
+#   model.
+# - recruitment_lag: the years from spawning to the recruitment it gives. 1
+#   when not given, as in the catch-at-age model.
+schedule_inputs <- c(
+  spawning_fraction = "Population", recruitment_lag = "Recruitment"
+)
+
+#' Read the schedule inputs from the parameter tibble
+#'
+#' @param parameters The parameter tibble.
+#' @param years The model years.
+#' @return A list with `spawning_fraction` (1 value per model year),
+#'   `recruitment_lag` and the `parameters` without the input rows.
+#' @noRd
+read_schedule_inputs <- function(parameters, years) {
+  is_input <- parameters[["label"]] %in% names(schedule_inputs) &
+    parameters[["module_name"]] %in% schedule_inputs[parameters[["label"]]]
+  inputs <- parameters[is_input, ]
+  # A row with no estimation_type is constant (initialize_parameters()). A
+  # derived row would be read as a fixed value too.
+  not_constant <- inputs[!inputs[["estimation_type"]] %in% c("constant", NA), ]
+  if (nrow(not_constant) > 0) {
+    cli::cli_abort(c(
+      "x" = "{.val {unique(not_constant[['label']])}} {?is/are} not constant:
+      {.var estimation_type}
+      {.val {unique(not_constant[['estimation_type']])}}.",
+      "i" = "Schedule inputs place events in the year when the model is
+      built, so they are constant.",
+      "i" = "Find the rows with {.code dplyr::filter(parameters, label ==
+      \"{not_constant[['label']][1]}\", !estimation_type %in%
+      c(\"constant\", NA))}."
+    ))
+  }
+  axes_used <- setdiff(names(inputs), partition_reserved_names)
+  if (any(!is.na(as.matrix(inputs[axes_used])))) {
+    cli::cli_abort(c(
+      "x" = "Schedule inputs have axis levels.",
+      "i" = "Spawning and recruitment are read for the whole population, so
+      their rows have {.code NA} on every axis."
+    ))
+  }
+  fraction_rows <- dplyr::filter(inputs, .data[["label"]] == "spawning_fraction")
+  spawning_fraction <- rep(0, length(years))
+  if (nrow(fraction_rows) == 1 && is.na(fraction_rows[["timing"]])) {
+    spawning_fraction[] <- fraction_rows[["value"]]
+  } else if (nrow(fraction_rows) > 0) {
+    if (!setequal(fraction_rows[["timing"]], years) ||
+      anyDuplicated(fraction_rows[["timing"]]) > 0) {
+      cli::cli_abort(c(
+        "x" = "{.val spawning_fraction} has rows for the years
+        {.val {fraction_rows[['timing']]}}.",
+        "i" = "Give 1 row with a {.var timing} of {.code NA}, or 1 row for
+        each model year."
+      ))
+    }
+    spawning_fraction <- fraction_rows[["value"]][match(years, fraction_rows[["timing"]])]
+  }
+  if (any(spawning_fraction < 0 | spawning_fraction >= 1)) {
+    cli::cli_abort(c(
+      "x" = "{.val spawning_fraction} has values outside 0 to 1:
+      {.val {unique(spawning_fraction)}}.",
+      "i" = "It is a fraction of the year, from 0 up to but not including
+      1."
+    ))
+  }
+  lag_rows <- dplyr::filter(inputs, .data[["label"]] == "recruitment_lag")
+  recruitment_lag <- 1L
+  if (nrow(lag_rows) > 0) {
+    if (nrow(lag_rows) > 1 || lag_rows[["value"]] < 0 ||
+      lag_rows[["value"]] != round(lag_rows[["value"]])) {
+      cli::cli_abort(c(
+        "x" = "{.val recruitment_lag} is {.val {lag_rows[['value']]}}.",
+        "i" = "Give 1 row with a whole number of years, 0 or more."
+      ))
+    }
+    recruitment_lag <- as.integer(lag_rows[["value"]])
+  }
+  list(
+    spawning_fraction = spawning_fraction,
+    recruitment_lag = recruitment_lag,
+    parameters = parameters[!is_input, ]
+  )
+}
+
+#' 1 event of the schedule
+#'
+#' @param fraction The fraction of the year, 0 to 1.
+#' @param kind "rates", "change" or "observe".
+#' @param name The name shown by get_schedule().
+#' @param run The name of its function in `event_functions`.
+#' @param phase Its phase in `event_phase_order`, for ties.
+#' @param categories The rows of the category table it acts on.
+#' @param needs,makes The names it reads and makes, for the check pass. A
+#'   name made in 1 year ends in the year, in brackets.
+#' @param fleet The fleet of a survey or catch event.
+#' @param boundary TRUE for an event at the year boundary.
+#' @param flows The printed flows of a transition, such as "west -> east".
+#' @noRd
+schedule_event <- function(fraction, kind, name, run, phase, categories,
+                           needs = character(0), makes = character(0),
+                           fleet = NA_character_, boundary = FALSE,
+                           flows = character(0)) {
+  list(
+    fraction = fraction, order = NA_integer_, kind = kind, name = name,
+    run = run, phase = phase, categories = categories, needs = needs,
+    makes = makes, fleet = fleet, boundary = boundary, flows = flows
+  )
+}
+
+#' Sort a year's events and number them
+#'
+#' By fraction, then events at the year boundary last, then phase
+#' (`event_phase_order`), then the order the build made them in. Events still
+#' tied after these keys give the same result in any order, such as 2
+#' observations or 2 transitions on separate categories.
+#' @noRd
+sort_events <- function(events) {
+  fraction <- vapply(events, `[[`, numeric(1), "fraction")
+  boundary <- vapply(events, `[[`, logical(1), "boundary")
+  phase <- match(vapply(events, `[[`, character(1), "phase"), event_phase_order)
+  events <- events[order(fraction, boundary, phase, seq_along(events))]
+  for (i in seq_along(events)) {
+    events[[i]][["order"]] <- i
+  }
+  events
+}
+
+#' The name a survey read or a fleet's catch makes in 1 year
+#' @noRd
+survey_read_name <- function(fleet, fraction, year) {
+  paste0("survey:", fleet, "@", fraction, "[", year, "]")
+}
+#' @rdname survey_read_name
+#' @noRd
+catch_name <- function(fleet, year) {
+  paste0("catch:", fleet, "[", year, "]")
+}
+
+#' The survey reads of each fleet: 1 per fraction its data need
+#'
+#' Every fleet has a read at its index's fraction (0 when it has none), as
+#' the catch-at-age model predicts an index for every fleet, and 1 at the
+#' fraction of each of its other survey data.
+#'
+#' @param components The data components (observation_components()).
+#' @param fleet_names The fleets of the model.
+#' @return A tibble with 1 row per read: `fleet`, `fraction` and whether it
+#'   is the fleet's `primary` read, which its reported index uses.
+#' @noRd
+survey_reads <- function(components, fleet_names) {
+  reads <- purrr::map(fleet_names, function(fleet) {
+    fleet_components <- Filter(function(component) {
+      component[["fleet"]] == fleet && component[["source"]] == "survey"
+    }, components)
+    fractions <- vapply(fleet_components, `[[`, numeric(1), "fraction")
+    types <- vapply(fleet_components, `[[`, character(1), "data_type")
+    primary <- c(fractions[types == "index"], fractions, 0)[1]
+    tibble::tibble(
+      fleet = fleet,
+      fraction = unique(c(primary, fractions)),
+      primary = c(TRUE, rep(FALSE, length(unique(c(primary, fractions))) - 1))
+    )
+  })
+  dplyr::bind_rows(reads)
+}
+
+#' The categories each fleet fishes
+#'
+#' A fleet fishes the categories that its catch rows with a value, 0
+#' included, cover in some year, and of those the ones whose Fmort_multiplier
+#' is not 0. A missing catch (-999) says nothing about where a fleet fishes,
+#' as in other models, where the user names a fleet's area or categories.
+#' Fleets without catch, such as surveys, fish no category. Categories a
+#' fleet does not fish are left out of the model, so no F or catch is
+#' computed for them on the tape or in the report. With no Fmort_multiplier
+#' rows, a fleet fishes every category its catch rows cover.
+#'
+#' @param parameters The parameter tibble.
+#' @param components The data components (observation_components()).
+#' @param categories The category table.
+#' @param fleet_names The fleets of the model.
+#' @return A named list of category rows by fleet.
+#' @noRd
+fleet_reach <- function(parameters, components, categories, fleet_names) {
+  lapply(stats::setNames(fleet_names, fleet_names), function(fleet) {
+    covered <- sort(unique(as.integer(unlist(lapply(
+      catch_components(components, fleet), `[[`, "categories"
+    )))))
+    multipliers <- fmort_multipliers(parameters, fleet, categories)
+    covered[multipliers[covered] != 0]
+  })
+}
+
+#' A fleet's catch components with at least 1 catch that is not missing
+#' @noRd
+catch_components <- function(components, fleet) {
+  Filter(function(component) {
+    component[["fleet"]] == fleet && component[["data_type"]] == "catch" &&
+      any(component[["rows"]][["observed"]] != -999)
+  }, components)
+}
+
+#' A fleet's Fmort_multiplier in each category
+#'
+#' Each category reads its most specific row (category_rows()). A category
+#' with no row reads 1, so a fleet with no rows fishes at its full F
+#' everywhere.
+#' @noRd
+fmort_multipliers <- function(parameters, fleet, categories) {
+  rows <- dplyr::filter(
+    parameters,
+    .data[["fleet"]] %in% .env[["fleet"]],
+    .data[["label"]] == "Fmort_multiplier"
+  )
+  read <- category_rows(rows, categories)[["rows"]]
+  vapply(read, function(category_rows) {
+    if (length(category_rows) == 0) 1 else rows[["value"]][category_rows[1]]
+  }, numeric(1))
+}
+
+#' Problems with a model's F rows
+#'
+#' F follows the catch rows (setup_default_Fleet()), and Fmort_multiplier is
+#' a fixed number from 0 to 1 that scales F in a category. Each value of
+#' log_Fmort needs a multiplier of 1 in at least 1 category that reads it, so
+#' log_Fmort is always F where the fleet fishes hardest. An estimated ratio
+#' between levels goes in log_Fmort instead, where an estimated multiplier
+#' would be a 2nd parameter for the same ratio. A fleet without catch fishes
+#' no category, so its log_Fmort rows must be constant. A composition of a
+#' fleet's catch needs a category the fleet fishes. A fleet whose catch is
+#' -999 in every year would fish no category, so it stops the build at once.
+#'
+#' @param parameters The parameter tibble, without Partition rows.
+#' @param components The data components.
+#' @param categories The category table.
+#' @param reach The categories each fleet fishes (fleet_reach()).
+#' @param years The model years.
+#' @param data_columns The columns of the data.
+#' @return A character vector with 1 message per problem.
+#' @noRd
+check_fishing_rows <- function(parameters, components, categories, reach,
+                               years, data_columns) {
+  labels <- category_labels(categories)
+  problems <- character(0)
+  multiplier_rows <- dplyr::filter(
+    parameters, .data[["label"]] %in% "Fmort_multiplier"
+  )
+  fishing_fleets <- unique(vapply(Filter(function(component) {
+    component[["data_type"]] == "catch"
+  }, components), `[[`, character(1), "fleet"))
+  # A fleet whose catch is all -999 fishes no category (fleet_reach()), so
+  # nothing reads its F, catch or compositions. Without catch rows, its
+  # compositions would be read as a survey's, which is another model.
+  missing_catch <- Filter(function(fleet) {
+    length(catch_components(components, fleet)) == 0
+  }, fishing_fleets)
+  if (length(missing_catch) > 0) {
+    cli::cli_abort(c(
+      "x" = "Every catch value of {cli::qty(length(missing_catch))}fleet{?s}
+      {.val {missing_catch}} is -999, so the schedule core fishes no category
+      for {?it/them}.",
+      "i" = "A fleet fishes the categories its catch rows cover with a value
+      other than -999. For a fishery, give known catch, or 0, in at least 1
+      year. If the fleet does not fish, such as a survey, remove its catch
+      rows and rerun {.fn setup_default_parameters}.",
+      "i" = "Count the missing catch values of each fleet with
+      {.code dplyr::count(dplyr::filter(get_data(data), type == \"catch\"),
+      fleet, observed == -999)}."
+    ))
+  }
+  no_catch <- setdiff(multiplier_rows[["fleet"]], fishing_fleets)
+  if (length(no_catch) > 0) {
+    problems <- c(problems, cli::format_inline(
+      "{.val Fmort_multiplier} rows were given for {.val {no_catch}}, which
+      {?has/have} no catch data. A fleet without catch fishes no category."
+    ))
+  }
+  # Nothing reads the F of a fleet without catch, so an estimated log_Fmort
+  # would have a gradient of 0 and make the Hessian singular. The loop below
+  # checks the fleets with catch. A row with no estimation_type is constant.
+  unused_f_rows <- dplyr::filter(
+    parameters,
+    .data[["label"]] %in% "log_Fmort",
+    !.data[["fleet"]] %in% fishing_fleets,
+    !.data[["estimation_type"]] %in% c("constant", NA)
+  )
+  if (nrow(unused_f_rows) > 0) {
+    unused_f_fleets <- unique(unused_f_rows[["fleet"]])
+    problems <- c(problems, cli::format_inline(
+      "{.val log_Fmort} is estimated for {.val {unused_f_fleets}}, which
+      {?has/have} no catch data. A fleet without catch fishes no category, so
+      nothing reads its F. Keep
+      {cli::qty(length(unused_f_fleets))}{?its/their} {.val log_Fmort} rows
+      constant, as {.fn setup_default_parameters} writes them."
+    ))
+  }
+  # A row with no estimation_type is constant (initialize_parameters()).
+  is_estimated <- !multiplier_rows[["estimation_type"]] %in% c("constant", NA)
+  if (any(is_estimated)) {
+    problems <- c(problems, cli::format_inline(
+      "{.val Fmort_multiplier} is estimated for
+      {.val {unique(multiplier_rows[['fleet']][is_estimated])}}. It is a fixed
+      number. For F that differs by level, give {.val log_Fmort} rows by
+      level, such as with {.code add_process(log_Fmort ~ factor(year):area,
+      module_name = \"Fleet\", fleet = ...)}."
+    ))
+  }
+  has_timing <- !is.na(multiplier_rows[["timing"]])
+  if (any(has_timing)) {
+    problems <- c(problems, cli::format_inline(
+      "{.val Fmort_multiplier} rows of
+      {.val {unique(multiplier_rows[['fleet']][has_timing])}} have a timing.
+      In this version a multiplier is the same in every year."
+    ))
+  }
+  is_in_range <- multiplier_rows[["value"]] >= 0 &
+    multiplier_rows[["value"]] <= 1
+  if (!all(is_in_range %in% TRUE)) {
+    problems <- c(problems, cli::format_inline(
+      "{.val Fmort_multiplier} values must be from 0 to 1, not
+      {.val {multiplier_rows[['value']][!is_in_range %in% TRUE]}}."
+    ))
+  }
+  for (fleet in intersect(names(reach), fishing_fleets)) {
+    fished <- reach[[fleet]]
+    # A catch of 0 where the fleet does not fish agrees with the model.
+    for (component in catch_components(components, fleet)) {
+      if (any(component[["rows"]][["observed"]] > 0) &&
+        length(intersect(component[["categories"]], fished)) == 0) {
+        problems <- c(problems, cli::format_inline(
+          "Fleet {.val {fleet}} has catch for {.val
+          {labels[component[['categories']]]}}, but its
+          {.val Fmort_multiplier} is 0 there, so it catches nothing."
+        ))
+      }
+    }
+    # A composition of a fleet with catch comes from its catch in the
+    # composition's categories, which is 0 where the fleet does not fish, so
+    # the expected proportions would be 0 / 0. An index reads the fleet's
+    # survey numbers, which every category has. A composition with only
+    # missing values (-999) adds nothing to the likelihood, as for catch
+    # (catch_components()).
+    for (component in components) {
+      is_composition <- component[["fleet"]] == fleet &&
+        component[["source"]] == "catch" && component[["data_type"]] != "catch"
+      has_values <- any(component[["rows"]][["observed"]] != -999)
+      if (is_composition && has_values &&
+        length(intersect(component[["categories"]], fished)) == 0) {
+        problems <- c(problems, cli::format_inline(
+          "Fleet {.val {fleet}} has the data set {.val {component[['name']]}}
+          for {.val {labels[component[['categories']]]}}, where it does not
+          fish. The data set's expected proportions come from the fleet's
+          catch there, which is 0, so they are 0 / 0. Remove the data set, or
+          give the fleet catch other than -999 there and a
+          {.val Fmort_multiplier} above 0."
+        ))
+      }
+    }
+    rows <- dplyr::filter(
+      parameters,
+      .data[["fleet"]] %in% .env[["fleet"]],
+      .data[["label"]] == "log_Fmort"
+    )
+    found <- category_rows(rows, categories, value_keys(rows))
+    # 2 log_Fmort rows for 1 category and year, neither more specific, often
+    # come from a data column that splits the catch. The fleet's other
+    # checks would read only 1 of them, so they are skipped.
+    if (length(found[["ties"]]) > 0) {
+      problems <- c(problems, tied_fishing_rows(
+        rows, found[["ties"]], categories, fleet, data_columns
+      ))
+      next
+    }
+    read <- found[["rows"]]
+    for (category in fished) {
+      missing_years <- setdiff(years, rows[["timing"]][read[[category]]])
+      if (length(missing_years) > 0) {
+        problems <- c(problems, cli::format_inline(
+          "Fleet {.val {fleet}} has no {.val log_Fmort} row for
+          {.val {labels[category]}} in {year_ranges(missing_years)}, where it
+          fishes. Add a row, or a catch row for it (-999 if missing) and
+          rerun {.fn setup_default_parameters}."
+        ))
+      }
+    }
+    multipliers <- fmort_multipliers(parameters, fleet, categories)
+    for (row in seq_len(nrow(rows))) {
+      covers <- Filter(
+        function(category) row %in% read[[category]], seq_along(read)
+      )
+      readers <- intersect(covers, fished)
+      is_estimated <- !rows[["estimation_type"]][row] %in% c("constant", NA)
+      if (length(readers) == 0 && is_estimated) {
+        problems <- c(problems, cli::format_inline(
+          "Fleet {.val {fleet}} has an estimated {.val log_Fmort} value in
+          {.val {rows[['timing']][row]}} for {.val {labels[covers]}}, where it
+          does not fish. A fleet fishes only where its catch rows have a
+          value other than -999 and its {.val Fmort_multiplier} is above 0.
+          Remove the row if the fleet does not fish there."
+        ))
+        break
+      }
+      if (length(readers) > 0 && max(multipliers[readers]) != 1) {
+        problems <- c(problems, cli::format_inline(
+          "Fleet {.val {fleet}} has a {.val log_Fmort} value in
+          {.val {rows[['timing']][row]}} with no category at a
+          {.val Fmort_multiplier} of 1. Set the largest multiplier of the
+          categories it covers to 1."
+        ))
+        break
+      }
+    }
+  }
+  unique(problems)
+}
+
+#' The problem of log_Fmort rows that tie for a category
+#'
+#' For each fleet and year, setup_default_parameters() writes 1 log_Fmort row
+#' per set of axis levels in that year's catch rows. In a year with a total
+#' and rows by level, it writes the rows by level only. It treats every data
+#' column FIMS does not use as an axis, so a column such as the source of the
+#' catch gives 2 rows in a year for the same categories.
+#'
+#' @param rows The fleet's log_Fmort rows.
+#' @param ties The `ties` of category_rows() for the rows.
+#' @param categories The category table.
+#' @param fleet The fleet.
+#' @param data_columns The columns of the data.
+#' @return 1 message.
+#' @noRd
+tied_fishing_rows <- function(rows, ties, categories, fleet, data_columns) {
+  category <- ties[[1]][["category"]]
+  of_category <- Filter(function(tie) tie[["category"]] == category, ties)
+  tied <- rows[ties[[1]][["rows"]], ]
+  years <- sort(unique(unlist(lapply(of_category, function(tie) {
+    rows[["timing"]][tie[["rows"]]]
+  }))))
+  for_category <- if (ncol(categories) > 0) {
+    cli::format_inline(
+      " for {.val {category_labels(categories)[category]}}"
+    )
+  } else {
+    ""
+  }
+  # The columns whose values differ among the tied rows, as in
+  # check_data_axes().
+  columns <- Filter(function(column) {
+    dplyr::n_distinct(tied[[column]]) > 1
+  }, setdiff(names(tied), c(partition_reserved_names, names(categories))))
+  in_data <- intersect(columns, data_columns)
+  in_parameters <- setdiff(columns, data_columns)
+  sentences <- c(
+    "Fleet {.val {fleet}} has {nrow(tied)} {.val log_Fmort} rows a
+    year{for_category} in {cli::qty(length(years))}year{?s}
+    {year_ranges(years)}, and none is more specific than the others.",
+    if (length(columns) > 0) "They differ in {.val {columns}}.",
+    # The sentences are pasted together and dedented as 1 string, so these
+    # lines keep 2 more spaces than the first sentence's. A line that ends a
+    # sentence would show 2 spaces before the next one.
+    if (length(in_data) > 0) {
+      "For each fleet and year, {.fn setup_default_parameters} writes 1
+      {.val log_Fmort} row per set of axis levels in that year's catch
+      rows. In a year with a total and rows by level, it writes the rows by
+      level only. It treats every data column FIMS does not use as an
+      axis. Remove the {cli::qty(length(in_data))}column{?s}
+      {.val {in_data}} from the data and rerun
+      {.fn setup_default_parameters}."
+    },
+    if (length(in_parameters) > 0) {
+      "Remove the {cli::qty(length(in_parameters))}column{?s}
+      {.val {in_parameters}} from the parameters, and keep 1 of the tied
+      rows."
+    },
+    # With no axes, the rows have no levels to give.
+    if (length(columns) == 0) {
+      if (ncol(categories) > 0) {
+        "Remove a row, or give each row its own levels."
+      } else {
+        "Remove a row."
+      }
+    }
+  )
+  cli::format_inline(paste(sentences, collapse = " "))
+}
+
+#' Warn when a fleet's F is finer than its catch
+#'
+#' An estimated log_Fmort row needs a catch row, in some year, for its
+#' categories alone. F by area with catch only as a total, for example, rests
+#' on compositions or indices by area.
+#' @noRd
+check_f_finer_than_catch <- function(parameters, components, categories,
+                                     reach) {
+  for (fleet in names(Filter(length, reach))) {
+    fished <- reach[[fleet]]
+    catch_sets <- lapply(catch_components(components, fleet), function(component) {
+      intersect(component[["categories"]], fished)
+    })
+    rows <- dplyr::filter(
+      parameters,
+      .data[["fleet"]] %in% .env[["fleet"]],
+      .data[["label"]] == "log_Fmort",
+      .data[["estimation_type"]] != "constant"
+    )
+    coverage <- lapply(row_coverage(rows, categories), intersect, fished)
+    is_finer <- vapply(coverage, function(f_categories) {
+      length(f_categories) > 0 && !any(vapply(catch_sets, function(catch_set) {
+        length(catch_set) > 0 && all(catch_set %in% f_categories)
+      }, logical(1)))
+    }, logical(1))
+    if (any(is_finer)) {
+      finer <- unique(category_labels(categories)[unlist(coverage[is_finer])])
+      cli::cli_warn(c(
+        "!" = "Fleet {.val {fleet}} has {.val log_Fmort} values for
+        {.val {finer}} that no catch row gives on their own.",
+        "i" = "Those F values rest on other data, such as compositions or
+        indices, for those categories.",
+        "i" = "Compare the catch rows, {.code dplyr::filter(get_data(data),
+        type == \"catch\", fleet == \"{fleet}\")}, with the fleet's
+        {.val log_Fmort} rows."
+      ))
+    }
+  }
+  invisible(TRUE)
+}
+
+#' The categories recruits enter: those with a share not fixed at 0
+#' @noRd
+recruitment_categories <- function(parameters, categories) {
+  rows <- dplyr::filter(parameters, .data[["label"]] == "recruitment_proportion")
+  if (nrow(rows) == 0) {
+    return(seq_len(nrow(categories)))
+  }
+  is_zero <- rows[["value"]] == 0
+  read <- category_rows(rows, categories, value_keys(rows))[["rows"]]
+  which(vapply(read, function(category_rows) {
+    any(!is_zero[category_rows])
+  }, logical(1)))
+}
+
+#' Build the schedule: 1 list of events per model year
+#'
+#' @param n_years The number of model years.
+#' @param inputs The output of read_schedule_inputs().
+#' @param components The data components.
+#' @param fleet_names The fleets of the model.
+#' @param reach The categories each fleet fishes (fleet_reach()).
+#' @param recruits_enter The categories recruits enter.
+#' @param n_categories The number of categories.
+#' @param transitions The transitions (transition_flows()).
+#' @return A list with 1 sorted list of events per model year.
+#' @noRd
+build_schedule <- function(n_years, inputs, components, fleet_names, reach,
+                           recruits_enter, n_categories,
+                           transitions = list()) {
+  all_categories <- seq_len(n_categories)
+  reads <- survey_reads(components, fleet_names)
+  # Every fleet that fishes a category takes catch. A fleet without catch
+  # data fishes none (fleet_reach()), where the catch-at-age model gives it a
+  # log_Fmort of -200, an F too small to change Z.
+  fishing_fleets <- names(Filter(length, reach))
+  lag <- inputs[["recruitment_lag"]]
+  lapply(seq_len(n_years), function(year) {
+    events <- list(
+      schedule_event(0, "rates", "mortality", "mortality", "rates",
+        all_categories,
+        needs = c("M", "F", "numbers"), makes = paste0("rates[", year, "]")
+      ),
+      schedule_event(inputs[["spawning_fraction"]][year], "observe",
+        "spawning_output", "spawning_output", "observe", all_categories,
+        needs = c("numbers", paste0("rates[", year, "]")),
+        makes = paste0("spawning_output[", year, "]")
+      )
+    )
+    for (read in seq_len(nrow(reads))) {
+      fleet <- reads[["fleet"]][read]
+      events[[length(events) + 1]] <- schedule_event(
+        reads[["fraction"]][read], "observe", fleet, "survey", "observe",
+        all_categories,
+        needs = c("numbers", paste0("rates[", year, "]")),
+        makes = survey_read_name(fleet, reads[["fraction"]][read], year),
+        fleet = fleet
+      )
+    }
+    for (fleet in fishing_fleets) {
+      events[[length(events) + 1]] <- schedule_event(
+        1, "observe", fleet, "catch", "observe",
+        reach[[fleet]],
+        needs = paste0("rates[", year, "]"), makes = catch_name(fleet, year),
+        fleet = fleet
+      )
+    }
+    # Each transition is 1 event. transition_flows() refuses 2 on a shared
+    # category, so their order does not change the result.
+    for (transition in transitions) {
+      flows <- transition[["flows"]]
+      events[[length(events) + 1]] <- schedule_event(
+        1, "change", transition[["name"]], "transition", "transition",
+        sort(unique(c(flows[["from"]], flows[["to"]]))),
+        needs = "numbers", makes = "numbers", boundary = TRUE,
+        flows = unique(flows[["label"]])
+      )
+    }
+    events <- c(events, list(
+      schedule_event(1, "change", "ageing", "ageing", "ageing",
+        all_categories,
+        needs = "numbers", makes = "numbers", boundary = TRUE
+      ),
+      schedule_event(1, "change",
+        paste0("recruitment (spawning y - ", lag, ")"),
+        "recruitment", "recruitment", recruits_enter,
+        needs = paste0("spawning_output[", year + 1 - lag, "]"),
+        makes = "numbers", boundary = TRUE
+      )
+    ))
+    sort_events(events)
+  })
+}
+
+#' The check pass: every input comes from a module or an earlier event
+#'
+#' Walks the schedule year by year in order. It confirms that each event's
+#' inputs exist when it runs, and that each data component's expected
+#' values have the event they read in every year. It checks an order and
+#' does not choose one.
+#'
+#' @param schedule The output of build_schedule().
+#' @param components The data components.
+#' @return TRUE, invisibly, or an error listing every missing input.
+#' @noRd
+check_schedule <- function(schedule, components) {
+  made <- c("M", "F", "numbers")
+  problems <- character(0)
+  for (year in seq_along(schedule)) {
+    for (event in schedule[[year]]) {
+      missing <- setdiff(event[["needs"]], made)
+      if (length(missing) > 0) {
+        problems <- c(problems, cli::format_inline(
+          "{.val {event[['name']]}} at fraction {event[['fraction']]} of year
+          {year} needs {.val {missing}}, which no module or earlier event
+          makes."
+        ))
+      }
+      made <- union(made, event[["makes"]])
+    }
+  }
+  for (component in components) {
+    needs <- vapply(seq_along(schedule), function(year) {
+      if (component[["source"]] == "catch") {
+        catch_name(component[["fleet"]], year)
+      } else {
+        survey_read_name(component[["fleet"]], component[["fraction"]], year)
+      }
+    }, character(1))
+    missing <- setdiff(needs, made)
+    if (length(missing) > 0) {
+      problems <- c(problems, cli::format_inline(
+        "The data set {.val {component[['name']]}} has no event to read its
+        expected values from: {.val {missing[1]}}."
+      ))
+    }
+  }
+  if (length(problems) > 0) {
+    cli::cli_abort(c(
+      stats::setNames(problems, rep("x", length(problems))),
+      "i" = "Spawning output with a lag of 0 must come before the
+      recruitment that reads it, and a lag longer than 1 year reads spawning
+      before the first model year, which this version does not have.",
+      "i" = "Print the schedule with {.fn get_schedule}."
+    ))
+  }
+  invisible(TRUE)
+}
+
+# Printing --------------------------------------------------------------------
+
+#' Print the categories and the order of events within the year
+#'
+#' Ageing and recruitment at the year boundary are printed at fraction 0, at
+#' the start of the year they begin. The code runs them as the last events
+#' of the year before. Years with the same schedule are printed once.
+#'
+#' @param x A parameter tibble, with `data`, or the output of
+#'   [initialize_fims()].
+#' @param data A FIMSFrame or a data frame that FIMSFrame() accepts, when `x`
+#'   is a parameter tibble.
+#' @return The schedule as a tibble with 1 row per event and year, invisibly.
+#' @keywords fit_fims
+#' @export
+#' @examples
+#' \dontrun{
+#' data <- FIMSFrame(data_big)
+#' parameters <- setup_default_parameters(data)
+#' get_schedule(parameters, data)
+#' }
+get_schedule <- function(x, data = NULL) {
+  build <- if (tibble::is_tibble(x)) {
+    if (!methods::is(data, "FIMSFrame")) {
+      data <- FIMSFrame(data)
+    }
+    # Before the build, whose F checks read the estimation types, as in
+    # initialize_fims().
+    check_estimation_types(x)
+    schedule_build(dplyr::ungroup(x), data)
+  } else if (utils::hasName(x, "model_data") &&
+    utils::hasName(x[["model_data"]], "schedule")) {
+    x[["model_data"]][["schedule"]]
+  }
+  if (is.null(build)) {
+    cli::cli_abort(c(
+      "x" = "{.arg x} has no schedule.",
+      "i" = "Give the parameter tibble and the data, or the output of
+      {.fn initialize_fims} for a model built with the schedule."
+    ))
+  }
+  categories <- build[["categories"]]
+  table <- schedule_table(build[["events"]], categories, build[["years"]])
+  cat("Categories\n")
+  category_print <- if (ncol(categories) == 0) {
+    data.frame(row = 1, "(no axes)" = "all", check.names = FALSE)
+  } else {
+    data.frame(row = seq_len(nrow(categories)), categories, check.names = FALSE)
+  }
+  print(category_print, row.names = FALSE)
+  # Years with the same events are printed once, with their years.
+  by_year <- split(table[setdiff(names(table), "year")], table[["year"]])
+  signatures <- vapply(by_year, function(rows) {
+    paste(do.call(paste, rows), collapse = "\n")
+  }, character(1))
+  for (signature in unique(signatures)) {
+    years <- as.integer(names(signatures)[signatures == signature])
+    cat("Schedule, years ", year_ranges(years), "\n", sep = "")
+    print(as.data.frame(by_year[[which(signatures == signature)[1]]]),
+      row.names = FALSE
+    )
+  }
+  invisible(table)
+}
+
+#' The schedule as a table, with the year boundary at fraction 0
+#' @noRd
+schedule_table <- function(schedule, categories, years) {
+  labels <- category_labels(categories)
+  rows <- lapply(seq_along(schedule), function(year) {
+    events <- schedule[[year]]
+    boundary <- vapply(events, `[[`, logical(1), "boundary")
+    # The boundary events of the year before start this year. The first
+    # year starts from the initial numbers, so it has none.
+    shown <- c(
+      if (year > 1) schedule[[year - 1]][vapply(schedule[[year - 1]], `[[`, logical(1), "boundary")],
+      events[!boundary]
+    )
+    tibble::tibble(
+      year = years[year],
+      order = seq_along(shown),
+      fraction = vapply(shown, function(event) {
+        if (event[["boundary"]]) 0 else event[["fraction"]]
+      }, numeric(1)),
+      kind = vapply(shown, `[[`, character(1), "kind"),
+      name = vapply(shown, `[[`, character(1), "name"),
+      categories = vapply(shown, function(event) {
+        if (length(event[["flows"]]) > 0) {
+          paste(event[["flows"]], collapse = ", ")
+        } else if (length(event[["categories"]]) == length(labels)) {
+          "all"
+        } else {
+          paste(labels[event[["categories"]]], collapse = ", ")
+        }
+      }, character(1)),
+      run = vapply(shown, `[[`, character(1), "run")
+    )
+  })
+  dplyr::bind_rows(rows)
+}
+
+#' Whole numbers, such as years or ages, as ranges, such as "2-29, 31"
+#' @noRd
+year_ranges <- function(years) {
+  breaks <- c(0, which(diff(years) != 1), length(years))
+  ranges <- vapply(seq_len(length(breaks) - 1), function(i) {
+    first <- years[breaks[i] + 1]
+    last <- years[breaks[i + 1]]
+    if (first == last) as.character(first) else paste0(first, "-", last)
+  }, character(1))
+  paste(ranges, collapse = ", ")
+}
+
+#' The partition, data components and schedule of a model
+#'
+#' The part of the build that get_schedule() prints, also used by
+#' initialize_fims() for the schedule core.
+#'
+#' @param parameters The parameter tibble.
+#' @param data A FIMSFrame.
+#' @return A list with the `categories`, `axes`, `years`, schedule `inputs`,
+#'   data `components`, `reach` by fleet, the categories recruits enter, the
+#'   `transitions`, the `events` of each year, and the `parameters` without
+#'   Partition and schedule-input rows.
+#' @noRd
+schedule_build <- function(parameters, data) {
+  years <- get_start_year(data):get_end_year(data)
+  # Schedule inputs first, as the partition checks expect only parameters.
+  inputs <- read_schedule_inputs(parameters, years)
+  partition <- initialize_partition(inputs[["parameters"]], data)
+  parameters <- partition[["parameters"]]
+  categories <- partition[["categories"]]
+  fleet_names <- as.character(stats::na.omit(unique(parameters[["fleet"]])))
+  components <- observation_components(data, categories, fleet_names)
+  reach <- fleet_reach(parameters, components, categories, fleet_names)
+  problems <- check_fishing_rows(
+    parameters, components, categories, reach, years, names(get_data(data))
+  )
+  if (length(problems) > 0) {
+    cli::cli_abort(c(
+      stats::setNames(problems, rep("x", length(problems))),
+      "i" = "F follows the catch rows, and {.val Fmort_multiplier} scales it
+      by category with a fixed number from 0 to 1.",
+      "i" = "Check the rows with {.code dplyr::filter(parameters, label %in%
+      c(\"log_Fmort\", \"Fmort_multiplier\"))}."
+    ))
+  }
+  check_f_finer_than_catch(parameters, components, categories, reach)
+  recruits_enter <- recruitment_categories(parameters, categories)
+  transitions <- transition_flows(parameters, categories)
+  events <- build_schedule(
+    length(years), inputs, components, fleet_names, reach, recruits_enter,
+    nrow(categories), transitions
+  )
+  check_schedule(events, components)
+  list(
+    categories = categories, axes = partition[["axes"]], years = years,
+    inputs = inputs[c("spawning_fraction", "recruitment_lag")],
+    components = components, reach = reach, recruits_enter = recruits_enter,
+    transitions = transitions, events = events, parameters = parameters
+  )
+}
+
+#' The model data of the schedule core
+#'
+#' The fleets' data are read from the data with no axis levels, for the
+#' fleet-level quantities in the report. The likelihoods are those of the
+#' data components, each read from its own rows.
+#'
+#' @param build The output of schedule_build().
+#' @param parameters The parameter tibble without Partition and schedule
+#'   input rows.
+#' @param parameter_table The parameter table from initialize_parameters().
+#' @param data A FIMSFrame.
+#' @noRd
+schedule_model_data <- function(build, parameters, parameter_table, data) {
+  model_data <- initialize_model_data(
+    parameters, pooled_frame(data, build[["axes"]])
+  )
+  # Whether a fleet has catch, and its catch units, come from all its data.
+  rows <- get_data(data)
+  for (fleet in names(model_data[["fleets"]])) {
+    fleet_rows <- rows[rows[["fleet"]] %in% fleet, ]
+    model_data[["fleets"]][[fleet]][["has_catch"]] <-
+      "catch" %in% fleet_rows[["type"]]
+    model_data[["fleets"]][[fleet]][["observed_catch_units"]] <-
+      fleet_units(fleet_rows, "catch")
+  }
+  build[["components"]] <- read_components(
+    build[["components"]], data, parameters, model_data[["fleets"]]
+  )
+  model_data[["likelihoods"]] <- lapply(build[["components"]], `[[`, "likelihood")
+  model_data[["model_type"]] <- "Schedule"
+  model_data[["schedule"]] <- schedule_model_inputs(build, parameter_table, data)
+  model_data
+}
+
+#' What the schedule core reads besides parameters
+#'
+#' @param build The output of schedule_build().
+#' @param parameter_table The parameter table from initialize_parameters().
+#' @param data A FIMSFrame.
+#' @return The `schedule` element of the model data: the categories, the
+#'   events of each year, the schedule inputs, each fleet's reach, the
+#'   categories recruits enter, the survey reads, the transitions with the
+#'   positions of their values (transition_positions()), the parameter sets
+#'   (parameter_sets()), fecundity at age by category and the data
+#'   components.
+#' @noRd
+schedule_model_inputs <- function(build, parameter_table, data) {
+  categories <- build[["categories"]]
+  recruitment_rows <- parameter_table[
+    parameter_table[["module_name"]] %in% "Recruitment",
+    build[["axes"]]
+  ]
+  if (any(!is.na(as.matrix(recruitment_rows)))) {
+    cli::cli_abort(c(
+      "x" = "Recruitment rows have axis levels.",
+      "i" = "Recruitment is for the whole population. Split it among
+      categories with {.fn add_recruitment_split}."
+    ))
+  }
+  fleet_names <- names(build[["reach"]])
+  reads <- survey_reads(build[["components"]], fleet_names)
+  components <- lapply(build[["components"]], function(component) {
+    primary <- reads[["fraction"]][reads[["fleet"]] == component[["fleet"]] &
+      reads[["primary"]]]
+    has_levels <- any(!is.na(unlist(component[["key"]])))
+    component[["is_fleet_level"]] <- !has_levels &&
+      (component[["source"]] == "catch" ||
+        identical(component[["fraction"]], primary))
+    if (!has_levels && !component[["is_fleet_level"]]) {
+      cli::cli_abort(c(
+        "x" = "The data set {.val {component[['name']]}} has no axis levels
+        and is read at fraction {component[['fraction']]}, while its fleet's
+        index is read at {primary}.",
+        "i" = "In this version, the data of a fleet with no axis levels are
+        read at 1 fraction of the year, so their rows in
+        {.fn get_estimates} are the fleet's own."
+      ))
+    }
+    component
+  })
+  # The groups of the report's fleet quantities: each fleet, summed over
+  # categories, then each data component with axis levels.
+  own_groups <- Filter(function(component) {
+    !component[["is_fleet_level"]]
+  }, components)
+  fleet_groups <- dplyr::bind_rows(c(
+    list(tibble::tibble(fleet = fleet_names, component = NA_character_)),
+    unname(lapply(own_groups, function(component) {
+      dplyr::bind_cols(
+        tibble::tibble(
+          fleet = component[["fleet"]], component = component[["name"]]
+        ),
+        component[["key"]]
+      )
+    }))
+  ))
+  transition_names <- unlist(lapply(build[["transitions"]], function(transition) {
+    transition_parameter_name(
+      transition[["name"]], transition_forms[[transition[["form"]]]]
+    )
+  }))
+  list(
+    categories = categories,
+    n_categories = nrow(categories),
+    # The output's population column. Stage 1 has 1 population, named as
+    # in the model data's `populations`.
+    population = "population",
+    years = build[["years"]],
+    events = build[["events"]],
+    spawning_fraction = build[["inputs"]][["spawning_fraction"]],
+    recruitment_lag = build[["inputs"]][["recruitment_lag"]],
+    reach = build[["reach"]],
+    recruits_enter = build[["recruits_enter"]],
+    survey_reads = reads,
+    transitions = transition_positions(
+      build[["transitions"]], parameter_table, build[["axes"]]
+    ),
+    # Transition rows are flows, read by transition_positions().
+    sets = parameter_sets(
+      parameter_table[!parameter_table[["name"]] %in% transition_names, ],
+      categories
+    ),
+    fecundity_at_age = read_fecundity(data, categories),
+    components = components,
+    fleet_groups = fleet_groups
+  )
+}
+
+#' Fecundity at age by category, from the data
+#'
+#' Each category needs 1 row for each model year and age, and can have 1 for
+#' each age in the year after the last. Without rows for that year, the last
+#' model year is repeated. Values are read by their timing and age, not by
+#' the order of the rows. So a repeated, missing or extra row stops the
+#' build. Fecundity is the spawning output of 1 fish, so a value that is
+#' missing (NA or -999), negative or not finite stops the build too.
+#'
+#' @param data A FIMSFrame.
+#' @param categories The category table.
+#' @return A list by category of matrices, years by ages, or NULL for a
+#'   category with no fecundity data, whose spawning output is its spawning
+#'   biomass.
+#' @noRd
+read_fecundity <- function(data, categories) {
+  rows <- dplyr::filter(get_data(data), .data[["type"]] == "fecundity_at_age")
+  model_years <- get_start_year(data):get_end_year(data)
+  n_years <- length(model_years)
+  ages <- get_ages(data)
+  coverage <- row_coverage(rows, categories)
+  lapply(seq_len(nrow(categories)), function(category) {
+    category_rows <- rows[vapply(coverage, function(covered) {
+      category %in% covered
+    }, logical(1)), ]
+    if (nrow(category_rows) == 0) {
+      return(NULL)
+    }
+    years <- model_years
+    if (any(category_rows[["timing"]] %in% (max(model_years) + 1))) {
+      years <- c(model_years, max(model_years) + 1)
+    }
+    # The timing and age of each value the model reads, by year then age.
+    timings <- rep(years, each = length(ages))
+    keys <- paste(timings, rep(ages, times = length(years)))
+    row_keys <- paste(category_rows[["timing"]], category_rows[["age"]])
+    repeated <- category_rows[["timing"]][duplicated(row_keys)]
+    missing <- timings[!keys %in% row_keys]
+    extra <- category_rows[["timing"]][!row_keys %in% keys]
+    if (length(c(repeated, missing, extra)) > 0) {
+      # Years as ranges, such as "2-29, 31", and NA for rows with no timing.
+      in_years <- function(timing) {
+        given <- sort(unique(stats::na.omit(timing)))
+        paste(
+          c(if (length(given) > 0) year_ranges(given), if (anyNA(timing)) "NA"),
+          collapse = ", "
+        )
+      }
+      label <- category_labels(categories)[category]
+      count_columns <- paste(c(names(categories), "timing"), collapse = ", ")
+      cli::cli_abort(c(
+        "x" = if (length(repeated) > 0) {
+          "Fecundity at age for {.val {label}} has more than 1 row for an age
+          in {cli::qty(length(unique(repeated)))}year{?s}
+          {in_years(repeated)}."
+        },
+        "x" = if (length(missing) > 0) {
+          "Fecundity at age for {.val {label}} has no row for some ages in
+          {cli::qty(length(unique(missing)))}year{?s} {in_years(missing)}."
+        },
+        "x" = if (length(extra) > 0) {
+          "Fecundity at age for {.val {label}} has rows for a timing or age the
+          model does not have, in {cli::qty(length(unique(extra)))}year{?s}
+          {in_years(extra)}."
+        },
+        "i" = "Give 1 row for each of the {.val {length(ages)}} ages in each
+        model year ({year_ranges(model_years)}), and in the year after the
+        last ({max(model_years) + 1}) if it differs.",
+        "i" = "Count the rows with
+        {.code dplyr::count(dplyr::filter(get_data(data), type ==
+        \"fecundity_at_age\"), {count_columns})}."
+      ))
+    }
+    values <- category_rows[["observed"]][match(keys, row_keys)]
+    # Fecundity is not fit to data, so -999 is not a missing observation. The
+    # model would use it as a number in spawning output. An infinite value
+    # would make spawning output, and the objective, not a number.
+    is_invalid <- !is.finite(values) | values < 0
+    if (any(is_invalid)) {
+      invalid_years <- sort(unique(timings[is_invalid]))
+      cli::cli_abort(c(
+        "x" = "Fecundity at age for {.val {category_labels(categories)[category]}}
+        has missing, negative or not finite values in
+        {cli::qty(length(invalid_years))}year{?s}
+        {year_ranges(invalid_years)}: {.val {unique(values[is_invalid])}}.",
+        "i" = "Fecundity at age is the spawning output of 1 fish at each age,
+        so every value must be a finite number, 0 or more. Missing values,
+        including -999, are not allowed.",
+        "i" = "Find the rows with {.code dplyr::filter(get_data(data), type ==
+        \"fecundity_at_age\", !is.finite(observed) | observed < 0)}."
+      ))
+    }
+    fecundity <- matrix(values, ncol = length(ages), byrow = TRUE)
+    if (nrow(fecundity) == n_years) {
+      fecundity <- rbind(fecundity, fecundity[n_years, ])
+    }
+    fecundity
+  })
+}

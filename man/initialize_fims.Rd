@@ -28,8 +28,14 @@ Takes the parameter tibble from setup_default_parameters() and the data,
 and returns everything fit_fims() needs. The input checks run first. Then
 the tibble becomes the RTMB parameters, map and random effects
 (initialize_parameters()), the data are read by population and fleet
-(initialize_model_data()), and priors and processes become densities
-(initialize_densities()).
+(initialize_model_data()), and priors, processes and data sets become
+densities, each name looked up at setup (resolve_densities()).
+}
+\details{
+The model type comes from the modules in the tibble. A tibble with
+Depletion rows, as from
+\code{setup_default_parameters(model_type = "SurplusProduction")}, gives a
+surplus production model. Any other tibble gives a catch-at-age model.
 }
 \examples{
 \dontrun{

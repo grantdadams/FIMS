@@ -24,6 +24,7 @@ reference:
   contents:
   - ends_with("_big")
   - ends_with("_big_optimized")
+  - starts_with("data_limited_tuna")
   - fims_input_types
   - fims_distributions
 
@@ -97,6 +98,8 @@ navbar:
           href: articles/fims-user-setup-guide.html
         - text: Simple projections using FIMS
           href: articles/fims-demo-projections.html
+        - text: A surplus production model in FIMS
+          href: articles/fims-demo-surplus-production.html
         - text: Running a diagnostics on a FIMS model
           href: articles/fims-diagnostics.html
         - text: -------
@@ -109,6 +112,8 @@ navbar:
         - text: Research and Development
         - text: RE Sparsity
           href: articles/RD-re-sparsity.html
+        - text: Categories and transitions in the draft schedule core
+          href: articles/fims-partition.html
     website:
       text: fims website
       href: https://noaa-fims.github.io/

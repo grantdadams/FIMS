@@ -180,7 +180,10 @@ test_that("each add_process() structure's tape matches plain R", {
   #' @description Test that the process cases that run use every process structure.
   expect_contains(
     object = structures,
-    expected = names(FIMS:::process_structures)
+    expected = c(
+      "iid",
+      setdiff(names(FIMS:::density_functions), names(FIMS:::data_families()))
+    )
   )
 })
 
@@ -382,12 +385,28 @@ test_that("each likelihood family's tape matches plain R", {
   #' @description Test that the likelihood family cases that run use every likelihood family.
   expect_contains(
     object = families,
-    expected = names(FIMS:::likelihood_families)
+    expected = names(FIMS:::data_families())
   )
 })
 
 ## Edge handling ----
 # No edge cases to test.
+
+test_that("each depletion type's surplus production tape matches plain R", {
+  # The surplus production model of the tuna data, with every Depletion
+  # parameter estimated, as in test-integration-retape.R.
+  tuna_frame <- FIMSFrame(data_limited_tuna)
+  for (depletion_type in names(FIMS:::depletion_functions)) {
+    #' @description Test that the surplus production tape with each depletion type, every Depletion parameter estimated, matches plain R near its starting values.
+    setup_default_Depletion(tuna_frame, depletion_type) |>
+      dplyr::mutate(
+        estimation_type = dplyr::if_else(
+          label == "log_depletion", estimation_type, "fixed_effects"
+        )
+      ) |>
+      expect_tape_matches_plain_r(tuna_frame, depletion_type)
+  }
+})
 
 ## Error handling ----
 # The comparison has no built-in errors. test-seeded-errors.R shows that it

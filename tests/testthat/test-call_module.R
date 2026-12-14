@@ -19,9 +19,13 @@ lookup_tables <- list(
   recruitment_functions = FIMS:::recruitment_functions,
   recruitment_process_functions = FIMS:::recruitment_process_functions,
   growth_modules = FIMS:::growth_modules,
-  likelihood_families = FIMS:::likelihood_families,
-  process_structures = FIMS:::process_structures,
-  recruitment_process_means = FIMS:::recruitment_process_means,
+  density_functions = FIMS:::density_functions,
+  # The model joins the 2 process mean tables with c(), so a name must be
+  # unique across both.
+  process_means = c(
+    FIMS:::recruitment_process_means, FIMS:::depletion_process_means
+  ),
+  depletion_functions = FIMS:::depletion_functions,
   model_functions = FIMS:::model_functions
 )
 
@@ -100,6 +104,8 @@ test_that("`call_module()` returns correct error messages", {
 # gradient with no error.
 data_4_model <- FIMSFrame(data_big)
 ages <- get_ages(data_4_model)
+# Depletion types are set up from the surplus production data.
+data_4_depletion <- FIMSFrame(data_limited_tuna)
 
 # A module's default values as the model passes them. initialize_parameters()
 # names and shapes the values, and puts growth parameters on their working
@@ -195,6 +201,21 @@ module_tables <- list(
     data_inputs = list(),
     taped_inputs = list(log_expected_recruitment = 13, process_value = 0.5),
     n_values = 1
+  ),
+  # depletion_dynamics() passes the depletion function every Depletion
+  # parameter except the initial depletion, the process values and their
+  # log_sd. Depletion depends on parameters in the model, and catch is data.
+  Depletion = list(
+    functions = FIMS:::depletion_functions,
+    default_rows = function(module_type) {
+      setup_default_Depletion(data_4_depletion, module_type) |>
+        dplyr::filter(!label %in% c(
+          "log_init_depletion", names(FIMS:::depletion_process_means), "log_sd"
+        ))
+    },
+    data_inputs = list(catch = 2e4),
+    taped_inputs = list(depletion = 0.6),
+    n_values = 1
   )
 )
 
@@ -222,7 +243,7 @@ test_that("every module type in the `call_module()` tables runs, and its tape ma
           list(parameters = parameters)
         )
       )
-      #' @description Test that each module type returns finite values with its default parameters, 1 per age for selectivity and maturity, and 1 for recruitment.
+      #' @description Test that each module type returns finite values with its default parameters, 1 per age for selectivity and maturity, and 1 for recruitment and depletion.
       expect_equal(
         object = is.finite(output),
         expected = rep(TRUE, module_table[["n_values"]]),
@@ -317,60 +338,68 @@ test_that("every growth type in `growth_modules` runs, and its tape matches plai
   }
 })
 
-test_that("every likelihood family and process structure has a tape that matches plain R", {
-  # Observed counts, and predicted proportions that sum to 1 in each year.
-  # Proportions are also valid expected values for dnorm and log expected
-  # values for dlnorm.
-  observed <- matrix(c(30, 50, 20, 40, 10, 50), nrow = 2, byrow = TRUE)
-  predicted <- matrix(c(0.2, 0.3, 0.5, 0.1, 0.6, 0.3), nrow = 2, byrow = TRUE)
-  family_parameter_values <- list(log_sd = log(0.2))
-  for (likelihood_family in names(FIMS:::likelihood_families)) {
-    lpdf <- FIMS:::likelihood_families[[likelihood_family]][["lpdf"]]
-    # model_likelihood() passes the observations and predictions by
-    # position, then the family's own parameters by name.
-    parameter_names <- names(formals(lpdf))[-(1:2)]
-    #' @description Test that every parameter of each likelihood family has a test value here.
-    expect_equal(
-      object = setdiff(parameter_names, names(family_parameter_values)),
-      expected = character(0),
-      label = paste(likelihood_family, "parameters with no test value")
+test_that("every density has a tape that matches plain R", {
+  # A density with a formula gets observed counts and predicted proportions
+  # that sum to 1 in each year. Proportions are also valid expected values
+  # for dnorm and log expected values for dlnorm. A process structure (AR1,
+  # random walk) gets 5 years of process values and their mean, with sd =
+  # 0.5 and rho = 0.5.
+  data_families <- names(FIMS:::data_families())
+  test_inputs <- list(
+    data = list(
+      observed = matrix(c(30, 50, 20, 40, 10, 50), nrow = 2, byrow = TRUE),
+      expected = matrix(
+        c(0.2, 0.3, 0.5, 0.1, 0.6, 0.3),
+        nrow = 2, byrow = TRUE
+      ),
+      hyperparameters = list(log_sd = log(0.2))
+    ),
+    process = list(
+      observed = c(-0.3, 0.1, 0.4, -0.2, 0.25),
+      expected = c(0.1, 0, -0.1, 0.05, 0),
+      hyperparameters = list(log_sd = log(0.5), logit_rho = log(3))
     )
-    evaluate <- function(taped) {
-      do.call(lpdf, c(list(observed, taped[["predicted"]]), taped[-1]))
-    }
-    expect_tape_matches_r(
-      evaluate,
-      c(list(predicted = predicted), family_parameter_values[parameter_names]),
-      likelihood_family
-    )
-  }
-
-  # 5 years of process values and their mean, with sd = 0.5 and rho = 0.5.
-  process_inputs <- list(
-    values = c(-0.3, 0.1, 0.4, -0.2, 0.25),
-    expected_mean = c(0.1, 0, -0.1, 0.05, 0),
-    log_sd = log(0.5),
-    logit_rho = log(3)
   )
-  for (process_structure in names(FIMS:::process_structures)) {
-    lpdf <- FIMS:::process_structures[[process_structure]][["lpdf"]]
-    # model_likelihood() passes the values and mean by position, then the
-    # hyperparameters by name. process_densities() passes only log_sd and
-    # logit_rho.
+  for (density_name in names(FIMS:::density_functions)) {
+    lpdf <- FIMS:::density_functions[[density_name]][["lpdf"]]
+    input_type <- if (density_name %in% data_families) "data" else "process"
+    inputs <- test_inputs[[input_type]]
+    # model_likelihood() passes the values and expected values by position,
+    # then the density's own parameters by name. process_densities() passes
+    # only log_sd and logit_rho to a process.
     hyperparameter_names <- names(formals(lpdf))[-(1:2)]
-    #' @description Test that each process structure takes only the hyperparameters that process_densities() passes, log_sd and logit_rho.
+    #' @description Test that every parameter of each density has a test value here, and that a process density takes only the log_sd and logit_rho that process_densities() passes.
     expect_equal(
-      object = setdiff(hyperparameter_names, c("log_sd", "logit_rho")),
+      object = setdiff(
+        hyperparameter_names, names(inputs[["hyperparameters"]])
+      ),
       expected = character(0),
-      label = paste(process_structure, "hyperparameters the model never passes")
+      label = paste(density_name, "parameters with no test value")
     )
+    hyperparameters <- inputs[["hyperparameters"]][hyperparameter_names]
+    # A prior or process scores parameters, so its values are on the tape.
     evaluate <- function(taped) {
       do.call(lpdf, c(unname(taped[1:2]), taped[-(1:2)]))
     }
     expect_tape_matches_r(
       evaluate,
-      process_inputs[c("values", "expected_mean", hyperparameter_names)],
-      process_structure
+      c(inputs[c("observed", "expected")], hyperparameters),
+      density_name
+    )
+    if (input_type == "process") {
+      next
+    }
+    # Data are fixed, so only the expected values and the density's own
+    # parameters are on the tape.
+    evaluate_data <- function(taped) {
+      do.call(
+        lpdf, c(list(inputs[["observed"]], taped[["expected"]]), taped[-1])
+      )
+    }
+    expect_tape_matches_r(
+      evaluate_data,
+      c(inputs["expected"], hyperparameters),
+      paste(density_name, "on data")
     )
   }
 })
@@ -388,15 +417,27 @@ test_that("every lookup table names each type once, and each likelihood family h
   }
   # The distribution name is the only output name typed by hand in a table.
   # A family copied from another that kept its name would label its rows
-  # with the other family's name in get_estimates().
+  # with the other family's name in get_estimates(). The AR1 process and the
+  # random walk are labeled "normal", like dnorm, because their steps are
+  # normal, so only the densities with a formula are compared.
   distribution_names <- vapply(
-    FIMS:::likelihood_families, `[[`, character(1), "distribution"
+    FIMS:::data_families(), `[[`, character(1), "distribution"
   )
   #' @description Test that each likelihood family has its own distribution name for the output tables.
   expect_equal(
     object = anyDuplicated(distribution_names),
     expected = 0L,
     label = "repeated distribution names"
+  )
+})
+
+test_that("`model_functions` and `model_quantities` name the same model types", {
+  # A model type with no entry in model_functions stops only when the model
+  # first runs, with an error that does not name the table.
+  #' @description Test that `model_functions` and `model_quantities` name the same model types.
+  expect_setequal(
+    object = names(FIMS:::model_functions),
+    expected = names(FIMS:::model_quantities)
   )
 })
 

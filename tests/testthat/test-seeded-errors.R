@@ -154,7 +154,6 @@ test_that("a module that returns 6 values for 12 ages stops the model", {
 })
 
 test_that("2 initial numbers at age for 12 ages stop the model", {
-  skip("known gap: 2 log_init_naa rows for 12 ages are recycled with no error.")
   rows <- which(default_parameters[["label"]] == "log_init_naa")
   #' @description Test that initialize_fims() stops when log_init_naa has 2 rows for 12 ages.
   expect_error(
@@ -162,12 +161,104 @@ test_that("2 initial numbers at age for 12 ages stop the model", {
       default_parameters[-rows[-(1:2)], ],
       data = data_4_model
     ),
-    regexp = "log_init_naa"
+    regexp = "log_init_naa\"\\s+has\\s+no\\s+row\\s+at\\s+the\\s+ages\\s+3-12"
+  )
+})
+
+test_that("initial numbers at an age the model does not have stop the model", {
+  # 12 rows, as many as the model's ages, with age 40 in place of age 12.
+  # Read in order of age, the value for age 40 would be the plus group's.
+  age_40 <- default_parameters |>
+    dplyr::mutate(age = dplyr::if_else(
+      label %in% "log_init_naa" & age %in% 12, 40, age
+    ))
+  for (core in c("catch_at_age", "schedule")) {
+    #' @description Test that initialize_fims() stops when log_init_naa has 1 row per age but at ages 1 to 11 and 40, in each model core.
+    expect_error(
+      object = withr::with_options(
+        list(fims.core = core),
+        initialize_fims(age_40, data = data_4_model)
+      ),
+      regexp = "log_init_naa\"\\s+has\\s+no\\s+row\\s+at\\s+the\\s+age\\s+12\\.(.|\n)*rows\\s+at\\s+the\\s+age\\s+40,",
+      label = core
+    )
+  }
+})
+
+test_that("a missing age among more than 20 ages is named", {
+  # cli shortens a list of more than 20 values, which would hide age 22.
+  init_30 <- tibble::tibble(
+    module_name = "Population", fleet = NA_character_, label = "log_init_naa",
+    timing = NA_real_, age = c(setdiff(1:30, 22), 40), value = 0
+  )
+  #' @description Test that the age check names the 1 missing age and the 1 extra age of a model with 30 ages.
+  expect_error(
+    object = FIMS:::check_parameter_ages(init_30, ages = 1:30),
+    regexp = "no\\s+row\\s+at\\s+the\\s+age\\s+22\\.(.|\n)*rows\\s+at\\s+the\\s+age\\s+40,(.|\n)*ages\\s+are\\s+1-30\\."
+  )
+})
+
+test_that("M with no age stops the model", {
+  log_M <- dplyr::filter(default_parameters, label == "log_M")
+  no_age <- default_parameters |>
+    dplyr::filter(label != "log_M") |>
+    dplyr::bind_rows(dplyr::mutate(dplyr::filter(log_M, age == 1), age = NA))
+  #' @description Test that initialize_fims() stops when log_M has 1 row a year with no age, which the model would read as 1 value for 12 ages.
+  expect_error(
+    object = initialize_fims(no_age, data = data_4_model),
+    regexp = "\"Population.log_M\"\\s+has\\s+1\\s+row\\s+with\\s+no\\s+age\\s+in\\s+year\\s+1"
+  )
+})
+
+test_that("M by age with no year stops the model", {
+  log_M <- dplyr::filter(default_parameters, label == "log_M")
+  no_year <- default_parameters |>
+    dplyr::filter(label != "log_M") |>
+    dplyr::bind_rows(dplyr::mutate(dplyr::filter(log_M, timing == 1), timing = NA))
+  for (core in c("catch_at_age", "schedule")) {
+    #' @description Test that initialize_fims() stops when log_M has 1 row per age with no year, as both cores read it as a years-by-ages matrix.
+    expect_error(
+      object = withr::with_options(
+        list(fims.core = core),
+        initialize_fims(no_year, data = data_4_model)
+      ),
+      regexp = "\"Population.log_M\"\\s+has\\s+12\\s+rows\\s+with\\s+no\\s+year\\s+in\\s+`?timing",
+      label = core
+    )
+  }
+  two_sex <- uniform_partition(default_parameters)
+  two_sex_log_M <- dplyr::filter(two_sex, label == "log_M")
+  male_by_year <- two_sex |>
+    dplyr::filter(label != "log_M") |>
+    dplyr::bind_rows(
+      dplyr::mutate(dplyr::filter(two_sex_log_M, timing == 1), timing = NA),
+      dplyr::mutate(two_sex_log_M, sex = "male")
+    )
+  #' @description Test that initialize_fims() stops for log_M rows with no year for every sex and rows by year for males, as the females would read no year.
+  expect_error(
+    object = withr::with_options(
+      list(fims.core = "schedule"),
+      initialize_fims(male_by_year, data = FIMSFrame(data_with_axis()))
+    ),
+    regexp = "12\\s+rows\\s+with\\s+no\\s+year\\s+in\\s+`?timing`?\\s+for\\s+the\\s+category\\s+\"female\""
+  )
+})
+
+test_that("2 initial numbers at age for 12 ages in 1 category stop the model", {
+  withr::local_options(fims.core = "schedule")
+  female_two_ages <- uniform_partition(default_parameters) |>
+    dplyr::filter(!(label %in% "log_init_naa" & sex %in% "female" & age > 2))
+  #' @description Test that initialize_fims() stops when 1 of 2 categories has 2 log_init_naa rows for 12 ages.
+  expect_error(
+    object = initialize_fims(
+      female_two_ages,
+      data = FIMSFrame(data_with_axis())
+    ),
+    regexp = "category\\s+\"female\"\\s+at\\s+the\\s+ages\\s+3-12"
   )
 })
 
 test_that("2 values of proportion female for 12 ages stop the model", {
-  skip("known gap: 2 proportion_female rows for 12 ages are recycled with no error.")
   proportion_female <- default_parameters |>
     dplyr::filter(label == "proportion_female")
   #' @description Test that initialize_fims() stops when proportion_female has 2 rows, ages 1 and 2, for 12 ages.
@@ -181,7 +272,7 @@ test_that("2 values of proportion female for 12 ages stop the model", {
         ),
       data = data_4_model
     ),
-    regexp = "proportion_female"
+    regexp = "proportion_female\"\\s+has\\s+no\\s+row\\s+at\\s+the\\s+ages\\s+3-12"
   )
 })
 
@@ -400,8 +491,8 @@ test_that("a value recorded without its derivative fails the tape check", {
 test_that("a misspelled name in the report code stops the model", {
   # "spawn_biomass" is the seeded misspelling of "spawning_biomass".
   local_mocked_bindings(
-    population_quantities = function(model) {
-      quantities <- original_population_quantities(model)
+    population_quantities = function(model, ...) {
+      quantities <- original_population_quantities(model, ...)
       quantities[["spawning_biomass"]] <-
         model[["population"]][["spawn_biomass"]]
       quantities

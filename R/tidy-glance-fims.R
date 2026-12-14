@@ -179,7 +179,8 @@ tidy.FIMSFit <- function(
 #'   \item{`BIC`}{Bayesian information criterion (marginal, fixed effects only).}
 #'   \item{`nobs`}{Total number of data observations (rows with both an
 #'     observed and an expected value in [get_estimates()]).}
-#'   \item{`npar_fixed`}{Number of fixed-effect parameters.}
+#'   \item{`npar_fixed`}{Number of fixed-effect parameters. For a surplus
+#'     production model it includes 1 q per index.}
 #'   \item{`npar_random`}{Number of random-effect parameters.}
 #'   \item{`marginal_nll`}{Marginal negative log-likelihood
 #'     (`opt$objective`); `NA` if the model was not optimized.}
@@ -221,8 +222,14 @@ glance.FIMSFit <- function(x, ...) {
   report <- get_report(x)
   npar <- get_number_of_parameters(x)
 
-  # Parameter counts
+  # Parameter counts. A surplus production model calculates q from each
+  # index (its maximum likelihood estimate given biomass) instead of
+  # estimating it, so each index adds 1 parameter.
   npar_fixed <- as.integer(npar[["fixed_effects"]])
+  model_data <- get_input(x)[["model_data"]]
+  if (model_data[["model_type"]] == "SurplusProduction") {
+    npar_fixed <- npar_fixed + length(model_data[["likelihoods"]])
+  }
   npar_random <- as.integer(npar[["random_effects"]])
 
   # Likelihood
