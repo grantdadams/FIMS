@@ -158,7 +158,7 @@ draw <- function() {
   )
   box(
     75, 97, 36.5, 49.5, "Density registry",
-    "Priors, processes and data read their values by name, found once at build.",
+    "Priors, processes and data read their values by name, found once at build. Processes leave out constant values.",
     bands[["run"]]
   )
   box(
