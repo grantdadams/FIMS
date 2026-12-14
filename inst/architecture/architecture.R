@@ -118,7 +118,7 @@ draw <- function() {
   band(55.5, 82.5, "2  Build, once, before taping (plain R)", bands[["build"]])
   box(
     3, 33, 68.5, 79.5, "Checks",
-    "Axes are declared columns. No repeated rows or data set names. Values sized by age. Recruit shares sum to 1. F follows the catch rows.",
+    "Axes and forms are declared. No repeated rows or data set names. Values sized by age. Recruit shares sum to 1. F follows the catch rows.",
     bands[["build"]]
   )
   box(
