@@ -590,7 +590,8 @@ prior_target_rows <- function(parameters, target, module_name, fleet) {
       SEM path. {.fn add_priors} does not take a transition, so the rows of
       a transition or of neither can take a prior only when no other fleet
       or transition has the label.",
-      "i" = "List them with {.code {label_table_code(parameters)}}."
+      "i" = "List them with {.code dplyr::filter(parameters, module_name ==
+      \"{module_name}\")}."
     ))
   }
   # Derived values are a mean plus a deviation, so a prior on them would
@@ -871,8 +872,8 @@ check_target_rows <- function(parameters, is_target, target, module_name,
     cli::cli_abort(c(
       "x" = "There are no {.val {target}} rows for {.val {where}}.",
       "i" = in_modules,
-      "i" = "Check the label, {.arg module_name} and {.arg fleet}. List them
-      with {.code {label_table_code(parameters)}}."
+      "i" = "Check the label, {.arg module_name} and {.arg fleet}, e.g., with
+      {.code dplyr::distinct(parameters, module_name, fleet, label)}."
     ))
   }
   target_fleets <- unique(stats::na.omit(parameters[["fleet"]][is_target]))
@@ -883,23 +884,6 @@ check_target_rows <- function(parameters, is_target, target, module_name,
     ))
   }
   invisible(is_target)
-}
-
-#' Code that lists the labels of a parameter tibble by module and owner
-#'
-#' target_label shows the flat label of a process's own rows and of an AR1
-#' path, and transition_name tells the rows of 2 transitions apart. Each is
-#' listed only when it has a value. setup_default_parameters() writes
-#' neither column, so the code still runs on its tibble.
-#' @noRd
-label_table_code <- function(parameters) {
-  columns <- c(
-    "module_name", "fleet",
-    if (any(!is.na(parameters[["transition_name"]]))) "transition_name",
-    "label",
-    if (any(!is.na(parameters[["target_label"]]))) "target_label"
-  )
-  paste0("dplyr::distinct(parameters, ", paste(columns, collapse = ", "), ")")
 }
 
 #' Does a target already have a prior?

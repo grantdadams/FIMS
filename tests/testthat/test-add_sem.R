@@ -683,16 +683,6 @@ test_that("add_sem() returns correct error messages", {
   )
   #' @description Test that add_priors() says an AR1 path is in module SEM when it is given another module.
   expect_match(object = other_module, regexp = "in module")
-  #' @description Test that add_priors() suggests listing target_label, where an AR1 path's flat label can be seen, when the tibble has values in it.
-  expect_match(object = other_module, regexp = "label, target_label\\)")
-  no_label <- tryCatch(
-    add_priors(default_parameters, log_rzero_typo ~ normal(0, 1),
-      module_name = "Recruitment"
-    ),
-    error = conditionMessage
-  )
-  #' @description Test that add_priors() leaves target_label out of the listing it suggests for a tibble from setup_default_parameters(), which has no such column, so the code runs.
-  expect_false(object = grepl("target_label", no_label))
   two_transitions <- uniform_partition(default_parameters) |>
     add_transition("SexChange", "sex", "female", "male", "Logistic") |>
     add_transition("SexBack", "sex", "male", "female", "Logistic") |>
