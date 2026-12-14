@@ -796,10 +796,10 @@ test_that("add_sem() returns correct error messages", {
   relabeled_walk <- rw_ngao
   relabeled_walk[["label"]][is_rw_path] <- "logit_rho"
   relabeled_walk[["target_label"]][is_rw_path] <- "NGAO"
-  #' @description Test that initialize_fims() refuses a random walk whose own path is relabeled logit_rho, which would be scored as an AR1 path.
+  #' @description Test that initialize_fims() refuses a random walk whose own path is relabeled logit_rho, which would be scored as an AR1 path, and says a logit_rho row is an AR1 path.
   expect_error(
     object = initialize_fims(relabeled_walk, covariate_frame),
-    regexp = "has\\s+no\\s+path"
+    regexp = "is\\s+an\\s+AR1\\s+path,\\s+not\\s+a\\s+random\\s+walk"
   )
   #' @description Test that initialize_fims() refuses a random walk covariate whose own path was removed, which would score its values around its first year.
   expect_error(

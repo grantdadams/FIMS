@@ -898,6 +898,8 @@ sem_paths <- function(parameter_table, node_names, random_walks) {
       "i" = "A random walk's own path, from the node to itself with a lag of
       1, is constant at 1. {.code rw(1 | year)} in {.fn add_covariate}
       writes it, and {.fn add_sem} writes it for a random walk process.",
+      "i" = "A row labeled {.val logit_rho} is an AR1 path, not a random
+      walk's path.",
       "i" = "For a correlation between -1 and 1, give the node
       {.code (1 | year)} and an AR1 path in {.fn add_sem}, or use
       {.code ar1(1 | year)} in {.fn add_covariate}.",
