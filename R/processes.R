@@ -583,14 +583,12 @@ prior_target_rows <- function(parameters, target, module_name, fleet) {
   target_owners <- unique(parameter_owner(parameters)[is_target])
   if (is.na(fleet) && length(target_owners) > 1) {
     cli::cli_abort(c(
-      "x" = "{.val {target}} is in the rows of more than 1 fleet or
-      transition: {.val {target_owners}}.",
-      "i" = "A prior is on the rows of 1 fleet or transition, or of neither
-      ({.val {NA}}). Give {.arg fleet} to pick a fleet's rows, such as its
-      SEM path. {.fn add_priors} does not take a transition, so the rows of
-      a transition or of neither can take a prior only when no other fleet
-      or transition has the label.",
-      "i" = "List them with {.code dplyr::filter(parameters, module_name ==
+      "x" = "{.val {target}} is in rows that differ in fleet or transition:
+      {.val {target_owners}}.",
+      "i" = "Give {.arg fleet} to pick 1 fleet's rows. {.fn add_priors} does
+      not take a transition, so rows with no fleet take a prior only when no
+      other rows have the label.",
+      "i" = "List the rows with {.code dplyr::filter(parameters, module_name ==
       \"{module_name}\")}."
     ))
   }

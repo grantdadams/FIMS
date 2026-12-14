@@ -702,7 +702,7 @@ test_that("add_sem() returns correct error messages", {
     object = add_priors(two_transitions, inflection_point_logit_rho ~ normal(0, 1),
       module_name = "SEM"
     ),
-    regexp = "more than 1 fleet or\\s+transition"
+    regexp = "rows\\s+that\\s+differ\\s+in\\s+fleet\\s+or\\s+transition"
   )
   # The AR1 paths of fleet1's selectivity and of maturity, which has no fleet,
   # share the label inflection_point_logit_rho.
@@ -719,7 +719,7 @@ test_that("add_sem() returns correct error messages", {
   expect_error(
     object = add_sem(fleet_and_maturity, paste(ar1_lines, collapse = "\n")) |>
       add_priors(inflection_point_logit_rho ~ normal(0, 1), module_name = "SEM"),
-    regexp = "more than 1 fleet or\\s+transition"
+    regexp = "rows\\s+that\\s+differ\\s+in\\s+fleet\\s+or\\s+transition"
   )
   maturity_first <- add_sem(fleet_and_maturity, paste(rev(ar1_lines), collapse = "\n"))
   #' @description Test that add_priors() with no fleet refuses an AR1 path label that a fleet's process and a process with no fleet share, with the path with no fleet first.
@@ -727,7 +727,7 @@ test_that("add_sem() returns correct error messages", {
     object = add_priors(maturity_first, inflection_point_logit_rho ~ normal(0, 1),
       module_name = "SEM"
     ),
-    regexp = "more than 1 fleet or\\s+transition"
+    regexp = "rows\\s+that\\s+differ\\s+in\\s+fleet\\s+or\\s+transition"
   )
   fleet_prior <- add_priors(maturity_first, inflection_point_logit_rho ~ normal(0, 1),
     module_name = "SEM", fleet = "fleet1"
@@ -757,7 +757,7 @@ test_that("add_sem() returns correct error messages", {
     object = add_priors(transition_and_fleet, inflection_point_logit_rho ~ normal(0, 1),
       module_name = "SEM"
     ),
-    regexp = "more than 1 fleet or\\s+transition"
+    regexp = "rows\\s+that\\s+differ\\s+in\\s+fleet\\s+or\\s+transition"
   )
   #' @description Test that add_priors() refuses a prior on a transition's own parameter as a later stage, even when more than 1 transition has the label.
   expect_error(
