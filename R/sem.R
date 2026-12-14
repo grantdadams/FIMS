@@ -15,8 +15,8 @@
 # A path from a node to itself with a lag of 1 is an AR1 correlation. It is
 # estimated as logit_rho, as for an AR1 process from add_process(), and the
 # node's first year has the stationary SD, as in ar1_process_lpdf(). The
-# density differs from dsem's only in that first year and in a random walk's
-# first year, which has no density.
+# density differs from dsem's in that first year and for random walks, whose
+# first year has no density.
 #
 # initialize_fims() reads the rows into 1 density (sem_density_spec(),
 # resolve_sem_density()), whose nll_components label is "sem", and
@@ -898,10 +898,9 @@ sem_paths <- function(parameter_table, node_names, random_walks) {
       "x" = "The random walk{?s} {.val {missing_walks}} {?has/have} no path
       from the node to itself fixed at 1.",
       "i" = "A random walk's own path, from the node to itself with a lag of
-      1, is constant at 1. {.code rw(1 | year)} in {.fn add_covariate}
-      writes it, and {.fn add_sem} writes it for a random walk process.",
-      "i" = "A row labeled {.val logit_rho} is an AR1 path, not a random
-      walk's path.",
+      1, is constant at 1, not a {.val logit_rho} row, which is an AR1 path.
+      {.code rw(1 | year)} in {.fn add_covariate} writes it, and {.fn add_sem}
+      writes it for a random walk process.",
       "i" = "For a correlation between -1 and 1, give the node
       {.code (1 | year)} and an AR1 path in {.fn add_sem}, or use
       {.code ar1(1 | year)} in {.fn add_covariate}.",

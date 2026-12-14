@@ -799,7 +799,7 @@ test_that("add_sem() returns correct error messages", {
   #' @description Test that initialize_fims() refuses a random walk whose own path is relabeled logit_rho, which would be scored as an AR1 path, and says a logit_rho row is an AR1 path.
   expect_error(
     object = initialize_fims(relabeled_walk, covariate_frame),
-    regexp = "is\\s+an\\s+AR1\\s+path,\\s+not\\s+a\\s+random\\s+walk"
+    regexp = "not\\s+a\\s+.?logit_rho.?\\s+row,\\s+which\\s+is\\s+an\\s+AR1\\s+path"
   )
   #' @description Test that initialize_fims() refuses a random walk covariate whose own path was removed, which would score its values around its first year.
   expect_error(

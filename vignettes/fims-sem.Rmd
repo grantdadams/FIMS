@@ -277,7 +277,7 @@ $$
 \mathbf{Q} = (\mathbf{I} - \mathbf{P})^\top \mathbf{D}^{-2} (\mathbf{I} - \mathbf{P}).
 $$
 
-This is dsem's density except in 2 first years. A random walk's first year has no density (see the table below). The first year of a node with an AR1 path follows FIMS's AR1 process. In that first year of an AR1 node, FIMS divides the node's SD, $\sigma$, by $\sqrt{1 - \rho^2}$. Only that row of $\mathbf{D}^{-1} (\mathbf{I} - \mathbf{P})$ changes, so the negative log densities differ by
+This is dsem's density except for random walks (see the table below) and in the first year of a node with an AR1 path, which follows FIMS's AR1 process. In that year, FIMS divides the node's SD, $\sigma$, by $\sqrt{1 - \rho^2}$. Only that row of $\mathbf{D}^{-1} (\mathbf{I} - \mathbf{P})$ changes, so the negative log densities differ by
 
 $$
 -\frac{1}{2} \log(1 - \rho^2) - \frac{\rho^2 r^2}{2 \sigma^2},

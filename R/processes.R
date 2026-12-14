@@ -587,7 +587,7 @@ prior_target_rows <- function(parameters, target, module_name, fleet) {
       {.val {target_owners}}.",
       "i" = "Give {.arg fleet} to pick 1 fleet's rows. {.fn add_priors} does
       not take a transition, so rows with no fleet take a prior only when no
-      other rows have the label.",
+      other fleet or transition has the label.",
       "i" = "List the rows with {.code dplyr::filter(parameters, module_name ==
       \"{module_name}\")}."
     ))
